@@ -478,6 +478,71 @@ export interface Prefs {
   scheme: SchemePref;
   /** The dock's anchor. Missing means bottom-right. */
   dock?: DockAnchor;
+  /** Hide the dock button. A double tap of Alt still opens Onsite. Default false. */
+  hidden?: boolean;
+  /** The model for new runs. Unset: the plugin's `model` option, else the Agent SDK's default. */
+  model?: string;
+  /** Takes per ask by default, 1 to MAX_TAKES. Default 1. */
+  takes?: number;
+  /**
+   * Skills turned on or off, by `SkillInfo.id`. A skill not listed has its
+   * default: project skills on, user skills off.
+   */
+  skills?: Record<string, boolean>;
+}
+
+// ─── Skills and presets ─────────────────────────────────────────────────
+
+/**
+ * A Claude skill the agent can use: a folder with a SKILL.md. Onsite gives
+ * the agent each turned-on skill's name and description, and the agent
+ * reads a skill's SKILL.md with the `skill_read` tool. Onsite never runs a
+ * skill's scripts.
+ */
+export interface SkillInfo {
+  /** `"project:<name>"` or `"user:<name>"`. */
+  id: string;
+  /** From SKILL.md's front matter. */
+  name: string;
+  description: string;
+  /** The app's `.claude/skills`, or the developer's `~/.claude/skills`. */
+  source: "project" | "user";
+  /** For display: relative to the Vite root for a project skill, `~/.claude/skills/<folder>` for a user skill. */
+  path: string;
+  /** On for this project, from Prefs.skills or the default. */
+  enabled: boolean;
+}
+
+/** An Onsite preset: a saved ask that the person runs on the selection. */
+export interface Preset {
+  id: string;
+  name: string;
+  /** The ask's message. */
+  message: string;
+  /** Takes, 1 to MAX_TAKES. Default: Prefs.takes. */
+  count?: number;
+  /** Shipped with Onsite (read-only), or saved in this project under .onsite/. */
+  source: "builtin" | "project";
+}
+
+export interface PresetRequest {
+  /** Set to update a project preset; unset to make one. */
+  id?: string;
+  name: string;
+  message: string;
+  count?: number;
+}
+
+/** Read-only facts for the settings menu. */
+export interface InfoResponse {
+  /** The @onsite/vite version. */
+  version: string;
+  /** The source folders the agent may write. */
+  src: string[];
+  /** The model the next run uses, after Prefs.model and the plugin option; "" for the SDK default. */
+  model: string;
+  /** The plugin's `model` option, or "". */
+  pluginModel: string;
 }
 
 export type ErrorCode =
@@ -517,6 +582,11 @@ export interface Routes {
   "POST export": { req: ExportRequest; res: ExportResponse };
   "GET prefs": { req: Record<string, never>; res: Prefs };
   "POST prefs": { req: Prefs; res: Prefs };
+  "GET info": { req: Record<string, never>; res: InfoResponse };
+  "GET skills": { req: Record<string, never>; res: { skills: SkillInfo[] } };
+  "GET presets": { req: Record<string, never>; res: { presets: Preset[] } };
+  "POST preset": { req: PresetRequest; res: Preset };
+  "POST delete-preset": { req: { id: string }; res: Record<string, never> };
 }
 export type RouteKey = keyof Routes;
 
@@ -601,7 +671,8 @@ export interface Workspace {
   takes(): Take[];
 }
 
-export type ToolName = "src_list" | "src_read" | "src_write" | "src_edit";
+/** The file tools, and `skill_read`, which returns a turned-on skill's SKILL.md (or another file in its folder). */
+export type ToolName = "src_list" | "src_read" | "src_write" | "src_edit" | "skill_read";
 
 export interface ToolResult {
   text: string;
@@ -629,6 +700,10 @@ export interface AgentAsk {
   rules: string[];
   /** The source folders, for the prompt. */
   src: readonly string[];
+  /** The skills turned on for this project, for the prompt and `skill_read`. */
+  skills: SkillInfo[];
+  /** The model for this run, from Prefs.model; unset for the agent's own default. */
+  model?: string;
 }
 
 export type AgentEvent = { type: "text"; text: string };
@@ -716,6 +791,13 @@ export interface OnsiteCore {
   export(req: ExportRequest): Promise<ExportResponse>;
   prefs(): Promise<Prefs>;
   setPrefs(p: Prefs): Promise<Prefs>;
+  info(): Promise<InfoResponse>;
+  /** The skills in the app's `.claude/skills` and in `~/.claude/skills`, with their state for this project. */
+  skills(): Promise<SkillInfo[]>;
+  /** The built-in presets, then this project's. */
+  presets(): Promise<Preset[]>;
+  savePreset(req: PresetRequest): Promise<Preset>;
+  deletePreset(id: string): Promise<void>;
   on(listener: (e: CoreEvent) => void): () => void;
   close(): Promise<void>;
 }

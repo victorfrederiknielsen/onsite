@@ -31,6 +31,14 @@ import type {
   WsEventName,
   WsEvents,
 } from "@onsite/core";
+import {
+  BUILTIN_PRESETS,
+  type InfoResponse,
+  MAX_TAKES,
+  type Preset,
+  type PresetRequest,
+  type SkillInfo,
+} from "@onsite/core";
 import type { Plugin, ViteDevServer } from "vite";
 
 /** Options of the fake server. */
@@ -60,6 +68,50 @@ const DOCKS: readonly DockAnchor[] = [
   "bottom-right",
 ];
 
+/** The fake app's skills: two project skills and one user skill. `enabled` here is the default. */
+export const FAKE_SKILLS: readonly SkillInfo[] = [
+  {
+    id: "project:ledgerly-design",
+    name: "ledgerly-design",
+    description:
+      "Ledgerly's design system: color tokens, the spacing scale, the type ramp, and the Card, Table and Button components. Use it for any visual change in this app.",
+    source: "project",
+    path: ".claude/skills/ledgerly-design",
+    enabled: true,
+  },
+  {
+    id: "project:ui-copy",
+    name: "ui-copy",
+    description:
+      "How Ledgerly writes interface text: plain words, sentence case, short labels, no exclamation marks. Use it when a change adds or rewrites text.",
+    source: "project",
+    path: ".claude/skills/ui-copy",
+    enabled: true,
+  },
+  {
+    id: "user:frontend-design",
+    name: "frontend-design",
+    description:
+      "Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one: typography, color and layout choices that do not read as templated defaults.",
+    source: "user",
+    path: "~/.claude/skills/frontend-design",
+    enabled: false,
+  },
+];
+
+/** The fake app's own preset, saved in its .onsite/presets.json. */
+export const FAKE_PRESET: Preset = {
+  id: "p1a2b3c4d",
+  name: "Match the invoice table",
+  message:
+    "Make what I selected look and behave like the table on the Invoices page: the same row height, column alignment, and hover and empty states.",
+  count: 2,
+  source: "project",
+};
+
+/** The plugin's `model` option in the fake app. */
+export const FAKE_PLUGIN_MODEL = "claude-sonnet-5-5";
+
 export function emptyState(): ThreadState {
   return { entries: [], takes: [], comments: [], shown: "", running: "", seq: 0 };
 }
@@ -77,10 +129,40 @@ class Refusal extends Error {
 const refuse = (status: number, code: ErrorBody["error"]["code"], message: string) =>
   new Refusal(status, { error: { code, message } });
 
+/**
+ * Merges a save of the prefs into the saved prefs, as the core does: a
+ * field that the save leaves out keeps its value (so scheme and dock stay),
+ * null or "" gives a field its default, `skills` merges per skill, and an
+ * unknown dock is bottom-right. The fake checks less than the core.
+ */
+export function mergePrefs(saved: Prefs, p: Partial<Record<keyof Prefs, unknown>>): Prefs {
+  const out: Record<string, unknown> = { ...saved };
+  for (const [k, v] of Object.entries(p)) {
+    if (v === undefined) continue;
+    if (k === "skills" && v !== null && typeof v === "object") {
+      const skills: Record<string, boolean> = { ...saved.skills };
+      for (const [id, on] of Object.entries(v)) {
+        if (typeof on === "boolean") skills[id] = on;
+        else delete skills[id];
+      }
+      out.skills = skills;
+    } else if (v === null || v === "") {
+      if (k !== "scheme") delete out[k];
+    } else if (k === "dock") {
+      out.dock = DOCKS.includes(v as DockAnchor) ? v : "bottom-right";
+    } else {
+      out[k] = v;
+    }
+  }
+  return out as unknown as Prefs;
+}
+
 /** The fake server's state machine, apart from HTTP, so tests can drive it. */
 export class FakeOnsite {
   state: ThreadState;
   prefs: Prefs = { scheme: "auto" };
+  /** The project's presets. The built-in presets come first in GET presets. */
+  presets: Preset[] = [{ ...FAKE_PRESET }];
   private ids = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private changes: Array<{ id: string; kind: "keep" | "skip"; take: string; prev: TakeView["state"][] }> = [];
@@ -281,10 +363,49 @@ export class FakeOnsite {
     },
     "GET prefs": () => this.prefs,
     "POST prefs": (p: Prefs) => {
-      // As the core does: a request without a dock keeps the saved one; an unknown dock is bottom-right.
-      const dock = p.dock === undefined ? this.prefs.dock : DOCKS.includes(p.dock) ? p.dock : "bottom-right";
-      this.prefs = dock ? { scheme: p.scheme, dock } : { scheme: p.scheme };
+      this.prefs = mergePrefs(this.prefs, p);
       return this.prefs;
+    },
+    "GET info": (): InfoResponse => ({
+      version: "0.1.0",
+      src: ["src"],
+      model: this.prefs.model || FAKE_PLUGIN_MODEL,
+      pluginModel: FAKE_PLUGIN_MODEL,
+    }),
+    "GET skills": () => ({
+      skills: FAKE_SKILLS.map((s) => ({ ...s, enabled: this.prefs.skills?.[s.id] ?? s.source === "project" })),
+    }),
+    "GET presets": () => ({ presets: [...BUILTIN_PRESETS, ...this.presets].map((p) => ({ ...p })) }),
+    "POST preset": (req: PresetRequest): Preset => {
+      if (req.id && BUILTIN_PRESETS.some((p) => p.id === req.id)) {
+        throw refuse(400, "bad_request", "A built-in preset cannot change; save a copy under a new name.");
+      }
+      const name = typeof req.name === "string" ? req.name.trim() : "";
+      const message = typeof req.message === "string" ? req.message.trim() : "";
+      if (name.length < 1 || name.length > 60)
+        throw refuse(400, "bad_request", "A preset needs a name of 1 to 60 characters.");
+      if (message.length < 1 || message.length > 4000) {
+        throw refuse(400, "bad_request", "A preset needs a message of 1 to 4000 characters.");
+      }
+      if (req.count !== undefined && (!Number.isInteger(req.count) || req.count < 1 || req.count > MAX_TAKES)) {
+        throw refuse(400, "bad_request", `A preset's count must be 1 to ${MAX_TAKES}.`);
+      }
+      const preset: Preset = { id: req.id || this.id("p"), name, message, source: "project" };
+      if (req.count !== undefined) preset.count = req.count;
+      const i = this.presets.findIndex((p) => p.id === req.id);
+      if (req.id && i < 0) throw refuse(404, "not_found", "No such preset.");
+      if (i >= 0) this.presets[i] = preset;
+      else this.presets.push(preset);
+      return { ...preset };
+    },
+    "POST delete-preset": (req) => {
+      if (BUILTIN_PRESETS.some((p) => p.id === req.id)) {
+        throw refuse(400, "bad_request", "A built-in preset cannot be deleted.");
+      }
+      const i = this.presets.findIndex((p) => p.id === req.id);
+      if (i < 0) throw refuse(404, "not_found", "No such preset.");
+      this.presets.splice(i, 1);
+      return {};
     },
   };
 

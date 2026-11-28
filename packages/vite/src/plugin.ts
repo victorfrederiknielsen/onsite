@@ -327,6 +327,15 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
     "POST export": (r) => withCore((c) => c.export(r)),
     "GET prefs": () => withCore((c) => c.prefs()),
     "POST prefs": (r) => withCore((c) => c.setPrefs(r)),
+    "GET info": () => withCore((c) => c.info()),
+    "GET skills": () => withCore(async (c) => ({ skills: await c.skills() })),
+    "GET presets": () => withCore(async (c) => ({ presets: await c.presets() })),
+    "POST preset": (r) => withCore((c) => c.savePreset(r)),
+    "POST delete-preset": (r) =>
+      withCore(async (c) => {
+        await c.deletePreset(r.id);
+        return {};
+      }),
   };
 
   // ─── The plugin ───────────────────────────────────────────────────────

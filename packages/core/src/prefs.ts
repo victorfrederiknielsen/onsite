@@ -1,9 +1,13 @@
 // The person's preferences: .onsite/prefs.json.
+//
+// Each field is checked on its own. When the file holds a bad value for a
+// field, that field falls back to its default and the other fields keep
+// their values. A save merges into the saved prefs (see writePrefs).
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { writeAtomic } from "./atomic.ts";
-import type { DockAnchor, Prefs, SchemePref } from "./contracts.ts";
+import { type DockAnchor, MAX_TAKES, type Prefs, type SchemePref } from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
 
 const SCHEMES: readonly SchemePref[] = ["auto", "dark", "light"];
@@ -23,8 +27,23 @@ export const DEFAULT_DOCK: DockAnchor = "bottom-right";
 
 export const DEFAULT_PREFS: Prefs = { scheme: "auto" };
 
+/** The longest model name, in characters. */
+const MAX_MODEL = 100;
+/** The form of a skill ID: `project:<name>` or `user:<name>`. */
+const SKILL_ID = /^(project|user):[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** The most skill toggles that the prefs keep. */
+const MAX_SKILLS = 200;
+
+/** The result of a check that refuses a value. */
+const BAD = Symbol("bad");
+type Checked<T> = T | typeof BAD;
+
 function isScheme(v: unknown): v is SchemePref {
   return typeof v === "string" && (SCHEMES as readonly string[]).includes(v);
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 /** The dock anchor in v. An unknown value gives the default, bottom-right. */
@@ -32,35 +51,132 @@ export function dockAnchor(v: unknown): DockAnchor {
   return typeof v === "string" && (DOCK_ANCHORS as readonly string[]).includes(v) ? (v as DockAnchor) : DEFAULT_DOCK;
 }
 
-/** Reads the prefs in dir (the .onsite folder). A missing or bad file gives the default. */
-export async function readPrefs(dir: string): Promise<Prefs> {
-  try {
-    const v = JSON.parse(await readFile(path.join(dir, "prefs.json"), "utf8")) as unknown;
-    if (typeof v === "object" && v !== null) {
-      const o = v as Record<string, unknown>;
-      if (isScheme(o.scheme)) {
-        const out: Prefs = { scheme: o.scheme };
-        if (o.dock !== undefined) out.dock = dockAnchor(o.dock);
-        return out;
-      }
-    }
-  } catch {
-    // No prefs yet, or a file that does not parse.
+/** A model name such as "claude-sonnet-5-5". "" means unset. */
+function checkModel(v: unknown): Checked<string> {
+  if (typeof v !== "string") return BAD;
+  const m = v.trim();
+  if (m === "") return "";
+  if (m.length > MAX_MODEL || !/^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]*$/.test(m)) return BAD;
+  return m;
+}
+
+/** A map of skill IDs to on or off. A bad entry drops; a map that is not an object is bad. */
+function checkSkills(v: unknown): Checked<Record<string, boolean>> {
+  if (!isObject(v)) return BAD;
+  const out: Record<string, boolean> = {};
+  for (const [id, on] of Object.entries(v).slice(0, MAX_SKILLS)) {
+    if (SKILL_ID.test(id) && typeof on === "boolean") out[id] = on;
   }
-  return { ...DEFAULT_PREFS };
+  return out;
 }
 
 /**
- * Writes the prefs in dir, atomically, and returns them. A request without
- * a dock keeps the saved dock. An unknown dock is saved as bottom-right.
+ * The check of each field. It returns the clean value, or BAD. The type
+ * names every field of Prefs, so a new field cannot be left out here.
  */
-export async function writePrefs(dir: string, p: Prefs): Promise<Prefs> {
-  if (typeof p !== "object" || p === null || !isScheme(p.scheme)) {
-    throw new OnsiteError("bad_request", `scheme must be one of ${SCHEMES.join(", ")}`);
+const FIELDS: { [K in keyof Prefs]-?: (v: unknown) => Checked<NonNullable<Prefs[K]>> } = {
+  scheme: (v) => (isScheme(v) ? v : BAD),
+  // An unknown dock is never refused: it is saved and read as bottom-right.
+  dock: dockAnchor,
+  hidden: (v) => (typeof v === "boolean" ? v : BAD),
+  model: checkModel,
+  takes: (v) => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_TAKES ? v : BAD),
+  skills: checkSkills,
+};
+
+/** What a request may say about a field that fails its check. */
+const WHY: Record<keyof Prefs, string> = {
+  scheme: `scheme must be one of ${SCHEMES.join(", ")}`,
+  dock: `dock must be one of ${DOCK_ANCHORS.join(", ")}`,
+  hidden: "hidden must be true or false",
+  model: `model must be a model name of at most ${MAX_MODEL} characters, or "" for the default`,
+  takes: `takes must be a whole number from 1 to ${MAX_TAKES}`,
+  skills: "skills must map skill IDs to true or false",
+};
+
+const KEYS = Object.keys(FIELDS) as Array<keyof Prefs>;
+
+/** Keeps the fields of v that pass their checks. A field at its default is left out. */
+function clean(v: unknown): Prefs {
+  const out: Record<string, unknown> = { ...DEFAULT_PREFS };
+  if (!isObject(v)) return out as unknown as Prefs;
+  for (const k of KEYS) {
+    if (v[k] === undefined) continue;
+    const c = FIELDS[k](v[k]);
+    if (c === BAD || c === "") continue;
+    if (k === "skills" && Object.keys(c as object).length === 0) continue;
+    out[k] = c;
   }
-  const out: Prefs = { scheme: p.scheme };
-  const dock = p.dock !== undefined ? dockAnchor(p.dock) : (await readPrefs(dir)).dock;
-  if (dock) out.dock = dock;
-  await writeAtomic(path.join(dir, "prefs.json"), `${JSON.stringify(out, null, 2)}\n`);
+  return out as unknown as Prefs;
+}
+
+/** Reads the prefs in dir (the .onsite folder). A missing or bad file gives the default. */
+export async function readPrefs(dir: string): Promise<Prefs> {
+  try {
+    return clean(JSON.parse(await readFile(path.join(dir, "prefs.json"), "utf8")));
+  } catch {
+    // No prefs yet, or a file that does not parse.
+    return { ...DEFAULT_PREFS };
+  }
+}
+
+/** Options of writePrefs. */
+export interface WritePrefsOptions {
+  /** The skill IDs that exist now. A toggle of any other skill is dropped. */
+  skills?: ReadonlySet<string>;
+}
+
+/**
+ * Saves a change of the prefs in dir, atomically, and returns the prefs.
+ *
+ * The save merges into the saved prefs: a field that the request leaves out
+ * keeps its saved value, so a request that sets only `model` leaves `scheme`
+ * and `dock` as they were. A field set to null goes back to its default.
+ * `skills` merges per skill: `{ "user:x": true }` changes one toggle, and
+ * null for a skill gives it its default again.
+ *
+ * A field with a bad value refuses the whole request with "bad_request".
+ * An unknown dock is the exception: it is saved as bottom-right.
+ */
+export async function writePrefs(dir: string, p: Prefs, opts: WritePrefsOptions = {}): Promise<Prefs> {
+  if (!isObject(p)) throw new OnsiteError("bad_request", "the prefs must be an object");
+  const req = p as unknown as Record<string, unknown>;
+  const out = { ...(await readPrefs(dir)) } as unknown as Record<string, unknown>;
+  for (const k of KEYS) {
+    const v = req[k];
+    if (v === undefined) continue;
+    if (v === null) {
+      if (k === "scheme") throw new OnsiteError("bad_request", WHY.scheme);
+      delete out[k];
+      continue;
+    }
+    if (k === "skills") {
+      out.skills = mergeSkills(out.skills as Record<string, boolean> | undefined, v);
+      continue;
+    }
+    const c = FIELDS[k](v);
+    if (c === BAD) throw new OnsiteError("bad_request", WHY[k]);
+    if (c === "") delete out[k];
+    else out[k] = c;
+  }
+  if (opts.skills && isObject(out.skills)) {
+    for (const id of Object.keys(out.skills)) if (!opts.skills.has(id)) delete out.skills[id];
+  }
+  const saved = clean(out);
+  await writeAtomic(path.join(dir, "prefs.json"), `${JSON.stringify(saved, null, 2)}\n`);
+  return saved;
+}
+
+/** Merges a request's skill toggles into the saved ones. */
+function mergeSkills(saved: Record<string, boolean> | undefined, v: unknown): Record<string, boolean> {
+  if (!isObject(v)) throw new OnsiteError("bad_request", WHY.skills);
+  const out = { ...saved };
+  for (const [id, on] of Object.entries(v)) {
+    if (!SKILL_ID.test(id) || (on !== null && typeof on !== "boolean")) {
+      throw new OnsiteError("bad_request", `${WHY.skills}: ${JSON.stringify(id)} is not one`);
+    }
+    if (on === null) delete out[id];
+    else out[id] = on;
+  }
   return out;
 }
