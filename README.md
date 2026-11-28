@@ -190,3 +190,7 @@ Your code and page content go to Claude through your own account when you ask fo
 ## Contributing
 
 See [`AGENTS.md`](AGENTS.md) for how the repository works, and [`docs/adr/`](docs/adr/) for the design decisions. Run `npm ci`, then `npm run check` before every commit. `npm run dev` starts the example app with Onsite.
+
+## License
+
+[MIT](LICENSE)
