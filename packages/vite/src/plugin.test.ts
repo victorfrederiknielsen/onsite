@@ -1,0 +1,103 @@
+// The plugin's edges: off, build, the published overlay, a core that fails
+// to start, and closing.
+
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { FakeAgent } from "@onsite/agent";
+import type { OnsiteCore } from "@onsite/core";
+import { createServer, resolveConfig, type ViteDevServer } from "vite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import onsite from "./index.ts";
+import { createPlugin, type Internal } from "./plugin.ts";
+import { createStandin, standinTools } from "./standin.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+let root = "";
+
+beforeAll(() => {
+  root = mkdtempSync(join(here, "..", ".test-plugin-"));
+  mkdirSync(join(root, "src"));
+  writeFileSync(
+    join(root, "index.html"),
+    '<!doctype html><html><body><script type="module" src="/src/a.ts"></script></body></html>',
+  );
+  writeFileSync(join(root, "src/a.ts"), "export const a = 1;\n");
+  writeFileSync(join(root, "overlay.js"), "console.log('the bundled overlay');\n");
+});
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const standin = () => createStandin({ root, agent: new FakeAgent({ steps: [] }), makeTools: standinTools });
+
+async function serve(internal: Internal): Promise<{ server: ViteDevServer; app: string }> {
+  const server = await createServer({
+    root,
+    configFile: false,
+    logLevel: "silent",
+    cacheDir: join(root, ".vite"),
+    optimizeDeps: { noDiscovery: true, include: [] },
+    plugins: [createPlugin({}, internal)],
+    server: { host: "127.0.0.1", port: 0, strictPort: false },
+  });
+  await server.listen();
+  return { server, app: `http://127.0.0.1:${(server.httpServer!.address() as AddressInfo).port}` };
+}
+
+describe("onsite()", () => {
+  it("does nothing with enabled: false", () => {
+    const p = onsite({ enabled: false });
+    expect(Object.keys(p)).toEqual(["name"]);
+  });
+
+  it("is a serve-only plugin that runs before the JSX transform", async () => {
+    const p = onsite();
+    expect(p.apply).toBe("serve");
+    expect(p.enforce).toBe("pre");
+    const build = await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [onsite()] }, "build");
+    expect(build.plugins.some((x) => x.name === "onsite")).toBe(false);
+    const dev = await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [onsite()] }, "serve");
+    expect(dev.plugins.some((x) => x.name === "onsite")).toBe(true);
+  });
+
+  it("serves the bundled overlay in published mode", async () => {
+    const { server, app } = await serve({ core: standin, overlayFile: join(root, "overlay.js") });
+    try {
+      const res = await fetch(`${app}/__onsite/overlay.js`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toMatch(/javascript/);
+      expect(await res.text()).toContain("the bundled overlay");
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("keeps the app running when the core fails to start, and says so on every route", async () => {
+    const { server, app } = await serve({
+      core: () => {
+        throw new Error("the log is broken");
+      },
+    });
+    try {
+      expect((await fetch(`${app}/src/a.ts`)).status).toBe(200);
+      const res = await fetch(`${app}/__onsite/state`, { headers: { "Sec-Fetch-Site": "same-origin" } });
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: { code: "internal", message: "the log is broken" } });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("closes the core when the dev server closes", async () => {
+    let closed = 0;
+    const core: OnsiteCore = standin();
+    const close = core.close.bind(core);
+    core.close = async () => {
+      closed++;
+      await close();
+    };
+    const { server } = await serve({ core: () => core });
+    await server.close();
+    expect(closed).toBe(1);
+  });
+});
