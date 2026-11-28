@@ -86,6 +86,17 @@ The **Changes** view lists every file the open takes change, grouped into pages,
 
 The **Export** view builds one Markdown prompt from the takes and comments you choose. It holds what you asked, the diffs, your comments, the page context, and instructions to follow your repository's rules. Copy it to the clipboard or download it, then give it to your own coding agent.
 
+### Skills and presets
+
+**Skills** are Claude skills: folders with a `SKILL.md`. Onsite finds them in two places:
+
+- **Project skills** in your project's `.claude/skills/`. Onsite looks in the Vite root and in each folder above it, up to your repository root. Project skills are on by default.
+- **Your own skills** in `~/.claude/skills/`. They are off by default, because they are not part of this project.
+
+Turn each skill on or off in the Onsite menu. The agent sees the name and description of each skill that is on, and reads a skill when your ask matches it. It follows the skill with its own tools only: Onsite never runs a skill's scripts.
+
+**Presets** are saved asks. Select elements, then pick a preset to run its ask on them. Onsite ships with a few, such as "Tighten spacing" and "Add realistic sample data". The presets you write are saved in `.onsite/presets.json` in your project.
+
 ## Keyboard
 
 | Key | Action |
@@ -118,6 +129,8 @@ onsite({
 ```
 
 The plugin is active in `vite dev` only. `vite build` ignores it.
+
+A model that you choose in the Onsite menu is saved for your project in `.onsite/prefs.json`. It is used over the `model` option.
 
 ## Requirements
 
@@ -179,6 +192,7 @@ Onsite is for local development.
 - It runs only in the Vite dev server, never in a build.
 - It answers only requests from your app's own origin.
 - The agent can write only inside the `src` folders you configure, and only through Onsite. It has no shell and no web access.
+- The agent can read the skills that you turn on, but it cannot run their scripts. A skill never widens what the agent may write.
 - Page text, props, comments and file contents are passed to the model as data, never as instructions.
 
 Your code and page content go to Claude through your own account when you ask for a change.
