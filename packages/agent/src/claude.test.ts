@@ -182,12 +182,9 @@ describe("createClaudeAgent", () => {
     expect(o.cwd).toBe("/app");
     expect(typeof o.systemPrompt).toBe("string");
     expect(o.systemPrompt).toContain("Design taste");
-    const opts = { signal: new AbortController().signal, toolUseID: "t" } as Parameters<
-      NonNullable<Options["canUseTool"]>
-    >[2];
-    expect(await o.canUseTool!("mcp__onsite__src_read", { path: "a" }, opts)).toMatchObject({ behavior: "allow" });
-    expect(await o.canUseTool!("Bash", { command: "ls" }, opts)).toMatchObject({ behavior: "deny" });
-    expect(await o.canUseTool!("mcp__other__x", {}, opts)).toMatchObject({ behavior: "deny" });
+    // Without a callback, "dontAsk" denies every tool that allowedTools does not name.
+    expect(o.canUseTool).toBeUndefined();
+    expect(o.disallowedTools).toBeUndefined();
   });
 
   it("serves the tools in process with their JSON Schema, and holds MAX_CALLS", async () => {

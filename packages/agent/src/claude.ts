@@ -7,7 +7,6 @@
 // developer's own Claude login or ANTHROPIC_API_KEY.
 
 import {
-  type CanUseTool,
   createSdkMcpServer,
   type Options,
   type SDKMessage,
@@ -163,10 +162,6 @@ function sdkOptions(
   allowed: string[],
   ac: AbortController,
 ): Options {
-  const canUseTool: CanUseTool = async (name, input) =>
-    allowed.includes(name)
-      ? { behavior: "allow", updatedInput: input }
-      : { behavior: "deny", message: `Onsite allows only these tools: ${allowed.join(", ")}.` };
   return {
     abortController: ac,
     cwd: opts.cwd ?? process.cwd(),
@@ -174,8 +169,8 @@ function sdkOptions(
     systemPrompt: buildSystemPrompt(ask),
     // No built-in tool: no shell, no web, no file tools of the SDK.
     tools: [],
+    // Onsite's tools run without a prompt. "dontAsk" denies every other tool.
     allowedTools: allowed,
-    canUseTool,
     permissionMode: "dontAsk",
     mcpServers: { [SERVER_NAME]: createSdkMcpServer({ name: SERVER_NAME, version: "0.0.0", tools, alwaysLoad: true }) },
     strictMcpConfig: true,
