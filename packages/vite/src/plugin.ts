@@ -184,7 +184,10 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
   const onShown = (e: Extract<CoreEvent, { type: "shown" }>) => {
     // Keep: the page already shows the take, so stop serving it with no HMR
     // round. The files that land on disk arrive as a normal update with
-    // nothing new in view.
+    // nothing new in view. The core sends reason "keep" before it writes any
+    // file, and only when the kept take shows; when another take shows, it
+    // sends reason "show", and the plugin runs a normal round back to the
+    // original first.
     if (e.reason === "keep" && keeping !== null && e.prev === keeping) {
       shown.set("", new Map());
       pending.clear();
