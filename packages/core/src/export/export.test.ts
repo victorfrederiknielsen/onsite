@@ -1,9 +1,9 @@
 import { homedir } from "node:os";
-import { FakeAgent } from "@onsite/agent";
+import { createTools, FakeAgent } from "@onsite/agent";
 import { afterEach, describe, expect, it } from "vitest";
 import type { OnsiteCore } from "../contracts.ts";
 import { createCore } from "../core.ts";
-import { makeApp, pageContext, readApp, testTools, writeApp } from "../testkit.ts";
+import { makeApp, pageContext, readApp, writeApp } from "../testkit.ts";
 import { componentsAt, fileKind, touchedLines } from "./changes.ts";
 import { exportName, scrub } from "./export.ts";
 
@@ -70,7 +70,7 @@ async function scenario(): Promise<{ dir: string; core: OnsiteCore; run: string;
     ],
     reply: "Take 1: a bigger card\nTake 2: a new home",
   });
-  const core = await createCore({ root: dir, agent, makeTools: testTools, now: () => new Date(2026, 10, 28, 14, 5) });
+  const core = await createCore({ root: dir, agent, makeTools: createTools, now: () => new Date(2026, 10, 28, 14, 5) });
   cleanups.push(() => core.close());
   const page = pageContext().page;
   const { run } = await core.ask({

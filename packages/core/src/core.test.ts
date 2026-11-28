@@ -1,6 +1,6 @@
 import { appendFileSync, cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { FakeAgent, type Script } from "@onsite/agent";
+import { createTools, FakeAgent, type Script } from "@onsite/agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { io } from "./atomic.ts";
 import type { CoreEvent, OnsiteCore, ThreadState } from "./contracts.ts";
@@ -8,7 +8,7 @@ import { TMP_MARK } from "./contracts.ts";
 import { type CreateCoreOptions, createCore } from "./core.ts";
 import { STOPPED_REASON } from "./fold.ts";
 import { Log } from "./log.ts";
-import { makeApp, ORIG, pageContext, readApp, testTools, writeApp } from "./testkit.ts";
+import { makeApp, ORIG, pageContext, readApp, writeApp } from "./testkit.ts";
 
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
@@ -26,7 +26,7 @@ async function open(dir: string, agent: FakeAgent, more: Partial<CreateCoreOptio
   const core = await createCore({
     root: dir,
     agent,
-    makeTools: testTools,
+    makeTools: createTools,
     now: () => new Date("2026-11-28T14:05:00Z"),
     ...more,
   });
@@ -209,12 +209,23 @@ describe("a run", () => {
     const deaf = {
       run: () => new Promise<never>(() => {}),
     };
-    const core = await createCore({ root: dir, agent: deaf, makeTools: testTools, stopGraceMs: 20 });
+    const core = await createCore({ root: dir, agent: deaf, makeTools: createTools, stopGraceMs: 20 });
     cleanups.push(() => core.close());
     const { run } = await core.ask({ message: "x", context: pageContext() });
     await core.stop(run);
     const s = await idle(core);
     expect(s.entries[1]).toMatchObject({ stopped: true, text: "Stopped before any change." });
+  });
+
+  it("paces text events, and sends the newest text", async () => {
+    const dir = app();
+    const steps: Script["steps"] = Array.from({ length: 20 }, () => ({ text: "a" }));
+    const { core, events } = await open(dir, new FakeAgent({ steps: [...steps, { wait: 150 }] }));
+    await core.ask({ message: "x", context: pageContext() });
+    await idle(core);
+    const texts = events.filter((e) => e.type === "text").map((e) => (e as { text: string }).text);
+    expect(texts.length).toBeLessThan(5);
+    expect(texts[texts.length - 1]).toBe("a".repeat(20));
   });
 });
 

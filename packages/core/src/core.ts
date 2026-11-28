@@ -57,6 +57,8 @@ const MAX_MESSAGE = 4000;
 const MAX_SELECTION = 12;
 /** The longest comment, in characters. */
 const MAX_COMMENT = 4000;
+/** The shortest time between two text events of a run, in milliseconds. */
+const TEXT_EVERY_MS = 50;
 
 type ShownReason = Extract<CoreEvent, { type: "shown" }>["reason"];
 
@@ -74,6 +76,9 @@ interface Active {
   autoShown: boolean;
   /** The reply so far. */
   live: string;
+  /** When the last text event went out, and the timer of the next one. */
+  textAt: number;
+  textTimer?: NodeJS.Timeout;
   ended: boolean;
   done: Promise<void>;
 }
@@ -257,6 +262,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       personShowed: false,
       autoShown: false,
       live: "",
+      textAt: 0,
       ended: false,
       done: Promise.resolve(),
     };
@@ -309,10 +315,20 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         a.timedOut = true;
         a.ctrl.abort();
       }, runTimeout);
+      // The agent sends the reply so far on every token. The core holds the
+      // newest text and sends it at most once per TEXT_EVERY_MS.
+      const sendText = () => {
+        a.textTimer = undefined;
+        if (a.ended) return;
+        a.textAt = Date.now();
+        emit({ type: "text", run: a.run, text: a.live });
+      };
       const onEvent = (e: { type: "text"; text: string }) => {
         if (a.ended || e.type !== "text") return;
         a.live = e.text;
-        emit({ type: "text", run: a.run, text: e.text });
+        const wait = a.textAt + TEXT_EVERY_MS - Date.now();
+        if (wait <= 0) sendText();
+        else a.textTimer ??= setTimeout(sendText, wait);
       };
       // After a stop or a timeout, the agent gets a short time to end; then
       // the core ends the run itself.
@@ -341,6 +357,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
 
   function finish(a: Active, o: { res?: AgentResult; err?: unknown; late?: boolean }): void {
     a.ended = true;
+    clearTimeout(a.textTimer);
     a.ws?.close();
     const takes = a.ws?.takes() ?? [];
     const ids = takes.map((t) => t.id);
