@@ -21,6 +21,9 @@ const example = join(here, "..", "..", "examples", "react-app");
 /** The Chrome to run, or null: the tests skip without it. */
 export const chrome = findChrome();
 
+/** The overlay's host element. Playwright's CSS selectors reach into its open shadow root. */
+export const HOST = "onsite-overlay[data-onsite-overlay]";
+
 export interface App {
   root: string;
   url: string;
