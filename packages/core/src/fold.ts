@@ -1,0 +1,404 @@
+// The fold: the log's events, applied in order, give the thread state and
+// the takes with their files. Port of Loupe's internal/inapp/thread.go
+// (Fold), made incremental, plus comments.
+
+import type {
+  ChangeId,
+  CommentId,
+  CommentView,
+  Entry,
+  FileChange,
+  FileStat,
+  LogEvent,
+  LogPayloads,
+  RunId,
+  StepView,
+  Take,
+  TakeId,
+  TakeState,
+  TakeView,
+  ThreadState,
+} from "./contracts.ts";
+import { fileStat } from "./export/diff.ts";
+
+/** The reason of a run that was working when Onsite stopped. */
+export const STOPPED_REASON = "Onsite stopped during this run.";
+
+type Changing = LogPayloads["changing"];
+
+/** A take as the fold builds it from its writes. */
+interface Building {
+  id: TakeId;
+  n: number;
+  base?: TakeId;
+  run: RunId;
+  order: string[];
+  files: Map<string, FileChange>;
+  writes: Take["writes"];
+  /** The file stats, or undefined when a write made them stale. */
+  stats?: FileStat[];
+}
+
+/** Reads "Take N: <concept>" lines of a takes reply. */
+const LABEL = /^\s*\**take\s+(\d+)\**\s*[:.—-]\s*(.+?)\s*$/gim;
+/** Finds "Take N" in a reply. */
+const TAKE_NO = /\b(take\s+)(\d+)\b/gi;
+/** Reads "<file>:<line>:<col>". */
+const STAMP = /^(.+):(\d+):(\d+)$/;
+
+/** The concept of each take in a takes reply. */
+export function labels(reply: string): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const m of reply.matchAll(LABEL)) {
+    out.set(Number(m[1]), m[2]!.replace(/^[* ]+|[* ]+$/g, ""));
+  }
+  return out;
+}
+
+/** The file and line of a stamp; file "" when the stamp does not parse. */
+export function parseStamp(src: string): { file: string; line: number } {
+  const m = STAMP.exec(src);
+  return m ? { file: m[1]!, line: Number(m[2]) } : { file: "", line: 0 };
+}
+
+const same = (a: string | null, b: string | null) => a === b;
+
+function result(b: Building): Take {
+  const files: FileChange[] = [];
+  for (const p of b.order) {
+    const f = b.files.get(p)!;
+    if (!same(f.before, f.after)) files.push({ ...f });
+  }
+  const t: Take = { id: b.id, n: b.n, files, writes: b.writes.map((w) => ({ ...w })) };
+  if (b.base) t.base = b.base;
+  return t;
+}
+
+function stats(b: Building): FileStat[] {
+  b.stats ??= result(b).files.map(fileStat);
+  return b.stats;
+}
+
+/** The folded log. Apply each event in order; read the state at any time. */
+export class Fold {
+  seq = 0;
+  private entries: Entry[] = [];
+  private takes: TakeView[] = [];
+  private comments: CommentView[] = [];
+  private tv = new Map<TakeId, number>();
+  private builds = new Map<TakeId, Building>();
+  private askedAt = new Map<RunId, number>();
+  private asks = new Map<RunId, LogPayloads["asked"]>();
+  private tooks = new Map<RunId, LogPayloads["took"]>();
+  private openRuns = new Set<RunId>();
+  private started = new Map<ChangeId, Changing>();
+  private done = new Map<ChangeId, Changing>();
+  private doneOrder: ChangeId[] = [];
+  private undone = new Set<ChangeId>();
+  private prior = new Map<ChangeId, Map<TakeId, TakeState>>();
+  private changeAt = new Map<ChangeId, number>();
+  private commentAt = new Map<CommentId, number>();
+  private commentPayloads = new Map<CommentId, LogPayloads["comment"]>();
+  private rawShown: TakeId | "" = "";
+
+  constructor(events: readonly LogEvent[] = []) {
+    for (const e of events) this.apply(e);
+  }
+
+  apply(e: LogEvent): void {
+    this.seq = e.seq;
+    switch (e.type) {
+      case "asked":
+        this.asked(e.at, e.payload);
+        break;
+      case "wrote":
+        this.wrote(e.payload);
+        break;
+      case "step":
+        this.step(e.payload.run, { tool: e.payload.tool, path: e.payload.path });
+        break;
+      case "took":
+        this.took(e.at, e.payload);
+        break;
+      case "failed":
+        this.openRuns.delete(e.payload.id);
+        this.entries.push({ id: e.payload.id, at: e.at, who: "error", text: e.payload.reason });
+        break;
+      case "changing":
+        this.started.set(e.payload.id, e.payload);
+        break;
+      case "changed":
+        this.changed(e.at, e.payload);
+        break;
+      case "shown":
+        this.rawShown = e.payload.take;
+        break;
+      case "comment":
+        this.comment(e.at, e.payload);
+        break;
+      case "resolved": {
+        const i = this.commentAt.get(e.payload.id);
+        if (i !== undefined) this.comments[i]!.resolved = e.payload.resolved;
+        break;
+      }
+    }
+  }
+
+  private asked(at: string, p: LogPayloads["asked"]): void {
+    this.askedAt.set(p.id, this.entries.length);
+    this.asks.set(p.id, p);
+    const en: Entry = { id: p.id, at, who: "person", kind: p.kind, text: p.message };
+    if (p.context?.selection?.length) en.selection = p.context.selection;
+    if (p.comments?.length) en.comments = [...p.comments];
+    this.entries.push(en);
+    this.openRuns.add(p.id);
+  }
+
+  private step(run: RunId, s: StepView): void {
+    const i = this.askedAt.get(run);
+    if (i === undefined) return;
+    const en = this.entries[i]!;
+    en.steps ??= [];
+    en.steps.push(s);
+  }
+
+  private wrote(p: LogPayloads["wrote"]): void {
+    let b = this.builds.get(p.take);
+    if (!b) {
+      const base = this.asks.get(p.run)?.base;
+      b = { id: p.take, n: p.n, run: p.run, order: [], files: new Map(), writes: [] };
+      if (base) b.base = base;
+      // A take starts from its run's base take, as it was then.
+      const bb = base ? this.builds.get(base) : undefined;
+      if (bb) {
+        for (const path of bb.order) {
+          b.order.push(path);
+          b.files.set(path, { ...bb.files.get(path)! });
+        }
+      }
+      this.builds.set(p.take, b);
+      this.tv.set(p.take, this.takes.length);
+      this.takes.push({ id: p.take, no: this.takes.length + 1, of: p.run, state: "open", files: [] });
+    }
+    const old = b.files.get(p.path);
+    if (!old) b.order.push(p.path);
+    b.files.set(p.path, { path: p.path, before: old ? old.before : p.before, after: p.content });
+    b.writes.push({ path: p.path, from: p.from, to: p.to });
+    b.stats = undefined;
+    const no = this.takes[this.tv.get(p.take)!]!.no;
+    this.step(p.run, { tool: "src_write", path: p.path, take: no, from: p.from, to: p.to });
+  }
+
+  private took(at: string, p: LogPayloads["took"]): void {
+    this.openRuns.delete(p.id);
+    this.tooks.set(p.id, p);
+    const kind = this.asks.get(p.id)?.kind ?? "ask";
+    const en: Entry = { id: p.id, at, who: "agent", kind, text: p.reply };
+    if (p.usage) en.costUSD = p.usage.costUSD;
+    if (p.stopped) en.stopped = true;
+    const many = p.takeIds.length > 1;
+    const names = many ? labels(p.reply) : new Map<number, string>();
+    const no = new Map<number, number>(); // The run's take number -> the thread's.
+    const nos: number[] = [];
+    for (const id of p.takeIds) {
+      const i = this.tv.get(id);
+      const b = this.builds.get(id);
+      if (i === undefined || !b) continue;
+      const view = this.takes[i]!;
+      const label = names.get(b.n);
+      if (label) view.label = label;
+      if (p.stopped) view.stopped = true;
+      no.set(b.n, view.no);
+      nos.push(view.no);
+    }
+    if (nos.length > 0) en.takes = nos;
+    // The reply numbers the takes from 1; the switcher numbers them across
+    // the thread. The reply says what the switcher says.
+    if (many) {
+      en.text = en.text.replace(TAKE_NO, (s, word: string, n: string) => {
+        const to = no.get(Number(n));
+        return to === undefined ? s : word + String(to);
+      });
+    }
+    if (p.takeIds.length === 1) {
+      const b = this.builds.get(p.takeIds[0]!);
+      if (b) en.files = stats(b).map((f) => ({ ...f }));
+    }
+    if (p.stopped && en.text === "") {
+      en.text =
+        nos.length === 0
+          ? "Stopped before any change."
+          : nos.length === 1
+            ? "Stopped. The take keeps what was written."
+            : "Stopped. The takes keep what was written.";
+    }
+    this.entries.push(en);
+  }
+
+  /** Sets a take's state, and notes its state before the change, for an undo. */
+  private set(change: ChangeId, id: TakeId | undefined, state: TakeState): void {
+    const i = id === undefined ? undefined : this.tv.get(id);
+    if (i === undefined || id === undefined) return;
+    let m = this.prior.get(change);
+    if (!m) {
+      m = new Map();
+      this.prior.set(change, m);
+    }
+    m.set(id, this.takes[i]!.state);
+    this.takes[i]!.state = state;
+  }
+
+  private changed(at: string, d: LogPayloads["changed"]): void {
+    const p = this.started.get(d.id);
+    if (!p) return;
+    this.started.delete(d.id);
+    this.done.set(p.id, p);
+    this.doneOrder.push(p.id);
+    const en: Entry = { id: p.id, at, who: "agent", kind: p.kind, text: d.note ?? "" };
+    if (p.files.length > 0) en.files = p.files.map(fileStat);
+    if (p.undoes) en.undoes = p.undoes;
+    const ti = p.takeId === undefined ? undefined : this.tv.get(p.takeId);
+    if (ti !== undefined) en.take = this.takes[ti]!.no;
+    // After a keep, the app shows the code on disk; an undo of the keep
+    // leaves it so: the takes come back to the switcher, and the page
+    // shows the code as the undo left it.
+    switch (p.kind) {
+      case "keep":
+        this.set(p.id, p.takeId, "kept");
+        for (const id of p.aside ?? []) this.set(p.id, id, "aside");
+        this.rawShown = "";
+        break;
+      case "skip":
+        this.set(p.id, p.takeId, "skipped");
+        if (this.rawShown === p.takeId) this.rawShown = "";
+        break;
+      case "undo":
+        if (p.undoes) {
+          for (const [id, st] of this.prior.get(p.undoes) ?? []) {
+            const i = this.tv.get(id);
+            if (i !== undefined) this.takes[i]!.state = st;
+          }
+          this.undone.add(p.undoes);
+          const i = this.changeAt.get(p.undoes);
+          if (i !== undefined) this.entries[i]!.undone = true;
+        }
+        break;
+    }
+    this.changeAt.set(p.id, this.entries.length);
+    this.entries.push(en);
+  }
+
+  private comment(at: string, p: LogPayloads["comment"]): void {
+    const { file, line } = parseStamp(p.stamp.src);
+    const view: CommentView = {
+      id: p.id,
+      at,
+      text: p.text,
+      stamp: { ...p.stamp },
+      file,
+      line,
+      take: p.take,
+      resolved: false,
+    };
+    const ti = p.take === "" ? undefined : this.tv.get(p.take);
+    if (ti !== undefined) view.takeNo = this.takes[ti]!.no;
+    this.commentAt.set(p.id, this.comments.length);
+    this.commentPayloads.set(p.id, p);
+    this.comments.push(view);
+  }
+
+  // ─── Reads ──────────────────────────────────────────────────────────
+
+  /** The open take that the app shows, or "" for the original. */
+  shown(): TakeId | "" {
+    const i = this.rawShown === "" ? undefined : this.tv.get(this.rawShown);
+    return i !== undefined && this.takes[i]!.state === "open" ? this.rawShown : "";
+  }
+
+  /** The runs with no outcome, in log order. */
+  open(): RunId[] {
+    return [...this.openRuns];
+  }
+
+  /** The run that works now, by the log: the last run with no outcome, or "". */
+  running(): RunId | "" {
+    const all = this.open();
+    return all.length > 0 ? all[all.length - 1]! : "";
+  }
+
+  /** The changes that started and did not end, in log order. */
+  unfinished(): Changing[] {
+    return [...this.started.values()];
+  }
+
+  /** A take with its files, and its state. */
+  take(id: TakeId): { take: Take; state: TakeState; view: TakeView } | undefined {
+    const b = this.builds.get(id);
+    const i = this.tv.get(id);
+    if (!b || i === undefined) return undefined;
+    const view = this.takes[i]!;
+    return { take: result(b), state: view.state, view: { ...view, files: stats(b).map((f) => ({ ...f })) } };
+  }
+
+  /** The take views, in thread order. */
+  takeViews(): TakeView[] {
+    return this.takes.map((t) => ({ ...t, files: stats(this.builds.get(t.id)!).map((f) => ({ ...f })) }));
+  }
+
+  /** A done change, and whether a later undo undid it. */
+  change(id: ChangeId): { change: Changing; undone: boolean } | undefined {
+    const c = this.done.get(id);
+    return c ? { change: c, undone: this.undone.has(id) } : undefined;
+  }
+
+  /** The newest keep or skip that no undo undid, if any. */
+  newestUndoable(): ChangeId | undefined {
+    for (let i = this.doneOrder.length - 1; i >= 0; i--) {
+      const id = this.doneOrder[i]!;
+      const c = this.done.get(id)!;
+      if (c.kind !== "undo" && !this.undone.has(id)) return id;
+    }
+    return undefined;
+  }
+
+  ask(run: RunId): LogPayloads["asked"] | undefined {
+    return this.asks.get(run);
+  }
+
+  reply(run: RunId): LogPayloads["took"] | undefined {
+    return this.tooks.get(run);
+  }
+
+  /** Every run, in log order. */
+  runs(): RunId[] {
+    return [...this.asks.keys()];
+  }
+
+  commentViews(): CommentView[] {
+    return this.comments.map((c) => ({ ...c, stamp: { ...c.stamp } }));
+  }
+
+  commentView(id: CommentId): CommentView | undefined {
+    const i = this.commentAt.get(id);
+    return i === undefined ? undefined : { ...this.comments[i]!, stamp: { ...this.comments[i]!.stamp } };
+  }
+
+  /** The comment as logged, with its page context. */
+  commentPayload(id: CommentId): LogPayloads["comment"] | undefined {
+    return this.commentPayloads.get(id);
+  }
+
+  /** The thread state, a copy. live is the running run's reply so far, held by the core. */
+  state(live?: { run: RunId; text: string }): ThreadState {
+    const s: ThreadState = {
+      entries: structuredClone(this.entries),
+      takes: this.takeViews(),
+      comments: this.commentViews(),
+      shown: this.shown(),
+      running: this.running(),
+      seq: this.seq,
+    };
+    if (live && live.run === s.running) s.live = { ...live };
+    return s;
+  }
+}
