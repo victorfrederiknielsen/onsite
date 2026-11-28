@@ -21,7 +21,7 @@ That split cost a second process, a second port, a token, an origin check at two
 - **Takes are file overlays** served by the plugin's `load` and `resolveId`, never files on disk. A switch is one HMR round (Vite 6's `hotUpdate` hook). Keep stops serving the take before it writes, so the write arrives as a normal HMR update with nothing new in view.
 - **Config is the plugin's options,** typed, in the app's `vite.config.ts` (contracts.ts, `OnsiteOptions`). No config file.
 - **The overlay** is one bundled browser file that the plugin serves at `/__onsite/overlay.js`. The app never compiles it. It lives in a shadow root and never changes the app's layout.
-- **Support:** Vite 6 or later as a peer dependency; tested on Vite 6 and the latest. Node: the active LTS lines (`>=20.19`). React 19 with the React Compiler.
+- **Support:** Vite 6 or later as a peer dependency; tested on Vite 6 and the latest. Node: the supported LTS lines, `^22.18.0 || >=24.11.0` (Node 20 reached its end of life in April 2026, and `@babel/parser` 8 needs this range). React 19 with the React Compiler.
 
 ## Consequences
 

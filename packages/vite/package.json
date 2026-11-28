@@ -22,7 +22,7 @@
     "build": "tsdown"
   },
   "engines": {
-    "node": ">=20.19"
+    "node": "^22.18.0 || >=24.11.0"
   },
   "peerDependencies": {
     "vite": ">=6"
