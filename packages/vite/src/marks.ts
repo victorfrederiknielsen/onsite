@@ -7,7 +7,7 @@
 // changed lines into the lines of the version that the page shows (diff and
 // mapRange). Ported from Loupe (T-196).
 
-import type { LineRange, Marks } from "@onsite/core";
+import { diffLines, type LineRange, type Marks, splitLines } from "@onsite/core";
 import { parseJsx } from "./stamp.ts";
 
 /**
@@ -251,61 +251,34 @@ export interface Hunk {
   bTo: number;
 }
 
-const lines = (s: string) => s.split("\n");
-
 /**
- * diff returns the hunks between a and b, by lines. It trims the lines
- * they share at the start and the end, and finds the longest common
- * subsequence of the rest. When the rest is too large for that, the rest
- * is one hunk.
+ * diff returns the hunks between a and b, by lines. It groups the edit
+ * script of the core's line diff (`diffLines`, a Myers diff) into runs of
+ * changed lines.
  */
 export function diff(a: string, b: string): Hunk[] {
-  const x = lines(a);
-  const y = lines(b);
-  let head = 0;
-  while (head < x.length && head < y.length && x[head] === y[head]) head++;
-  let tail = 0;
-  while (tail < x.length - head && tail < y.length - head && x[x.length - 1 - tail] === y[y.length - 1 - tail]) tail++;
-  const xs = x.slice(head, x.length - tail);
-  const ys = y.slice(head, y.length - tail);
-  if (!xs.length && !ys.length) return [];
-  const n = xs.length;
-  const m = ys.length;
-  if (n * m > 4_000_000 || !n || !m) return [{ aFrom: head + 1, aTo: head + n, bFrom: head + 1, bTo: head + m }];
-  // lcs[i][j] is the length of the longest common subsequence of xs[i:] and ys[j:].
-  const w = m + 1;
-  const lcs = new Uint32Array((n + 1) * w);
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      lcs[i * w + j] =
-        xs[i] === ys[j] ? lcs[(i + 1) * w + j + 1]! + 1 : Math.max(lcs[(i + 1) * w + j]!, lcs[i * w + j + 1]!);
-    }
-  }
   const out: Hunk[] = [];
   let i = 0;
   let j = 0;
   let open: Hunk | null = null;
-  const close = () => {
-    if (open) out.push(open);
-    open = null;
-  };
-  while (i < n || j < m) {
-    if (i < n && j < m && xs[i] === ys[j]) {
-      close();
+  for (const e of diffLines(splitLines(a), splitLines(b))) {
+    if (e.op === "=") {
+      if (open) out.push(open);
+      open = null;
       i++;
       j++;
       continue;
     }
-    open ??= { aFrom: head + i + 1, aTo: head + i, bFrom: head + j + 1, bTo: head + j };
-    if (j < m && (i >= n || lcs[i * w + j + 1]! >= lcs[(i + 1) * w + j]!)) {
-      j++;
-      open.bTo = head + j;
-    } else {
+    open ??= { aFrom: i + 1, aTo: i, bFrom: j + 1, bTo: j };
+    if (e.op === "-") {
       i++;
-      open.aTo = head + i;
+      open.aTo = i;
+    } else {
+      j++;
+      open.bTo = j;
     }
   }
-  close();
+  if (open) out.push(open);
   return out;
 }
 

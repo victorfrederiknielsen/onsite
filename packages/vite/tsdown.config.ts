@@ -1,7 +1,7 @@
 // The build of the published package: `npm run build -w packages/vite`.
 //
 // - dist/index.js and dist/index.d.ts: the plugin for Node, with
-//   @onsite/core and @onsite/agent bundled in. Vite, the Agent SDK,
+//   @onsite/core and @onsite/agent bundled in. Vite, the Agent SDK, zod,
 //   @babel/parser and magic-string stay external.
 // - dist/overlay.js: the overlay for the browser, from @onsite/overlay, with
 //   everything bundled in. The plugin serves it at /__onsite/overlay.js.
@@ -22,7 +22,8 @@ export default defineConfig([
     dts: true,
     deps: {
       alwaysBundle: [/^@onsite\//],
-      neverBundle: ["vite", /^vite\//, "@anthropic-ai/claude-agent-sdk", "@babel/parser", "magic-string"],
+      // zod stays external: the Agent SDK takes it as a peer, so both must share one copy.
+      neverBundle: ["vite", /^vite\//, "@anthropic-ai/claude-agent-sdk", "zod", "@babel/parser", "magic-string"],
     },
   },
   {

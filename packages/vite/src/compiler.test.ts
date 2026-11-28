@@ -7,13 +7,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FakeAgent } from "@onsite/agent";
+import { createTools, FakeAgent } from "@onsite/agent";
+import { createCore } from "@onsite/core";
 import babel from "@rolldown/plugin-babel";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { createServer, type PluginOption } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPlugin } from "./plugin.ts";
-import { createStandin, standinTools } from "./standin.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -41,7 +41,7 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 async function served(plugins: (onsite: PluginOption) => PluginOption[]): Promise<string> {
-  const core = createStandin({ root, agent: new FakeAgent({ steps: [] }), makeTools: standinTools });
+  const core = await createCore({ root, agent: new FakeAgent({ steps: [] }), makeTools: createTools });
   const onsite = createPlugin({}, { core: () => core });
   const server = await createServer({
     root,

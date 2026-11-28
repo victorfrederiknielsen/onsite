@@ -6,11 +6,11 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FakeAgent, type Script } from "@onsite/agent";
+import { createTools, FakeAgent, type Script } from "@onsite/agent";
 import type { FlashEvent, OnsiteCore, PageContext, ThreadState } from "@onsite/core";
+import { createCore } from "@onsite/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPlugin } from "./plugin.ts";
-import { createStandin, standinTools } from "./standin.ts";
 import { versions } from "./versions.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -82,7 +82,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
       mkdirSync(dirname(join(root, p)), { recursive: true });
       writeFileSync(join(root, p), c);
     }
-    core = createStandin({ root, agent: new FakeAgent(() => next), makeTools: standinTools });
+    core = await createCore({ root, agent: new FakeAgent(() => next), makeTools: createTools });
     // A take shows before the dev server starts, as after a restart.
     const { run } = await core.ask({ message: "Make the card big", context });
     await until("the first run", () => core.state().running === "");
@@ -287,9 +287,12 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     expect(d.diff).toContain("+++ b/src/Card.tsx");
 
     // Errors are ErrorBody with the OnsiteError's status.
-    const notOpen = await post("show", { take: "nope" });
+    const unknown = await post("show", { take: "nope" });
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toEqual({ error: { code: "not_found", message: expect.any(String) } });
+    const notOpen = await post("show", { take: take1 });
     expect(notOpen.status).toBe(409);
-    expect(await notOpen.json()).toEqual({ error: { code: "not_open", message: expect.any(String) } });
+    expect(((await notOpen.json()) as { error: { code: string } }).error.code).toBe("not_open");
     const badBody = await post("ask", { message: 3 });
     expect(badBody.status).toBe(400);
     expect(((await badBody.json()) as { error: { code: string } }).error.code).toBe("bad_request");

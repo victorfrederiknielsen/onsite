@@ -1,9 +1,9 @@
-// Where the plugin makes its core. This is the one place that changes when
-// the real core (T-001) and the real agent (T-002) merge.
+// Where the plugin makes its core: the real core (T-001) with the Claude
+// agent and its file tools (T-002). Tests inject a core instead, through
+// the plugin's internal `core` option (plugin.ts, Internal).
 
-import { FakeAgent } from "@onsite/agent";
-import type { OnsiteCore } from "@onsite/core";
-import { createStandin, standinTools } from "./standin.ts";
+import { createClaudeAgent, createTools } from "@onsite/agent";
+import { createCore, type OnsiteCore } from "@onsite/core";
 
 /** What the plugin knows when it makes the core. */
 export interface CoreInput {
@@ -15,25 +15,8 @@ export interface CoreInput {
   model?: string | undefined;
 }
 
-/** The reply of the stand-in's agent: it changes nothing. */
-const NOT_CONNECTED =
-  "The agent is not connected yet: this build of Onsite runs a stand-in core (T-003). Nothing was changed.";
-
-/**
- * Makes the core of a dev server.
- *
- * At the merge of T-001 and T-002, replace the `return` below with:
- *
- *   return createCore({ root: o.root, src: o.src, agent: createClaudeAgent({ model: o.model }), makeTools: createTools });
- *
- * with `createCore` from "@onsite/core" and `createClaudeAgent` and
- * `createTools` from "@onsite/agent".
- */
-export async function makeCore(o: CoreInput): Promise<OnsiteCore> {
-  return createStandin({
-    root: o.root,
-    src: o.src,
-    agent: new FakeAgent({ steps: [], reply: NOT_CONNECTED }),
-    makeTools: standinTools,
-  });
+/** Makes the core of a dev server. The agent runs in the Vite root. */
+export function makeCore(o: CoreInput): Promise<OnsiteCore> {
+  const agent = createClaudeAgent(o.model ? { model: o.model, cwd: o.root } : { cwd: o.root });
+  return createCore({ root: o.root, src: o.src, agent, makeTools: createTools });
 }

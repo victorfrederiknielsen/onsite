@@ -5,13 +5,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FakeAgent } from "@onsite/agent";
+import { createTools, FakeAgent } from "@onsite/agent";
 import type { OnsiteCore } from "@onsite/core";
+import { createCore } from "@onsite/core";
 import { createServer, resolveConfig, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import onsite from "./index.ts";
 import { createPlugin, type Internal } from "./plugin.ts";
-import { createStandin, standinTools } from "./standin.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let root = "";
@@ -28,7 +28,7 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const standin = () => createStandin({ root, agent: new FakeAgent({ steps: [] }), makeTools: standinTools });
+const realCore = () => createCore({ root, agent: new FakeAgent({ steps: [] }), makeTools: createTools });
 
 async function serve(internal: Internal): Promise<{ server: ViteDevServer; app: string }> {
   const server = await createServer({
@@ -61,7 +61,7 @@ describe("onsite()", () => {
   });
 
   it("serves the bundled overlay in published mode", async () => {
-    const { server, app } = await serve({ core: standin, overlayFile: join(root, "overlay.js") });
+    const { server, app } = await serve({ core: realCore, overlayFile: join(root, "overlay.js") });
     try {
       const res = await fetch(`${app}/__onsite/overlay.js`);
       expect(res.status).toBe(200);
@@ -90,7 +90,7 @@ describe("onsite()", () => {
 
   it("closes the core when the dev server closes", async () => {
     let closed = 0;
-    const core: OnsiteCore = standin();
+    const core: OnsiteCore = await realCore();
     const close = core.close.bind(core);
     core.close = async () => {
       closed++;
