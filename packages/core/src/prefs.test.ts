@@ -1,0 +1,166 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Prefs } from "./contracts.ts";
+import { DOCK_ANCHORS, dockAnchor, readPrefs, writePrefs } from "./prefs.ts";
+
+let dir = "";
+const file = () => path.join(dir, "prefs.json");
+const saved = () => JSON.parse(readFileSync(file(), "utf8")) as unknown;
+/** A partial save, as the overlay sends it. */
+const part = (p: Record<string, unknown>) => p as unknown as Prefs;
+
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), "onsite-prefs-"));
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("prefs: the dock", () => {
+  it("knows the six dock anchors, and falls back to bottom-right for anything else", () => {
+    expect(DOCK_ANCHORS).toHaveLength(6);
+    for (const a of DOCK_ANCHORS) expect(dockAnchor(a)).toBe(a);
+    for (const v of ["middle", "", 3, null, undefined, {}]) expect(dockAnchor(v)).toBe("bottom-right");
+  });
+
+  it("saves the dock with the scheme, and reads it back", async () => {
+    expect(await writePrefs(dir, { scheme: "dark", dock: "top-left" })).toEqual({ scheme: "dark", dock: "top-left" });
+    expect(await readPrefs(dir)).toEqual({ scheme: "dark", dock: "top-left" });
+    expect(saved()).toEqual({ scheme: "dark", dock: "top-left" });
+  });
+
+  it("saves an unknown dock as bottom-right", async () => {
+    expect(await writePrefs(dir, { scheme: "auto", dock: "middle" as never })).toEqual({
+      scheme: "auto",
+      dock: "bottom-right",
+    });
+  });
+
+  it("keeps the saved dock when a request sets only the scheme", async () => {
+    await writePrefs(dir, { scheme: "auto", dock: "bottom-center" });
+    expect(await writePrefs(dir, { scheme: "light" })).toEqual({ scheme: "light", dock: "bottom-center" });
+  });
+
+  it("reads a file without a dock as before, and an unknown dock in the file as bottom-right", async () => {
+    writeFileSync(file(), JSON.stringify({ scheme: "dark" }));
+    expect(await readPrefs(dir)).toEqual({ scheme: "dark" });
+    writeFileSync(file(), JSON.stringify({ scheme: "dark", dock: "nowhere" }));
+    expect(await readPrefs(dir)).toEqual({ scheme: "dark", dock: "bottom-right" });
+  });
+
+  it("still refuses a bad scheme", async () => {
+    await expect(writePrefs(dir, { scheme: "blue" as never, dock: "top-left" })).rejects.toMatchObject({
+      code: "bad_request",
+    });
+  });
+});
+
+describe("prefs: the settings menu", () => {
+  it("gives the default without a file, and for a file that does not parse", async () => {
+    expect(await readPrefs(dir)).toEqual({ scheme: "auto" });
+    writeFileSync(file(), "{not json");
+    expect(await readPrefs(dir)).toEqual({ scheme: "auto" });
+  });
+
+  it("saves every field and reads it back", async () => {
+    const all: Prefs = {
+      scheme: "dark",
+      dock: "top-center",
+      hidden: true,
+      model: "claude-sonnet-5-5",
+      takes: 3,
+      skills: { "project:design": false, "user:frontend-design": true },
+    };
+    expect(await writePrefs(dir, all)).toEqual(all);
+    expect(await readPrefs(dir)).toEqual(all);
+    expect(saved()).toEqual(all);
+  });
+
+  it("gives a bad field its default on read, and keeps the others", async () => {
+    writeFileSync(
+      file(),
+      JSON.stringify({
+        scheme: "blue",
+        hidden: "yes",
+        model: "bad model name!",
+        takes: 7,
+        skills: { "project:ok": true, "nope:x": true, "user:bad": "on" },
+        extra: 1,
+      }),
+    );
+    expect(await readPrefs(dir)).toEqual({ scheme: "auto", skills: { "project:ok": true } });
+    writeFileSync(file(), JSON.stringify({ scheme: "light", takes: 2.5, skills: [] }));
+    expect(await readPrefs(dir)).toEqual({ scheme: "light" });
+  });
+
+  it("merges a save into the saved prefs, so a partial save keeps scheme and dock", async () => {
+    await writePrefs(dir, { scheme: "dark", dock: "top-left", takes: 2 });
+    expect(await writePrefs(dir, part({ model: "claude-opus-5-5" }))).toEqual({
+      scheme: "dark",
+      dock: "top-left",
+      takes: 2,
+      model: "claude-opus-5-5",
+    });
+    expect(await writePrefs(dir, part({ hidden: true }))).toEqual({
+      scheme: "dark",
+      dock: "top-left",
+      takes: 2,
+      model: "claude-opus-5-5",
+      hidden: true,
+    });
+    expect(await writePrefs(dir, part({}))).toEqual(await readPrefs(dir));
+  });
+
+  it("gives a field its default again with null, and the model with an empty name", async () => {
+    await writePrefs(dir, { scheme: "light", dock: "top-right", hidden: true, model: "claude-x", takes: 3 });
+    expect(await writePrefs(dir, part({ dock: null, hidden: null, takes: null, model: "  " }))).toEqual({
+      scheme: "light",
+    });
+    await expect(writePrefs(dir, part({ scheme: null }))).rejects.toMatchObject({ code: "bad_request" });
+  });
+
+  it("merges skill toggles per skill, and null gives one its default", async () => {
+    await writePrefs(dir, part({ skills: { "project:a": false } }));
+    expect(await writePrefs(dir, part({ skills: { "user:b": true } }))).toEqual({
+      scheme: "auto",
+      skills: { "project:a": false, "user:b": true },
+    });
+    expect(await writePrefs(dir, part({ skills: { "project:a": null } }))).toEqual({
+      scheme: "auto",
+      skills: { "user:b": true },
+    });
+    expect(await writePrefs(dir, part({ skills: { "user:b": null } }))).toEqual({ scheme: "auto" });
+  });
+
+  it("drops a toggle of a skill that does not exist, when the caller names the skills", async () => {
+    await writePrefs(dir, part({ skills: { "project:gone": true, "project:here": false } }));
+    const out = await writePrefs(dir, part({ skills: { "user:new": true } }), {
+      skills: new Set(["project:here", "user:new"]),
+    });
+    expect(out.skills).toEqual({ "project:here": false, "user:new": true });
+  });
+
+  it("refuses a bad value of each field, and changes nothing", async () => {
+    await writePrefs(dir, { scheme: "dark", takes: 2 });
+    const bad: Array<Record<string, unknown>> = [
+      { scheme: "blue" },
+      { hidden: "yes" },
+      { model: 5 },
+      { model: "has spaces in it" },
+      { model: "x".repeat(101) },
+      { takes: 0 },
+      { takes: 4 },
+      { takes: 1.5 },
+      { skills: ["project:a"] },
+      { skills: { "other:a": true } },
+      { skills: { "project:a": "on" } },
+    ];
+    for (const b of bad) {
+      await expect(writePrefs(dir, part(b)), JSON.stringify(b)).rejects.toMatchObject({ code: "bad_request" });
+    }
+    await expect(writePrefs(dir, null as never)).rejects.toMatchObject({ code: "bad_request" });
+    expect(await readPrefs(dir)).toEqual({ scheme: "dark", takes: 2 });
+  });
+});

@@ -9,7 +9,7 @@ const context: PageContext = {
   selection: [],
   page: { route: "/", title: "t", viewport: { w: 1, h: 1 }, scheme: "light", outline: "", text: "", cut: false },
 };
-const ask: AgentAsk = { run: "r1", message: "m", count: 1, comments: [], rules: [], src: ["src"] };
+const ask: AgentAsk = { run: "r1", message: "m", count: 1, comments: [], rules: [], src: ["src"], skills: [] };
 const names = ["src_list", "src_read", "src_write", "src_edit"] as const;
 const allowed = names.map((n) => `mcp__onsite__${n}`);
 
@@ -282,6 +282,98 @@ describe("createClaudeAgent", () => {
         createClaudeAgent({ query }).run(ask, context, stubTools(), () => {}, new AbortController().signal),
       ).rejects.toThrow("tools that Onsite does not allow");
     }
+  });
+
+  it("allows skill_read when the run gets it, and still refuses every other tool", async () => {
+    const skill: Tool = {
+      name: "skill_read",
+      description: "The skill_read tool.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["skill"],
+        properties: { skill: { type: "string", enum: ["project:design-system"] } },
+      },
+      call: async (input) => ({ text: `skill_read ${JSON.stringify(input)}` }),
+    };
+    const withSkill = [...allowed, "mcp__onsite__skill_read"];
+    const skillAsk: AgentAsk = {
+      ...ask,
+      skills: [
+        {
+          id: "project:design-system",
+          name: "design-system",
+          description: "The house tokens.",
+          source: "project",
+          path: ".claude/skills/design",
+          enabled: true,
+        },
+      ],
+    };
+    let answer: unknown;
+    const { query, seen } = stubQuery(async function* (_o, mcp) {
+      yield init(withSkill);
+      answer = await (await mcp()).callTool({ name: "skill_read", arguments: { skill: "project:design-system" } });
+      yield success();
+    });
+    await createClaudeAgent({ query }).run(
+      skillAsk,
+      context,
+      [...stubTools(), skill],
+      () => {},
+      new AbortController().signal,
+    );
+    expect(seen.options?.allowedTools).toEqual(withSkill);
+    expect(seen.options?.tools).toEqual([]);
+    expect(seen.options?.skills).toEqual([]);
+    expect(seen.options?.settingSources).toEqual([]);
+    expect(seen.options?.systemPrompt).toContain("design-system (skill: project:design-system)");
+    expect(answer).toEqual({
+      content: [{ type: "text", text: 'skill_read {"skill":"project:design-system"}' }],
+    });
+
+    // With skill_read, another tool still fails the run.
+    const { query: q2 } = stubQuery(async function* () {
+      yield init([...withSkill, "Bash"]);
+      yield success();
+    });
+    await expect(
+      createClaudeAgent({ query: q2 }).run(
+        skillAsk,
+        context,
+        [...stubTools(), skill],
+        () => {},
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow("tools that Onsite does not allow: Bash");
+
+    // A run without skill_read refuses a session that offers it.
+    const { query: q3 } = stubQuery(async function* () {
+      yield init(withSkill);
+      yield success();
+    });
+    await expect(
+      createClaudeAgent({ query: q3 }).run(ask, context, stubTools(), () => {}, new AbortController().signal),
+    ).rejects.toThrow("tools that Onsite does not allow: mcp__onsite__skill_read");
+  });
+
+  it("uses the model from the ask over its own default", async () => {
+    const models: Array<string | undefined> = [];
+    const { query } = stubQuery(async function* (o) {
+      models.push(o.model);
+      yield success();
+    });
+    const signal = new AbortController().signal;
+    await createClaudeAgent({ query, model: "claude-plugin" }).run(
+      { ...ask, model: "claude-pref" },
+      context,
+      stubTools(),
+      () => {},
+      signal,
+    );
+    await createClaudeAgent({ query, model: "claude-plugin" }).run(ask, context, stubTools(), () => {}, signal);
+    await createClaudeAgent({ query }).run(ask, context, stubTools(), () => {}, signal);
+    expect(models).toEqual(["claude-pref", "claude-plugin", undefined]);
   });
 
   it("rejects on a model error, and names a missing login", async () => {

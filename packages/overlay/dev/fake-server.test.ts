@@ -1,6 +1,6 @@
-import type { PageContext, WsEventName, WsEvents } from "@onsite/core";
+import { BUILTIN_PRESETS, type PageContext, type WsEventName, type WsEvents } from "@onsite/core";
 import { describe, expect, it } from "vitest";
-import { FakeOnsite } from "./fake-server.ts";
+import { FAKE_PLUGIN_MODEL, FAKE_PRESET, FAKE_SKILLS, FakeOnsite } from "./fake-server.ts";
 
 const context: PageContext = {
   selection: [],
@@ -37,6 +37,95 @@ describe("FakeOnsite", () => {
     await fake.routes["POST undo"]({ change: kept.change });
     expect(fake.state.takes[0]?.state).toBe("open");
   });
+  it("keeps the dock anchor in prefs, as the core does", async () => {
+    const { fake } = make();
+    expect(await fake.routes["POST prefs"]({ scheme: "dark", dock: "top-center" })).toEqual({
+      scheme: "dark",
+      dock: "top-center",
+    });
+    expect(await fake.routes["POST prefs"]({ scheme: "light" })).toEqual({ scheme: "light", dock: "top-center" });
+    expect(await fake.routes["POST prefs"]({ scheme: "light", dock: "nowhere" as never })).toEqual({
+      scheme: "light",
+      dock: "bottom-right",
+    });
+  });
+  it("answers info, and the model follows the prefs", async () => {
+    const { fake } = make();
+    expect(await fake.handle("GET", "info", {})).toEqual({
+      status: 200,
+      body: { version: "0.1.0", src: ["src"], model: FAKE_PLUGIN_MODEL, pluginModel: FAKE_PLUGIN_MODEL },
+    });
+    await fake.handle("POST", "prefs", { model: "claude-opus-5-5" });
+    expect((await fake.routes["GET info"]({})).model).toBe("claude-opus-5-5");
+  });
+
+  it("lists two project skills on and one user skill off, and follows the toggles", async () => {
+    const { fake } = make();
+    const { skills } = await fake.routes["GET skills"]({});
+    expect(skills.map((s) => [s.id, s.source, s.enabled])).toEqual([
+      ["project:ledgerly-design", "project", true],
+      ["project:ui-copy", "project", true],
+      ["user:frontend-design", "user", false],
+    ]);
+    expect(skills).toEqual(FAKE_SKILLS);
+    await fake.handle("POST", "prefs", { skills: { "user:frontend-design": true, "project:ui-copy": false } });
+    const after = (await fake.routes["GET skills"]({})).skills.map((s) => s.enabled);
+    expect(after).toEqual([true, false, true]);
+  });
+
+  it("merges a partial save of the prefs into the saved prefs", async () => {
+    const { fake } = make();
+    await fake.handle("POST", "prefs", { scheme: "dark" });
+    await fake.handle("POST", "prefs", { takes: 2, skills: { "user:frontend-design": true } });
+    await fake.handle("POST", "prefs", { hidden: true, skills: { "project:ui-copy": false } });
+    expect(await fake.routes["GET prefs"]({})).toEqual({
+      scheme: "dark",
+      takes: 2,
+      hidden: true,
+      skills: { "user:frontend-design": true, "project:ui-copy": false },
+    });
+    await fake.handle("POST", "prefs", { hidden: null, skills: { "user:frontend-design": null } });
+    expect(await fake.routes["GET prefs"]({})).toEqual({
+      scheme: "dark",
+      takes: 2,
+      skills: { "project:ui-copy": false },
+    });
+  });
+
+  it("lists the built-in presets and the project's, and saves and deletes project presets", async () => {
+    const { fake } = make();
+    const list = async () => (await fake.routes["GET presets"]({})).presets;
+    expect(await list()).toEqual([...BUILTIN_PRESETS, FAKE_PRESET]);
+    const made = await fake.routes["POST preset"]({ name: "Calmer", message: "Make it calmer.", count: 2 });
+    expect(made).toEqual({
+      id: expect.any(String),
+      name: "Calmer",
+      message: "Make it calmer.",
+      count: 2,
+      source: "project",
+    });
+    expect((await list()).at(-1)).toEqual(made);
+    const changed = await fake.routes["POST preset"]({ id: made.id, name: "Calmer still", message: "Calmer." });
+    expect(changed).toEqual({ id: made.id, name: "Calmer still", message: "Calmer.", source: "project" });
+    expect(await fake.handle("POST", "delete-preset", { id: made.id })).toEqual({ status: 200, body: {} });
+    expect(await list()).toEqual([...BUILTIN_PRESETS, FAKE_PRESET]);
+  });
+
+  it("refuses to change or delete a built-in preset, and a bad preset", async () => {
+    const { fake } = make();
+    const code = async (path: string, body: unknown) => {
+      const out = await fake.handle("POST", path, body);
+      return [out.status, (out.body as { error: { code: string } }).error.code];
+    };
+    const id = BUILTIN_PRESETS[0]!.id;
+    expect(await code("preset", { id, name: "x", message: "y" })).toEqual([400, "bad_request"]);
+    expect(await code("delete-preset", { id })).toEqual([400, "bad_request"]);
+    expect(await code("preset", { name: "", message: "y" })).toEqual([400, "bad_request"]);
+    expect(await code("preset", { name: "x", message: "y", count: 4 })).toEqual([400, "bad_request"]);
+    expect(await code("preset", { id: "p404", name: "x", message: "y" })).toEqual([404, "not_found"]);
+    expect(await code("delete-preset", { id: "p404" })).toEqual([404, "not_found"]);
+  });
+
   it("stops a run and says so", async () => {
     const { fake } = make();
     const { run } = await fake.routes["POST ask"]({ message: "x", context });

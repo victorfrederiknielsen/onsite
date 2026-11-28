@@ -1,0 +1,189 @@
+// Where the dock, the panel and the dock's tooltip sit: six anchors, the
+// nearest anchor to a point, the neighbour of an anchor, and the anchor
+// that keeps the panel off what the person works on. Pure functions of the
+// viewport's size, so the tests need no layout.
+
+import type { DockAnchor } from "@onsite/core";
+
+/** The six anchors, in reading order. */
+export const ANCHORS: readonly DockAnchor[] = [
+  "top-left",
+  "top-center",
+  "top-right",
+  "bottom-left",
+  "bottom-center",
+  "bottom-right",
+];
+
+/** The anchor when the person has chosen none. */
+export const DEFAULT_ANCHOR: DockAnchor = "bottom-right";
+
+/** The space between the viewport's edge and the dock, the panel or the tooltip, in pixels. */
+export const EDGE = 24;
+/** The dock's size, in pixels. */
+export const DOCK = 48;
+/** The space between the dock and the panel, in pixels. */
+export const GAP = 12;
+/** The space between the dock and its tooltip, in pixels. */
+export const TIP_GAP = 8;
+/** The panel's width when the viewport has room, in pixels. */
+export const PANEL_W = 400;
+/** The tooltip's width, in pixels. */
+export const TIP_W = 220;
+/** A move shorter than this, in pixels, is a click, not a drag. */
+export const DRAG_MIN = 4;
+
+export type Row = "top" | "bottom";
+export type Col = "left" | "center" | "right";
+
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface Viewport {
+  w: number;
+  h: number;
+}
+
+export function isAnchor(v: unknown): v is DockAnchor {
+  return typeof v === "string" && (ANCHORS as readonly string[]).includes(v);
+}
+
+/** The anchor in v, or bottom-right for anything else. */
+export function anchorFrom(v: unknown): DockAnchor {
+  return isAnchor(v) ? v : DEFAULT_ANCHOR;
+}
+
+export const rowOf = (a: DockAnchor): Row => (a.startsWith("top") ? "top" : "bottom");
+export const colOf = (a: DockAnchor): Col => (a.endsWith("left") ? "left" : a.endsWith("right") ? "right" : "center");
+const COLS: readonly Col[] = ["left", "center", "right"];
+const anchorAt = (row: Row, col: Col) => `${row}-${col}` as DockAnchor;
+
+/** The left edge of a box of this width in a column. */
+function leftIn(col: Col, width: number, v: Viewport): number {
+  const left = col === "left" ? EDGE : col === "right" ? v.w - EDGE - width : (v.w - width) / 2;
+  return Math.max(0, left);
+}
+
+/** The dock's box at an anchor. */
+export function dockBox(a: DockAnchor, v: Viewport): Box {
+  const top = rowOf(a) === "top" ? EDGE : v.h - EDGE - DOCK;
+  return { left: leftIn(colOf(a), DOCK, v), top: Math.max(0, top), width: DOCK, height: DOCK };
+}
+
+/** The dock's centre at an anchor. */
+export function dockCenter(a: DockAnchor, v: Viewport): { x: number; y: number } {
+  const b = dockBox(a, v);
+  return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+}
+
+/**
+ * Where a box beside the dock goes: the panel, or the tooltip. Top anchors
+ * put it below the dock; bottom anchors put it above. Left and right
+ * anchors align it to that side; centre anchors centre it. `top` or
+ * `bottom` holds its distance from that edge of the viewport.
+ */
+export interface Beside {
+  left: number;
+  width: number;
+  top?: number;
+  bottom?: number;
+  maxHeight: number;
+}
+
+export function besideBox(a: DockAnchor, v: Viewport, want: number, gap = GAP): Beside {
+  const width = Math.max(0, Math.min(want, v.w - 2 * EDGE));
+  const left = leftIn(colOf(a), width, v);
+  const off = EDGE + DOCK + gap;
+  const maxHeight = Math.max(0, v.h - off - EDGE);
+  return rowOf(a) === "top" ? { left, width, top: off, maxHeight } : { left, width, bottom: off, maxHeight };
+}
+
+/** The box beside the dock as a rect, for a content height. */
+export function besideRect(a: DockAnchor, v: Viewport, want: number, height: number, gap = GAP): Box {
+  const b = besideBox(a, v, want, gap);
+  const h = Math.min(height, b.maxHeight);
+  const top = b.top ?? v.h - (b.bottom ?? 0) - h;
+  return { left: b.left, top, width: b.width, height: h };
+}
+
+/** The anchor whose dock centre is nearest to a point. */
+export function nearestAnchor(x: number, y: number, v: Viewport): DockAnchor {
+  let best: DockAnchor = DEFAULT_ANCHOR;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (const a of ANCHORS) {
+    const c = dockCenter(a, v);
+    const d = (c.x - x) ** 2 + (c.y - y) ** 2;
+    if (d < bestD) {
+      best = a;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** The neighbouring anchor in an arrow key's direction, or the same anchor at the edge. */
+export function neighbour(a: DockAnchor, key: string): DockAnchor {
+  const col = COLS.indexOf(colOf(a));
+  if (key === "ArrowLeft") return anchorAt(rowOf(a), COLS[Math.max(0, col - 1)] ?? "left");
+  if (key === "ArrowRight") return anchorAt(rowOf(a), COLS[Math.min(2, col + 1)] ?? "right");
+  if (key === "ArrowUp") return anchorAt("top", colOf(a));
+  if (key === "ArrowDown") return anchorAt("bottom", colOf(a));
+  return a;
+}
+
+/** The part of a rect inside the viewport, or null when none of it shows. */
+export function clip(r: Box, v: Viewport): Box | null {
+  const left = Math.max(0, r.left);
+  const top = Math.max(0, r.top);
+  const right = Math.min(v.w, r.left + r.width);
+  const bottom = Math.min(v.h, r.top + r.height);
+  return right > left && bottom > top ? { left, top, width: right - left, height: bottom - top } : null;
+}
+
+/** The area two rects share. */
+export function overlap(a: Box, b: Box): number {
+  const w = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
+  const h = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/** How many grid steps lie between two anchors. */
+function steps(a: DockAnchor, b: DockAnchor): number {
+  return Math.abs(COLS.indexOf(colOf(a)) - COLS.indexOf(colOf(b))) + (rowOf(a) === rowOf(b) ? 0 : 1);
+}
+
+/**
+ * The anchor for the dock and the open panel, so that they cover the least
+ * of the person's targets. `boxesAt` gives the panel's and the dock's rects
+ * at an anchor; `targets` are the targets' rects, cut to the viewport.
+ *
+ * When nothing at the saved anchor covers a target, the saved anchor wins.
+ * Otherwise the anchor with the least covered area wins. Ties go to the
+ * saved anchor's edge (top or bottom), then to the anchor nearest the saved
+ * one, then to bottom-right. When every anchor covers something, the least
+ * covering one still wins: the panel never hides.
+ */
+export function chooseAnchor(saved: DockAnchor, boxesAt: (a: DockAnchor) => Box[], targets: Box[]): DockAnchor {
+  const cover = (a: DockAnchor) => {
+    let n = 0;
+    for (const b of boxesAt(a)) for (const t of targets) n += overlap(b, t);
+    return n;
+  };
+  if (cover(saved) === 0) return saved;
+  const ranked = ANCHORS.map((a, i) => ({
+    a,
+    key: [cover(a), rowOf(a) === rowOf(saved) ? 0 : 1, steps(a, saved), a === DEFAULT_ANCHOR ? 0 : 1, i],
+  }));
+  ranked.sort((x, y) => {
+    for (let i = 0; i < x.key.length; i++) {
+      const d = (x.key[i] ?? 0) - (y.key[i] ?? 0);
+      if (d !== 0) return d;
+    }
+    return 0;
+  });
+  return ranked[0]?.a ?? saved;
+}

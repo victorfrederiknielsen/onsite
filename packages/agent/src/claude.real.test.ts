@@ -49,6 +49,7 @@ describe.skipIf(!real)("createClaudeAgent with the real SDK", () => {
       comments: [],
       rules: [],
       src: ["src"],
+      skills: [],
     };
     const context: PageContext = {
       selection: [{ src: "src/App.tsx:2:10", comp: "App", tag: "button", html: '<button class="pay">Pay</button>' }],

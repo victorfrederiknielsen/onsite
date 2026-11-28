@@ -1,10 +1,13 @@
-// The real agent: one Claude Agent SDK query per run, with Onsite's four
-// file tools served in process. All use of the SDK is in this file.
+// The real agent: one Claude Agent SDK query per run, with Onsite's tools
+// served in process: the four file tools, and skill_read when the run has
+// turned-on skills. All use of the SDK is in this file.
 //
 // Lockdown: the session gets no built-in tool, no other MCP server, no
 // settings, hooks, plugins or skills from the developer's machine, and it
-// fails at once when its init names any other tool. The SDK uses the
-// developer's own Claude login or ANTHROPIC_API_KEY.
+// fails at once when its init names any tool that the run did not get.
+// Skills reach the agent only through Onsite's own skill_read tool, which
+// reads files and never runs them. The SDK uses the developer's own Claude
+// login or ANTHROPIC_API_KEY.
 
 import {
   createSdkMcpServer,
@@ -87,6 +90,7 @@ async function runQuery(
     ac.signal.addEventListener("abort", () => resolve(STOPPED), { once: true });
   });
 
+  // Exactly the tools of this run: the SDK allows them, and the init check refuses any other.
   const allowed = tools.map((t) => sdkToolName(t.name));
   const options = sdkOptions(opts, ask, serveTools(tools, ac.signal), allowed, ac);
   const q = (opts.query ?? (sdkQuery as QueryFn))({ prompt: buildPrompt(ask, context), options });
@@ -165,7 +169,8 @@ function sdkOptions(
   return {
     abortController: ac,
     cwd: opts.cwd ?? process.cwd(),
-    ...(opts.model ? { model: opts.model } : {}),
+    // The model from the person's settings, else the plugin's option, else the SDK's default.
+    ...(ask.model || opts.model ? { model: ask.model || opts.model } : {}),
     systemPrompt: buildSystemPrompt(ask),
     // No built-in tool: no shell, no web, no file tools of the SDK.
     tools: [],
@@ -175,6 +180,7 @@ function sdkOptions(
     mcpServers: { [SERVER_NAME]: createSdkMcpServer({ name: SERVER_NAME, version: "0.0.0", tools, alwaysLoad: true }) },
     strictMcpConfig: true,
     // No settings, hooks, CLAUDE.md, plugins, skills or agents from the developer's machine.
+    // Turned-on skills come through skill_read only.
     settingSources: [],
     plugins: [],
     skills: [],
