@@ -166,6 +166,87 @@ button { font: inherit; color: inherit; }
   font: 700 11px/1 ${SANS}; }
 .dotpulse { transform-origin: center; transform-box: fill-box; animation: os-dotpulse 1.4s ${EASE} infinite; }
 
+/* The menu button on the dock's corner: it shows on hover or focus, and stays a moment so the pointer can reach it */
+.dockmore { position: fixed; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0;
+  border-radius: 50%; border: 1px solid var(--os-line); background: var(--os-panel); color: var(--os-ink); cursor: pointer;
+  box-shadow: var(--os-shadow-sm); pointer-events: auto; opacity: 0; visibility: hidden;
+  transition: opacity ${MOTION.tip}ms ${EASE}, visibility 0s linear 400ms; }
+.dock:hover + .dockmore, .dock:focus-visible + .dockmore, .dockmore:hover, .dockmore:focus-visible, .dockmore[aria-expanded="true"] {
+  opacity: 1; visibility: visible; transition-delay: 0s; }
+.dockmore:hover { background: var(--os-surface); }
+.dockmore:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+
+/* The menu on the Onsite button (menu.ts): a root list, and Skills, Presets and Settings as sections */
+.smenu { position: fixed; display: flex; flex-direction: column; border-radius: 12px; background: var(--os-panel); border: 1px solid var(--os-line);
+  box-shadow: var(--os-shadow); color: var(--os-ink); overflow: hidden; pointer-events: auto; }
+.smenu.opening { animation: os-pop ${MOTION.panel}ms ${EASE}; }
+.mover[data-row="top"] ~ .smenu.opening { animation-name: os-drop; }
+.mbrand { display: flex; align-items: center; gap: 7px; padding: 12px 14px 6px; font: 700 13px/1 ${SANS}; letter-spacing: -.01em; }
+.mbrand .mhint { margin-left: auto; font-weight: 500; }
+.mlist { display: flex; flex-direction: column; padding: 4px 6px 6px; }
+.mitem { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--os-ink); font: 500 13px/1 ${SANS}; cursor: pointer; text-align: left; }
+.mitem:hover, .mitem:focus-visible { background: var(--os-hover); }
+.mitem svg { flex: 0 0 auto; color: var(--os-muted); }
+.mitem .grow { flex-grow: 1; }
+.mhint { font: 500 11.5px/1.3 ${SANS}; color: var(--os-muted); }
+.msep { height: 1px; margin: 4px 8px; background: var(--os-line); }
+.mhead { display: flex; align-items: center; gap: 4px; padding: 8px 10px 8px 6px; border-bottom: 1px solid var(--os-line); }
+.mhead h2 { margin: 0; font: 600 13.5px/1 ${SANS}; }
+.mhead .icon { width: 32px; min-height: 32px; }
+.sbody { display: flex; flex-direction: column; gap: 14px; padding: 12px 14px 14px; overflow-y: auto; min-height: 0; }
+.mnote { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--os-muted); }
+.mgroup { display: flex; flex-direction: column; gap: 6px; }
+.mgroup h3 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--os-muted); }
+.mgroup h3 .mhint { letter-spacing: 0; text-transform: none; font-weight: 500; font-size: 11px; }
+.mgroup > .btn { align-self: flex-start; margin-top: 2px; }
+.mrow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--os-surface); border: 1px solid var(--os-line); min-width: 0; }
+.mrow .grow { flex-grow: 1; min-width: 0; }
+.mrow .icon { width: 30px; min-height: 30px; color: var(--os-muted); }
+.mrow .danger { min-height: 30px; padding: 0 8px; color: var(--os-del); font-size: 12px; }
+.mname { display: block; font: 600 12.5px/1.3 ${SANS}; color: var(--os-ink); }
+.mname .mhint { margin-left: 6px; white-space: nowrap; }
+.mname.mono { font: 600 12px/1.3 ${MONO}; }
+.mdesc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; font-size: 12px; line-height: 17px;
+  color: var(--os-muted); }
+.mrun { display: flex; flex-direction: column; align-items: stretch; flex-grow: 1; min-width: 0; padding: 2px; border: 0; border-radius: 6px; background: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mrun:hover .mname { color: var(--os-accent-text); }
+.switch { position: relative; flex: 0 0 auto; width: 32px; height: 18px; padding: 0; border: 0; border-radius: 9px; background: var(--os-seg); cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--os-line); transition: background-color .14s ${EASE}; }
+.switch .knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--os-surface);
+  box-shadow: var(--os-shadow-sm); transition: transform .14s ${EASE}; }
+.switch[aria-checked="true"] { background: var(--os-accent); box-shadow: none; }
+.switch[aria-checked="true"] .knob { transform: translateX(14px); background: #fff; }
+.mform { display: flex; flex-direction: column; gap: 10px; }
+.mform label, .mfield { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: var(--os-muted); }
+.mform input, .mform textarea, .mset select { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--os-line); background: var(--os-surface);
+  color: var(--os-ink); font: 400 13px/1.4 ${SANS}; outline: none; resize: vertical; }
+.mform input:focus-visible, .mform textarea:focus-visible, .mset select:focus-visible { border-color: var(--os-accent); box-shadow: 0 0 0 2px var(--os-mark-tint); }
+.mfield .seg { align-self: flex-start; }
+.mset { display: flex; flex-direction: column; gap: 6px; }
+.mset > label, .mset > span { font-size: 12px; font-weight: 600; color: var(--os-ink); }
+.mset .seg { align-self: flex-start; }
+.mset .mhint { margin: 0; }
+.mset select { appearance: auto; }
+.anchors { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(2, 22px); gap: 2px; justify-content: space-between;
+  width: 132px; padding: 4px; border-radius: 8px; border: 1px solid var(--os-line); background: var(--os-soft); }
+.anchors button { display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 5px; background: transparent; cursor: pointer; }
+.anchors button:nth-child(-n+3) { align-items: flex-start; }
+.anchors button:nth-child(n+4) { align-items: flex-end; }
+.anchors button:hover { background: var(--os-hover); }
+.anchors .dot { width: 12px; height: 12px; margin: 2px; border-radius: 50%; border: 1.5px solid var(--os-muted); }
+.anchors button[aria-pressed="true"] .dot { border-color: var(--os-accent); background: var(--os-accent); }
+.minfo { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 2px 0 0; padding-top: 12px; border-top: 1px solid var(--os-line); font-size: 12px; }
+.minfo dt { color: var(--os-muted); }
+.minfo dd { margin: 0; color: var(--os-ink); overflow-wrap: anywhere; }
+.mitem:focus-visible, .mrun:focus-visible, .switch:focus-visible, .anchors button:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
+.hiddenbar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--os-line); background: var(--os-soft);
+  font-size: 12px; color: var(--os-muted); }
+.hiddenbar .grow { flex-grow: 1; min-width: 0; }
+.hiddenbar .link { white-space: nowrap; }
+
 /* The dock's tooltip: the shortcuts */
 .tip { position: fixed; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 11px; border-radius: 10px; background: var(--os-panel);
   border: 1px solid var(--os-line); box-shadow: var(--os-shadow); color: var(--os-ink); pointer-events: none;
@@ -382,7 +463,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 
 @media (prefers-reduced-motion: reduce) {
   .panel.opening, .in, .menu, .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap, .tip, .snaphint,
-  .frame.fresh, .frame.working, .frametag, .framefold, .framebar { animation: none; }
+  .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .smenu.opening { animation: none; }
+  .switch, .switch .knob { transition: none; }
+  /* No fade, but the menu button still stays a moment so the pointer can reach it. */
+  .dockmore { transition: visibility 0s linear 400ms; }
   .dotpulse, .swap { display: none; }
   .flash { animation: os-still ${MOTION.stillFlash}ms steps(1) forwards; }
   .spin { animation-duration: 2s; }

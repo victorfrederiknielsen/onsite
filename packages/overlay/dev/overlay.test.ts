@@ -380,11 +380,12 @@ describe("the dock's tooltip", () => {
       "Select",
       "Changes",
       "Comment",
+      "Menu",
       "Move",
     ]);
     const keys = [...tip().querySelectorAll("dd")].map((d) => [...d.querySelectorAll("kbd")].map((k) => k.textContent));
     const alt = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
-    expect(keys).toEqual([[alt], [alt], [alt], ["C"], ["⇧", "arrows"]]);
+    expect(keys).toEqual([[alt], [alt], [alt], ["C"], [], ["⇧", "arrows"]]);
     expect(tip().querySelectorAll("dd")[1]?.querySelector("svg")).not.toBeNull();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(tip().hidden).toBe(true);
@@ -703,7 +704,7 @@ describe("the frame of a run", () => {
   it("draws a still frame and tag under reduced motion", () => {
     const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion"));
     expect(css).toMatch(/\.frame\.working \{[^}]*animation: os-ants/);
-    expect(reduced).toMatch(/\.frame\.working, \.frametag, \.framefold, \.framebar \{ animation: none; \}/);
+    expect(reduced).toMatch(/\.frame\.working, \.frametag, \.framefold, \.framebar,[^{]*\{ animation: none; \}/);
   });
 
   it("sets nothing on the app's elements", async () => {

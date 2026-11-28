@@ -32,14 +32,16 @@ export const BAR_TAKES = 3;
  * The dock: only the logo mark in a round button, a pulse while a run
  * works, and a count of waiting takes. It opens and closes the panel, and
  * the person can drag it to another anchor. Its tooltip (renderTip) has no
- * native title, so the browser does not show a second one.
+ * native title, so the browser does not show a second one. A right-click
+ * on it opens the menu (menu.ts), and so does the small "⋯" button that
+ * shows beside it on hover or focus.
  */
-export function renderDock(o: Overlay): HTMLElement {
+export function renderDock(o: Overlay): HTMLElement[] {
   const running = Boolean(o.thread.running);
   const waiting = o.openTakes().length;
   const state = running ? " · working" : waiting ? ` · ${plural(waiting, "take")} to keep or skip` : "";
   const label = o.open ? "Close Onsite · drag to move" : `Open Onsite${state} · drag to move`;
-  return h(
+  const dock = h(
     "button",
     {
       class: "dock",
@@ -50,6 +52,10 @@ export function renderDock(o: Overlay): HTMLElement {
       "data-dock": "",
       on: {
         click: () => o.dockClick(),
+        contextmenu: (e) => {
+          e.preventDefault();
+          o.menu.show();
+        },
         pointerdown: (e) => o.dragStart(e as PointerEvent, "dock"),
         pointerenter: (e) => o.tipSoon(e as PointerEvent),
         pointerleave: () => o.setTip(false),
@@ -59,6 +65,31 @@ export function renderDock(o: Overlay): HTMLElement {
     },
     svg(mark(26, 2.8, running)),
     !running && waiting ? h("span", { class: "badge", "aria-hidden": "true" }, String(waiting)) : null,
+  );
+  return [dock, renderMenuButton(o, "dockmore")];
+}
+
+/** The "⋯" button that opens the menu: beside the dock, or in the panel's header. */
+function renderMenuButton(o: Overlay, cls: "dockmore" | "btn ghost icon"): HTMLElement {
+  return h(
+    "button",
+    {
+      class: cls,
+      type: "button",
+      "aria-label": "Onsite menu: changes, export, skills, presets, settings",
+      title: cls === "dockmore" ? null : "Menu",
+      "aria-haspopup": "menu",
+      "aria-expanded": String(o.menu.open),
+      "data-menu-button": "",
+      ...(cls === "dockmore" ? { "data-dockmore": "" } : {}),
+      on: {
+        click: (e) => {
+          e.stopPropagation();
+          o.menu.toggle();
+        },
+      },
+    },
+    svg(ICONS.dots),
   );
 }
 
@@ -84,6 +115,7 @@ export function renderTip(): HTMLElement {
       row("Select", svg(ICONS.mouse), h("span", { class: "sr" }, "click"), "+", key(alt)),
       row("Changes", "hold", key(alt)),
       row("Comment", key("C")),
+      row("Menu", "right-click or ⋯"),
       row("Move", "drag or", key("⇧"), "+", key("arrows")),
     ),
   );
@@ -110,6 +142,15 @@ export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
     "aside",
     { class: `panel scroll${opening ? " opening" : ""}`, "aria-label": "Onsite", "data-panel": "" },
     renderHead(o),
+    o.hidden
+      ? h(
+          "div",
+          { class: "hiddenbar", "data-hiddenbar": "" },
+          svg(ICONS.hide),
+          h("span", { class: "grow" }, `The icon is hidden. Double-tap ${altKey()} opens Onsite.`),
+          h("button", { class: "link", type: "button", on: { click: () => void o.setHidden(false) } }, "Show icon"),
+        )
+      : null,
     renderModes(o),
     h(
       "div",
@@ -164,6 +205,7 @@ function renderHead(o: Overlay): HTMLElement {
       tab("export", "Export"),
     ),
     h("span", { class: "grow" }),
+    renderMenuButton(o, "btn ghost icon"),
     h(
       "button",
       {

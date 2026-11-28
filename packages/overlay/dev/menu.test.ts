@@ -1,0 +1,325 @@
+// @vitest-environment happy-dom
+// The menu on the Onsite button (T-013), against the fake server.
+import type { Prefs, WsEventName, WsEvents } from "@onsite/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { httpClient } from "../src/client.ts";
+import { MODELS } from "../src/menu.ts";
+import { Overlay } from "../src/overlay.ts";
+import { FAKE_PRESET, FAKE_SKILLS, FakeHot, FakeOnsite, fakeFetch, PAGE_STAMPS } from "./fake-server.ts";
+
+const until = async (f: () => boolean, ms = 3000) => {
+  for (let t = 0; t < ms && !f(); t += 5) await new Promise((r) => setTimeout(r, 5));
+  if (!f()) throw new Error("timed out");
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const PAGE = `
+  <main data-onsite-src="src/pages/Projects.tsx:12:5" data-onsite-comp="Projects">
+    <h1 data-onsite-src="${PAGE_STAMPS.title}" data-onsite-comp="Projects">Projects</h1>
+    <div data-onsite-src="${PAGE_STAMPS.budget}" data-onsite-comp="ProjectCard">Budget €42,000</div>
+  </main>`;
+
+let o: Overlay | null = null;
+let fake: FakeOnsite;
+
+async function mount(prefs?: Partial<Prefs>) {
+  const hot = new FakeHot();
+  fake = new FakeOnsite(
+    <E extends WsEventName>(event: E, data: WsEvents[E]) => queueMicrotask(() => hot.emit(event, data)),
+    2,
+  );
+  if (prefs) fake.prefs = { ...fake.prefs, ...prefs };
+  o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20 });
+  // The prefs load once the hot context resolves.
+  await sleep(30);
+  return o;
+}
+
+const $ = (sel: string) => o!.shadow.querySelector<HTMLElement>(sel);
+const $$ = (sel: string) => [...o!.shadow.querySelectorAll<HTMLElement>(sel)];
+const menu = () => $("[data-menu]")!;
+const item = (text: string) => $$("[data-menu] .mitem").find((b) => b.textContent?.includes(text));
+const inMenu = (text: string) => $$("[data-menu] button").find((b) => b.textContent?.trim() === text);
+const key = (k: string, target: Element = o!.shadow.activeElement ?? o!.host) =>
+  target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true }));
+const rightClick = () =>
+  $("[data-dock]")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, composed: true, cancelable: true }));
+const openMenu = async () => {
+  rightClick();
+  await until(() => !menu().hidden);
+};
+const section = async (name: string) => {
+  item(name)!.click();
+  await until(() => menu().getAttribute("aria-label") === name);
+};
+
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+  document.body.innerHTML = PAGE;
+});
+afterEach(() => {
+  o?.destroy();
+  o = null;
+  fake.close();
+});
+
+describe("the menu on the Onsite button", () => {
+  it("opens on a right-click of the dock or on its ⋯ button; a plain click still opens the chat", async () => {
+    await mount();
+    expect(menu().hidden).toBe(true);
+    const ev = new MouseEvent("contextmenu", { bubbles: true, composed: true, cancelable: true });
+    $("[data-dock]")!.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(menu().hidden).toBe(false);
+    expect(menu().getAttribute("role")).toBe("menu");
+    expect($$("[data-menu] .mitem").map((b) => b.querySelector(".grow")?.textContent)).toEqual([
+      "Changes",
+      "Export",
+      "Skills",
+      "Presets",
+      "Settings",
+      "Hide icon",
+    ]);
+    // The first item takes the focus.
+    expect(o!.shadow.activeElement?.textContent).toContain("Changes");
+    // A click on the dock closes the menu and opens nothing.
+    $("[data-dock]")!.click();
+    expect(menu().hidden).toBe(true);
+    expect(o!.open).toBe(false);
+    $("[data-dockmore]")!.click();
+    expect(menu().hidden).toBe(false);
+    $("[data-dockmore]")!.click();
+    expect(menu().hidden).toBe(true);
+    $("[data-dock]")!.click();
+    expect(o!.open).toBe(true);
+  });
+
+  it("opens Changes and Export in the panel", async () => {
+    await mount();
+    await openMenu();
+    item("Export")!.click();
+    expect(menu().hidden).toBe(true);
+    expect(o!.open).toBe(true);
+    expect(o!.tab).toBe("export");
+    // The panel's header has a ⋯ too; the menu takes the panel's place.
+    $("[data-panel] [data-menu-button]")!.click();
+    expect(menu().hidden).toBe(false);
+    expect(o!.open).toBe(false);
+    item("Changes")!.click();
+    expect(o!.tab).toBe("changes");
+  });
+
+  it("moves with the arrow keys, opens a section with Right, and goes back and closes with Escape", async () => {
+    await mount();
+    await openMenu();
+    key("ArrowDown");
+    expect(o!.shadow.activeElement?.textContent).toContain("Export");
+    key("ArrowDown");
+    expect(o!.shadow.activeElement?.textContent).toContain("Skills");
+    key("ArrowRight");
+    await until(() => menu().getAttribute("aria-label") === "Skills");
+    expect(menu().getAttribute("role")).toBe("dialog");
+    expect(o!.shadow.activeElement?.getAttribute("aria-label")).toBe("Back to the menu");
+    key("Escape");
+    await until(() => menu().getAttribute("role") === "menu");
+    // The focus goes back to the section's item.
+    expect(o!.shadow.activeElement?.textContent).toContain("Skills");
+    key("End");
+    expect(o!.shadow.activeElement?.textContent).toContain("Hide icon");
+    key("Home");
+    expect(o!.shadow.activeElement?.textContent).toContain("Changes");
+    key("Escape");
+    expect(menu().hidden).toBe(true);
+    expect(o!.shadow.activeElement?.hasAttribute("data-dock")).toBe(true);
+  });
+
+  it("closes on a press outside it", async () => {
+    await mount();
+    await openMenu();
+    document.querySelector("h1")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, composed: true }));
+    expect(menu().hidden).toBe(true);
+  });
+
+  it("lists the skills by source, and saves a switch in Prefs.skills", async () => {
+    await mount();
+    await openMenu();
+    await section("Skills");
+    await until(() => $$("[data-menu] .switch").length === FAKE_SKILLS.length);
+    const groups = $$("[data-menu] .mgroup h3").map((g) => g.firstChild?.textContent);
+    expect(groups).toEqual(["This project", "Your own"]);
+    const switches = $$("[data-menu] .switch");
+    expect(switches.map((s) => s.getAttribute("aria-checked"))).toEqual(["true", "true", "false"]);
+    expect(menu().textContent).toContain(FAKE_SKILLS[0]!.description);
+    switches[2]!.focus();
+    switches[2]!.click();
+    await until(() => fake.prefs.skills?.["user:frontend-design"] === true);
+    expect($$("[data-menu] .switch")[2]?.getAttribute("aria-checked")).toBe("true");
+    // The focus stays on the switch after the draw.
+    expect(o!.shadow.activeElement?.getAttribute("data-mkey")).toBe("skill:user:frontend-design");
+    $$("[data-menu] .switch")[0]!.click();
+    await until(() => fake.prefs.skills?.["project:ledgerly-design"] === false);
+  });
+
+  it("runs a preset on the selection, as an ask with its message and count", async () => {
+    await mount({ takes: 3 });
+    o!.togglePin(document.querySelector(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!);
+    await openMenu();
+    await section("Presets");
+    await until(() => $$("[data-menu] .mrun").length > 1);
+    expect(menu().textContent).toContain("the 1 selected element");
+    $(`[data-mkey="preset:${FAKE_PRESET.id}"]`)!.click();
+    await until(() => fake.state.entries.length > 0 && o!.pins.length === 0);
+    const ask = fake.state.entries[0]!;
+    expect(ask.text).toBe(FAKE_PRESET.message);
+    expect(ask.kind).toBe("takes");
+    expect(ask.selection?.[0]?.src).toBe(PAGE_STAMPS.budget);
+    expect(menu().hidden).toBe(true);
+    expect(o!.open).toBe(true);
+    // A built-in preset without a count asks for the default takes.
+    await until(() => fake.state.running === "");
+    await openMenu();
+    await section("Presets");
+    await until(() => $$("[data-menu] .mrun").length > 1);
+    $$("[data-menu] .mrun")[0]!.click();
+    await until(() => fake.state.entries.filter((e) => e.who === "person").length === 2);
+    await until(() => fake.state.takes.length >= 2 + 3);
+  });
+
+  it("makes, edits and deletes a project preset; the built-in ones have no edit", async () => {
+    await mount();
+    await openMenu();
+    await section("Presets");
+    await until(() => $$("[data-menu] .mrun").length > 1);
+    expect($$('[data-menu] [data-mkey^="edit:builtin"]')).toHaveLength(0);
+    inMenu("New preset")!.click();
+    const form = () => $("[data-menu] form") as HTMLFormElement;
+    (form().elements.namedItem("name") as HTMLInputElement).value = "Match the header";
+    (form().elements.namedItem("message") as HTMLTextAreaElement).value = "Match the header's spacing.";
+    // Choosing a count draws again and keeps the typed text.
+    $('[data-menu] [data-mkey="count:2"]')!.click();
+    expect((form().elements.namedItem("name") as HTMLInputElement).value).toBe("Match the header");
+    form().requestSubmit();
+    await until(() => fake.presets.length === 2);
+    expect(fake.presets[1]).toMatchObject({
+      name: "Match the header",
+      message: "Match the header's spacing.",
+      count: 2,
+    });
+    const id = fake.presets[1]!.id;
+    await until(() => $(`[data-mkey="preset:${id}"]`) !== null);
+
+    $(`[data-mkey="edit:${id}"]`)!.click();
+    (form().elements.namedItem("name") as HTMLInputElement).value = "Match the page header";
+    $('[data-menu] [data-mkey="count:default"]')!.click();
+    form().requestSubmit();
+    await until(() => fake.presets[1]?.name === "Match the page header");
+    expect(fake.presets[1]?.count).toBeUndefined();
+
+    // Delete asks once more.
+    await until(() => $(`[data-mkey="delete:${id}"]`) !== null);
+    $(`[data-mkey="delete:${id}"]`)!.click();
+    expect(fake.presets).toHaveLength(2);
+    expect($(`[data-mkey="delete:${id}"]`)?.textContent).toBe("Delete?");
+    $(`[data-mkey="delete:${id}"]`)!.click();
+    await until(() => fake.presets.length === 1);
+    await until(() => $(`[data-mkey="preset:${id}"]`) === null);
+  });
+
+  it("shows a refused preset save as a toast and keeps the form", async () => {
+    await mount();
+    await openMenu();
+    await section("Presets");
+    await until(() => $$("[data-menu] .mrun").length > 1);
+    inMenu("New preset")!.click();
+    const form = $("[data-menu] form") as HTMLFormElement;
+    // Blank after trimming: the browser's check lets it through, and the server refuses it.
+    (form.elements.namedItem("name") as HTMLInputElement).value = "   ";
+    (form.elements.namedItem("message") as HTMLTextAreaElement).value = "Something";
+    form.requestSubmit();
+    await until(() => $(".toast") !== null);
+    expect($(".toast")?.textContent).toContain("name");
+    expect($("[data-menu] form")).not.toBeNull();
+  });
+
+  it("sets the model, the default takes, the scheme and the dock, and shows the version and folders", async () => {
+    await mount();
+    await openMenu();
+    await section("Settings");
+    await until(() => menu().textContent?.includes("Next runs use claude-sonnet-5-5") === true);
+    expect(menu().querySelector(".minfo")?.textContent).toContain("0.1.0");
+    expect(menu().querySelector(".minfo")?.textContent).toContain("src");
+    const select = $("[data-menu] select") as HTMLSelectElement;
+    expect([...select.options].map((x) => x.value)).toEqual(["", ...MODELS]);
+    expect(select.options[0]?.textContent).toBe("Plugin default · claude-sonnet-5-5");
+    select.value = "claude-opus-5-5";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => fake.prefs.model === "claude-opus-5-5");
+    await until(() => menu().textContent?.includes("Next runs use claude-opus-5-5") === true);
+    // Back to the plugin's default: the field is removed.
+    (menu().querySelector("select") as HTMLSelectElement).value = "";
+    menu()
+      .querySelector("select")!
+      .dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => fake.prefs.model === undefined);
+
+    $('[data-menu] [data-mkey="set:Default takes:2"]')!.click();
+    await until(() => fake.prefs.takes === 2 && o!.count === 2);
+    expect(o!.takes).toBe(2);
+
+    $('[data-menu] [data-mkey="set:Scheme:dark"]')!.click();
+    await until(() => fake.prefs.scheme === "dark");
+    expect(o!.host.dataset.scheme).toBe("dark");
+
+    $('[data-menu] [data-mkey="set:dock:top-left"]')!.click();
+    expect(o!.saved).toBe("top-left");
+    await until(() => fake.prefs.dock === "top-left");
+    expect($('[data-menu] [data-mkey="set:dock:top-left"]')?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("starts the composer at the saved default takes", async () => {
+    await mount({ takes: 3 });
+    expect(o!.count).toBe(3);
+    expect(o!.takes).toBe(3);
+  });
+
+  it("hides the icon; a double tap of Alt still opens Onsite, and the panel shows it again", async () => {
+    await mount();
+    await openMenu();
+    item("Hide icon")!.click();
+    await until(() => fake.prefs.hidden === true);
+    expect($("[data-dock]")).toBeNull();
+    expect($("[data-dockmore]")).toBeNull();
+    await until(() => $(".toast")?.textContent?.includes("Double-tap") === true);
+    const tap = () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true }));
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", cancelable: true }));
+    };
+    tap();
+    tap();
+    expect(o!.open).toBe(true);
+    expect($("[data-hiddenbar]")).not.toBeNull();
+    // The menu still opens from the panel, and offers Show icon.
+    $("[data-panel] [data-menu-button]")!.click();
+    expect(item("Show icon")).toBeDefined();
+    key("Escape");
+    o!.setOpen(true);
+    $("[data-hiddenbar] button")!.click();
+    await until(() => fake.prefs.hidden === undefined);
+    expect($("[data-dock]")).not.toBeNull();
+    expect($("[data-hiddenbar]")).toBeNull();
+  });
+
+  it("starts hidden from the prefs, and says how to bring the icon back only the first time", async () => {
+    localStorage.setItem("onsite:hid-once", "1");
+    await mount({ hidden: true });
+    expect($("[data-dock]")).toBeNull();
+    o!.setOpen(true);
+    $("[data-hiddenbar] button")!.click();
+    await until(() => $("[data-dock]") !== null);
+    await openMenu();
+    item("Hide icon")!.click();
+    await until(() => fake.prefs.hidden === true);
+    expect($(".toast")).toBeNull();
+  });
+});
