@@ -33,7 +33,7 @@ export function renderDock(o: Overlay): HTMLElement {
   const running = Boolean(o.thread.running);
   const waiting = o.openTakes().length;
   const state = running ? " · working" : waiting ? ` · ${plural(waiting, "take")} to keep or skip` : "";
-  const label = `Open Onsite${state} · ${altKey()} click to select`;
+  const label = `Open Onsite${state} · press ${altKey()} twice to open or close · ${altKey()} click to select`;
   return h(
     "div",
     null,

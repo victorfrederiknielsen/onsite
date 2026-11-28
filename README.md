@@ -90,6 +90,7 @@ The **Export** view builds one Markdown prompt from the takes and comments you c
 
 | Key | Action |
 |---|---|
+| <kbd>⌥</kbd> <kbd>⌥</kbd> (tap twice) | Open or close Onsite |
 | <kbd>⌥</kbd> + click | Select an element |
 | Hold <kbd>⌥</kbd> | Show what the takes changed |
 | <kbd>C</kbd> | Comment mode (panel open) |

@@ -158,6 +158,47 @@ describe("the overlay", () => {
     expect($$(".page .menu")).toHaveLength(0);
   });
 
+  it("opens and closes the panel on a double tap of Alt, and not on a hold, an Alt-click or slow taps", async () => {
+    mount();
+    const down = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true }));
+    const up = () => window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", cancelable: true }));
+    const tap = () => {
+      down();
+      up();
+    };
+    expect(o!.open).toBe(false);
+    tap();
+    tap();
+    expect(o!.open).toBe(true);
+    tap();
+    tap();
+    expect(o!.open).toBe(false);
+    // Two slow taps are not a double tap.
+    tap();
+    await sleep(450);
+    tap();
+    expect(o!.open).toBe(false);
+    // A hold of Alt is not a tap.
+    await sleep(450);
+    down();
+    await sleep(300);
+    up();
+    tap();
+    expect(o!.open).toBe(false);
+    // An Alt-click is not a tap.
+    await sleep(450);
+    tap();
+    down();
+    document
+      .querySelector("h1")!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
+    up();
+    expect(o!.pins).toHaveLength(1);
+    o!.setOpen(false);
+    tap();
+    expect(o!.open).toBe(false);
+  });
+
   it("pins a comment in comment mode, with the page context", async () => {
     mount();
     o!.setOpen(true);

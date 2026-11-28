@@ -44,6 +44,11 @@ export interface MountOptions {
   updateWait?: number;
 }
 
+/** The longest press of Alt that counts as a tap, in milliseconds. */
+const TAP_MS = 250;
+/** The longest gap between two taps of Alt that toggles the panel, in milliseconds. */
+const DOUBLE_TAP_MS = 400;
+
 const EMPTY: ThreadState = { entries: [], takes: [], comments: [], shown: "", running: "", seq: 0 };
 
 /** A per-tab convenience: the panel's open state and tab survive a reload. */
@@ -115,6 +120,9 @@ export class Overlay {
   private wasOpen = false;
   private altTimer = 0;
   private altAlone = false;
+  /** When Alt went down, and when the last tap of Alt alone ended, for the double tap. */
+  private altDownAt = 0;
+  private lastTapAt = 0;
   private toastTimer = 0;
   private copyTimer = 0;
   private changesTimer = 0;
@@ -367,6 +375,7 @@ export class Overlay {
     if (e.key === "Alt") {
       if (!e.repeat) {
         this.altAlone = true;
+        this.altDownAt = performance.now();
         clearTimeout(this.altTimer);
         // After a moment, so a shortcut such as Alt+L does not flash the view.
         this.altTimer = window.setTimeout(() => this.altDown(), 150);
@@ -402,8 +411,22 @@ export class Overlay {
     // Alt pressed and released alone focuses the browser's menu bar on
     // Windows and Linux. The overlay uses Alt, so it keeps that from happening.
     if (this.altAlone) e.preventDefault();
+    const tap = this.altAlone && performance.now() - this.altDownAt < TAP_MS;
     this.altAlone = false;
     this.altUp();
+    // Two quick taps of Alt alone open or close the panel. A hold, an
+    // Alt-click or an Alt shortcut is not a tap.
+    if (!tap) {
+      this.lastTapAt = 0;
+      return;
+    }
+    const now = performance.now();
+    if (this.lastTapAt && now - this.lastTapAt < DOUBLE_TAP_MS) {
+      this.lastTapAt = 0;
+      this.setOpen(!this.open);
+    } else {
+      this.lastTapAt = now;
+    }
   }
 
   private altDown() {
