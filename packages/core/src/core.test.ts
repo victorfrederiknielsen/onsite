@@ -28,6 +28,8 @@ async function open(dir: string, agent: FakeAgent, more: Partial<CreateCoreOptio
     agent,
     makeTools: createTools,
     now: () => new Date("2026-11-28T14:05:00Z"),
+    // Never the developer's real ~/.claude/skills.
+    home: path.join(dir, "no-home"),
     ...more,
   });
   cleanups.push(() => core.close());
@@ -611,5 +613,101 @@ describe("first run and prefs", () => {
     expect(await core.prefs()).toEqual({ scheme: "dark" });
     expect(JSON.parse(readApp(dir, ".onsite/prefs.json"))).toEqual({ scheme: "dark" });
     await expect(core.setPrefs({ scheme: "blue" as never })).rejects.toMatchObject({ code: "bad_request" });
+  });
+});
+
+describe("settings: skills, model, info and presets", () => {
+  const skillMd = (name: string, description: string) =>
+    `---\nname: ${name}\ndescription: ${description}\n---\n\nUse the tokens in tokens.md.\n`;
+
+  /** An app with two project skills, and a home folder with one user skill. */
+  function withSkills() {
+    const dir = app();
+    const home = path.join(dir, "home");
+    writeApp(dir, ".claude/skills/design/SKILL.md", skillMd("design-system", "The house tokens."));
+    writeApp(dir, ".claude/skills/design/tokens.md", "--space-2: 8px;\n");
+    writeApp(dir, ".claude/skills/copy/SKILL.md", skillMd("ui-copy", "How we write."));
+    writeApp(dir, "home/.claude/skills/bold/SKILL.md", skillMd("bold-design", "Loud design."));
+    return { dir, home };
+  }
+
+  it("lists the skills with their defaults, and follows the toggles in the prefs", async () => {
+    const { dir, home } = withSkills();
+    const { core } = await open(dir, new FakeAgent({ steps: [] }), { home });
+    const state = async () => (await core.skills()).map((s) => `${s.id} ${s.enabled ? "on" : "off"}`);
+    expect(await state()).toEqual(["project:ui-copy on", "project:design-system on", "user:bold-design off"]);
+    await core.setPrefs({ skills: { "user:bold-design": true, "project:ui-copy": false } } as never);
+    expect(await state()).toEqual(["project:ui-copy off", "project:design-system on", "user:bold-design on"]);
+    // A toggle of a skill that does not exist is dropped on save, and scheme stays.
+    await core.setPrefs({ scheme: "dark" });
+    const out = await core.setPrefs({ skills: { "project:gone": true } } as never);
+    expect(out).toEqual({ scheme: "dark", skills: { "user:bold-design": true, "project:ui-copy": false } });
+  });
+
+  it("gives a run the turned-on skills, skill_read and the model from the prefs", async () => {
+    const { dir, home } = withSkills();
+    const agent = new FakeAgent({
+      steps: [
+        { tool: "skill_read", input: { skill: "project:design-system" } },
+        { tool: "skill_read", input: { skill: "project:design-system", file: "tokens.md" } },
+        { tool: "skill_read", input: { skill: "user:bold-design" } },
+        { tool: "skill_read", input: { skill: "project:design-system", file: "../copy/SKILL.md" } },
+      ],
+    });
+    const { core } = await open(dir, agent, { home });
+    await core.setPrefs({ scheme: "auto", model: "claude-opus-5-5", skills: { "project:ui-copy": false } });
+    await core.ask({ message: "Tighter", context: pageContext() });
+    await idle(core);
+    const call = agent.calls[0]!;
+    expect(call.ask.skills.map((s) => s.id)).toEqual(["project:design-system"]);
+    expect(call.ask.model).toBe("claude-opus-5-5");
+    expect(call.tools).toEqual(["src_list", "src_read", "src_write", "src_edit", "skill_read"]);
+    const [skill, file, off, up] = call.results.map((r) => r.result);
+    expect(skill?.text).toContain("Use the tokens in tokens.md.");
+    expect(skill?.text).toContain("Other files in this skill: tokens.md");
+    expect(file).toEqual({ text: "--space-2: 8px;\n" });
+    expect(off).toMatchObject({ isError: true });
+    expect(up).toMatchObject({ isError: true });
+  });
+
+  it("gives no skill_read and no model when no skill is on and no model is set", async () => {
+    const dir = app();
+    const agent = new FakeAgent({ steps: [] });
+    const { core } = await open(dir, agent, { home: path.join(dir, "home") });
+    await core.ask({ message: "x", context: pageContext() });
+    await idle(core);
+    expect(agent.calls[0]!.ask.skills).toEqual([]);
+    expect(agent.calls[0]!.ask.model).toBeUndefined();
+    expect(agent.calls[0]!.tools).not.toContain("skill_read");
+  });
+
+  it("answers info with the version, the source folders and the effective model", async () => {
+    const dir = app();
+    const { core } = await open(dir, new FakeAgent({ steps: [] }), { version: "1.2.3", model: "claude-sonnet-5-5" });
+    expect(await core.info()).toEqual({
+      version: "1.2.3",
+      src: ["src"],
+      model: "claude-sonnet-5-5",
+      pluginModel: "claude-sonnet-5-5",
+    });
+    await core.setPrefs({ scheme: "auto", model: "claude-opus-5-5" });
+    expect((await core.info()).model).toBe("claude-opus-5-5");
+
+    const bare = app();
+    const { core: c2 } = await open(bare, new FakeAgent({ steps: [] }));
+    expect(await c2.info()).toEqual({ version: "0.0.0", src: ["src"], model: "", pluginModel: "" });
+  });
+
+  it("saves, lists and deletes presets in .onsite/presets.json", async () => {
+    const dir = app();
+    const { core } = await open(dir, new FakeAgent({ steps: [] }));
+    const p = await core.savePreset({ name: "Match the table", message: "Like the invoices table.", count: 2 });
+    const list = await core.presets();
+    expect(list.filter((x) => x.source === "builtin")).toHaveLength(6);
+    expect(list.at(-1)).toEqual(p);
+    expect(JSON.parse(readApp(dir, ".onsite/presets.json")).presets[0].name).toBe("Match the table");
+    await expect(core.deletePreset("builtin:simplify")).rejects.toMatchObject({ code: "bad_request" });
+    await core.deletePreset(p.id);
+    expect((await core.presets()).some((x) => x.source === "project")).toBe(false);
   });
 });
