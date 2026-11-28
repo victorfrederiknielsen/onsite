@@ -25,6 +25,8 @@
     "magic-string": "^1.4.5"
   },
   "devDependencies": {
-    "tsdown": "^0.23.7"
+    "tsdown": "^0.23.7",
+    "vite6": "npm:vite@^6.4.6",
+    "vite6-plugin-react": "npm:@vitejs/plugin-react@^5.2.0"
   }
 }
