@@ -1,8 +1,19 @@
-// The four file tools of one run: src_list, src_read, src_write and
-// src_edit. Each tool runs one Workspace method. A refused call is a result
-// that the model reads, never a throw. Port of Loupe's internal/inapp/tools.go.
+// The tools of one run: the four file tools src_list, src_read, src_write
+// and src_edit, and skill_read when the run has turned-on skills. Each file
+// tool runs one Workspace method; skill_read runs the core's SkillReader. A
+// refused call is a result that the model reads, never a throw. Port of
+// Loupe's internal/inapp/tools.go.
 
-import { fence, MAX_FILE, MAX_TAKES, OnsiteError, type Tool, type ToolResult, type Workspace } from "@onsite/core";
+import {
+  fence,
+  MAX_FILE,
+  MAX_TAKES,
+  OnsiteError,
+  type SkillReader,
+  type Tool,
+  type ToolResult,
+  type Workspace,
+} from "@onsite/core";
 
 /** The longest path that a tool takes. */
 const MAX_PATH = 300;
@@ -13,8 +24,54 @@ const MAX_NEW = 40_000;
 
 const pathProp = (description: string) => ({ type: "string", minLength: 1, maxLength: MAX_PATH, description });
 
-/** Returns the four file tools over one run's workspace. With more than one take, each write names its take. */
-export function createTools(ws: Workspace): Tool[] {
+/**
+ * Returns the four file tools over one run's workspace. With more than one
+ * take, each write names its take. When `skills` holds turned-on skills, it
+ * adds skill_read as the fifth tool.
+ */
+export function createTools(ws: Workspace, skills?: SkillReader): Tool[] {
+  const tools = fileTools(ws);
+  if (skills && skills.skills.length > 0) tools.push(skillTool(skills));
+  return tools;
+}
+
+/**
+ * skill_read: a turned-on skill's SKILL.md, or another text file in its
+ * folder. It reads; it never runs a skill's scripts. The text is the
+ * developer's own, so it is not fenced as untrusted; the system prompt says
+ * that a skill never overrides the rules about scope and tools.
+ */
+function skillTool(skills: SkillReader): Tool {
+  const ids = skills.skills.map((s) => s.id);
+  return {
+    name: "skill_read",
+    description:
+      "Read a skill that the developer turned on: its SKILL.md, or another text file in the skill's folder, such as reference.md. Follow the skill within your tools; you cannot run its scripts.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["skill"],
+      properties: {
+        skill: { type: "string", enum: ids, description: "The skill's ID, such as project:design-system." },
+        file: pathProp("Optional. A file in the skill's folder, such as reference.md. Without it, you read SKILL.md."),
+      },
+    },
+    call: (input, signal) =>
+      guard(signal, async () => {
+        const skill = str(input, "skill");
+        const raw = field(input, "file");
+        if (raw !== undefined && typeof raw !== "string") throw new BadInput("file must be a string.");
+        const file = raw === undefined || raw === "" ? undefined : raw;
+        if (file !== undefined && file.length > MAX_PATH) throw new BadInput("file is too long.");
+        const text = await skills.read(skill, file);
+        if (file !== undefined && file !== "SKILL.md") return { text };
+        const others = await skills.files(skill);
+        return { text: others.length > 0 ? `${text}\n\nOther files in this skill: ${others.join(", ")}` : text };
+      }),
+  };
+}
+
+function fileTools(ws: Workspace): Tool[] {
   const count = Math.max(1, Math.min(ws.count, MAX_TAKES));
   const many = count > 1;
   const readTake = many

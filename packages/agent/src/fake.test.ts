@@ -6,7 +6,7 @@ const context: PageContext = {
   selection: [],
   page: { route: "/", title: "t", viewport: { w: 1, h: 1 }, scheme: "light", outline: "", text: "", cut: false },
 };
-const ask = { run: "r1", message: "m", count: 1, comments: [], rules: [], src: ["src"] };
+const ask = { run: "r1", message: "m", count: 1, comments: [], rules: [], src: ["src"], skills: [] };
 
 const echo: Tool = {
   name: "src_read",

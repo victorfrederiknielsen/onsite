@@ -1,7 +1,7 @@
 // The plugin's edges: off, build, the published overlay, a core that fails
 // to start, and closing.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ import type { OnsiteCore } from "@onsite/core";
 import { createCore } from "@onsite/core";
 import { createServer, resolveConfig, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pluginVersion } from "./core.ts";
 import onsite from "./index.ts";
 import { createPlugin, type Internal } from "./plugin.ts";
 
@@ -86,6 +87,12 @@ describe("onsite()", () => {
     } finally {
       await server.close();
     }
+  });
+
+  it("reads its own version from @onsite/vite's package.json, for info", () => {
+    const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")) as { name: string; version: string };
+    expect(pkg.name).toBe("@onsite/vite");
+    expect(pluginVersion()).toBe(pkg.version);
   });
 
   it("closes the core when the dev server closes", async () => {

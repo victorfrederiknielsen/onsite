@@ -82,7 +82,15 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
       mkdirSync(dirname(join(root, p)), { recursive: true });
       writeFileSync(join(root, p), c);
     }
-    core = await createCore({ root, agent: new FakeAgent(() => next), makeTools: createTools });
+    core = await createCore({
+      root,
+      agent: new FakeAgent(() => next),
+      makeTools: createTools,
+      version: "9.9.9",
+      model: "claude-plugin",
+      // Never the developer's real ~/.claude/skills.
+      home: join(root, "home"),
+    });
     // A take shows before the dev server starts, as after a restart.
     const { run } = await core.ask({ message: "Make the card big", context });
     await until("the first run", () => core.state().running === "");
@@ -306,6 +314,67 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     expect(((await foreign.json()) as { error: { code: string } }).error.code).toBe("bad_origin");
     expect((await post("show", { take: "" }, {})).status).toBe(403);
     const crossSite = await fetch(`${app}/__onsite/state`, { headers: { "Sec-Fetch-Site": "cross-site" } });
+    expect(crossSite.status).toBe(403);
+  });
+
+  it("answers the settings routes: info, skills, presets and partial prefs", async () => {
+    // The app sits inside this repository, so skills of the repository's own
+    // .claude/skills may show too: the checks look for the app's skills only.
+    mkdirSync(join(root, ".claude/skills/design"), { recursive: true });
+    writeFileSync(
+      join(root, ".claude/skills/design/SKILL.md"),
+      "---\nname: route-design\ndescription: The house tokens.\n---\n",
+    );
+    mkdirSync(join(root, "home/.claude/skills/bold"), { recursive: true });
+    writeFileSync(join(root, "home/.claude/skills/bold/SKILL.md"), "---\nname: bold\ndescription: Loud.\n---\n");
+
+    type Skill = { id: string; enabled: boolean; source: string; path: string };
+    const skills = async () => (await ok<{ skills: Skill[] }>(fetch(`${app}/__onsite/skills`))).skills;
+    const listed = await skills();
+    expect(listed).toContainEqual(expect.objectContaining({ id: "project:route-design", enabled: true }));
+    expect(listed).toContainEqual(
+      expect.objectContaining({ id: "user:bold", enabled: false, path: "~/.claude/skills/bold" }),
+    );
+
+    // A partial save merges: scheme stays as an earlier test left it.
+    const before = await ok<{ scheme: string }>(fetch(`${app}/__onsite/prefs`));
+    const saved = await ok(post("prefs", { model: "claude-pref", takes: 2, skills: { "user:bold": true } }));
+    expect(saved).toEqual({ scheme: before.scheme, model: "claude-pref", takes: 2, skills: { "user:bold": true } });
+    expect((await skills()).find((s) => s.id === "user:bold")?.enabled).toBe(true);
+    const badPrefs = await post("prefs", { takes: 9 });
+    expect(badPrefs.status).toBe(400);
+    expect(((await badPrefs.json()) as { error: { code: string } }).error.code).toBe("bad_request");
+
+    expect(await ok(fetch(`${app}/__onsite/info`))).toEqual({
+      version: "9.9.9",
+      src: ["src"],
+      model: "claude-pref",
+      pluginModel: "claude-plugin",
+    });
+
+    type P = { id: string; name: string; source: string };
+    const presets = async () => (await ok<{ presets: P[] }>(fetch(`${app}/__onsite/presets`))).presets;
+    expect((await presets()).filter((p) => p.source === "builtin")).toHaveLength(6);
+    const made = await ok<P>(post("preset", { name: "Mine", message: "Do it my way.", count: 2 }));
+    expect(made).toMatchObject({ name: "Mine", message: "Do it my way.", count: 2, source: "project" });
+    expect((await presets()).at(-1)).toEqual(made);
+    expect(await ok(post("preset", { id: made.id, name: "Mine, renamed", message: "Do it." }))).toMatchObject({
+      id: made.id,
+      name: "Mine, renamed",
+    });
+    const builtin = await post("preset", { id: "builtin:simplify", name: "x", message: "y" });
+    expect(builtin.status).toBe(400);
+    expect((await post("preset", { name: 5, message: "y" })).status).toBe(400);
+    expect(await ok(post("delete-preset", { id: made.id }))).toEqual({});
+    const gone = await post("delete-preset", { id: made.id });
+    expect(gone.status).toBe(404);
+    expect(((await gone.json()) as { error: { code: string } }).error.code).toBe("not_found");
+    expect((await post("delete-preset", {})).status).toBe(400);
+
+    // The same origin check as every route.
+    const foreign = await post("preset", { name: "x", message: "y" }, { Origin: "http://evil.example" });
+    expect(foreign.status).toBe(403);
+    const crossSite = await fetch(`${app}/__onsite/skills`, { headers: { "Sec-Fetch-Site": "cross-site" } });
     expect(crossSite.status).toBe(403);
   });
 

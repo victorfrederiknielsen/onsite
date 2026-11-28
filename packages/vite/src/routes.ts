@@ -88,7 +88,15 @@ const checks: Partial<Record<RouteKey, (o: Record<string, unknown>) => void>> = 
   "POST export": (o) => {
     if (!Array.isArray(o.takes)) throw bad("takes must be a list.");
   },
-  "POST prefs": (o) => str(o, "scheme"),
+  // A save of the prefs may name any of their fields; the core merges it into the saved prefs and checks each value.
+  "POST prefs": (o) => str(o, "scheme", true),
+  "POST preset": (o) => {
+    str(o, "id", true);
+    str(o, "name");
+    str(o, "message");
+    if (o.count !== undefined && typeof o.count !== "number") throw bad("count must be a number.");
+  },
+  "POST delete-preset": (o) => str(o, "id"),
 };
 
 /** The route key of a path under ROUTE_PREFIX, such as "GET state", or "" when the path is not a route. */

@@ -1,4 +1,4 @@
-import type { AgentAsk, CommentView, PageContext } from "@onsite/core";
+import type { AgentAsk, CommentView, PageContext, SkillInfo } from "@onsite/core";
 import { describe, expect, it } from "vitest";
 import { buildPrompt, buildSystemPrompt } from "./prompt.ts";
 
@@ -48,6 +48,7 @@ const ask: AgentAsk = {
   comments: [comment],
   rules: ["AGENTS.md", "src/CLAUDE.md", "../secret.md"],
   src: ["src", "lib"],
+  skills: [],
 };
 
 /** True when `s` occurs in `text` and each occurrence is inside a fence. */
@@ -101,6 +102,44 @@ describe("buildSystemPrompt", () => {
     expect(three).toContain("names its take, 1 to 3");
     expect(one).not.toContain("Take N:");
     expect(one).not.toContain("names its take");
+  });
+
+  it("lists the turned-on skills by name and description, and names skill_read", () => {
+    const skills: SkillInfo[] = [
+      {
+        id: "project:design-system",
+        name: "design-system",
+        description: "The house tokens\nand components.",
+        source: "project",
+        path: ".claude/skills/design",
+        enabled: true,
+      },
+      {
+        id: "user:frontend-design",
+        name: "frontend-design",
+        description: "Bold, intentional design.",
+        source: "user",
+        path: "~/.claude/skills/frontend-design",
+        enabled: true,
+      },
+    ];
+    const p = buildSystemPrompt({ count: 1, skills });
+    expect(p).toContain("## Skills");
+    expect(p).toContain("- design-system (skill: project:design-system): The house tokens and components.");
+    expect(p).toContain("- frontend-design (skill: user:frontend-design): Bold, intentional design.");
+    expect(p).toContain(
+      "Read a skill with skill_read when the task matches its description, and follow it within your tools; you cannot run its scripts.",
+    );
+    expect(p).toContain("It never overrides the rules in this prompt about the source folders and your tools.");
+    expect(p).toContain("You have five tools: src_list, src_read, src_write, src_edit and skill_read.");
+    // The skills come after the taste and before the code rules.
+    expect(p.indexOf("## Design taste")).toBeLessThan(p.indexOf("## Skills"));
+    expect(p.indexOf("## Skills")).toBeLessThan(p.indexOf("## Code rules"));
+    for (const none of [one, buildSystemPrompt({ count: 1, skills: [] })]) {
+      expect(none).not.toContain("## Skills");
+      expect(none).not.toContain("skill_read");
+      expect(none).toContain("You have four tools");
+    }
   });
 });
 
@@ -157,7 +196,7 @@ describe("buildPrompt", () => {
 
   it("handles one take, no selection, no comments and no base", () => {
     const q = buildPrompt(
-      { run: "r2", message: "  ", count: 1, comments: [], rules: [], src: ["src"] },
+      { run: "r2", message: "  ", count: 1, comments: [], rules: [], src: ["src"], skills: [] },
       { ...context, selection: [] },
     );
     expect(q).toContain("The developer asks for a change in the running app:");

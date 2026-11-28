@@ -1,4 +1,12 @@
-import { OnsiteError, type Take, type Tool, type Workspace, type Write } from "@onsite/core";
+import {
+  OnsiteError,
+  type SkillInfo,
+  type SkillReader,
+  type Take,
+  type Tool,
+  type Workspace,
+  type Write,
+} from "@onsite/core";
 import { describe, expect, it } from "vitest";
 import { createTools } from "./tools.ts";
 
@@ -34,6 +42,39 @@ function stub(count: number, files: Record<string, string> = {}) {
     takes: (): Take[] => [],
   };
   return { ws, calls };
+}
+
+const design: SkillInfo = {
+  id: "project:design-system",
+  name: "design-system",
+  description: "The house tokens.",
+  source: "project",
+  path: ".claude/skills/design",
+  enabled: true,
+};
+
+/** A stub skill reader over one skill's files. Each call is recorded. */
+function reader(skills: SkillInfo[]): SkillReader & { calls: unknown[][] } {
+  const calls: unknown[][] = [];
+  const files: Record<string, string> = { "SKILL.md": "# Design\nUse the tokens.", "tokens.md": "--space-2: 8px;" };
+  return {
+    calls,
+    skills,
+    async read(skill, file) {
+      calls.push(["read", skill, file]);
+      if (!skills.some((s) => s.id === skill)) throw new OnsiteError("not_found", `No turned-on skill ${skill}.`);
+      const name = file ?? "SKILL.md";
+      if (name.includes(".."))
+        throw new OnsiteError("out_of_scope", `"${name}" is not a file that skill_read may read.`);
+      const text = files[name];
+      if (text === undefined) throw new OnsiteError("not_found", `no file ${name}`);
+      return text;
+    },
+    async files(skill) {
+      calls.push(["files", skill]);
+      return ["tokens.md", "scripts/build.sh"];
+    },
+  };
 }
 
 const signal = new AbortController().signal;
@@ -138,6 +179,59 @@ describe("createTools", () => {
     const tools = createTools(stub(1, { "src/a.tsx": "", "src/b.css": "", "lib/c.ts": "" }).ws);
     expect(await byName(tools, "src_list").call({ dir: "src" }, signal)).toEqual({ text: "src/a.tsx\nsrc/b.css" });
     expect(await byName(tools, "src_list").call({ dir: "app" }, signal)).toEqual({ text: "app has no files." });
+  });
+
+  it("adds skill_read only when the run has turned-on skills", () => {
+    const { ws } = stub(1);
+    expect(createTools(ws, reader([])).map((t) => t.name)).not.toContain("skill_read");
+    const tools = createTools(ws, reader([design]));
+    expect(tools.map((t) => t.name)).toEqual(["src_list", "src_read", "src_write", "src_edit", "skill_read"]);
+    const s = byName(tools, "skill_read");
+    expect(s.inputSchema).toMatchObject({
+      additionalProperties: false,
+      required: ["skill"],
+      properties: { skill: { enum: ["project:design-system"] } },
+    });
+    expect(s.description).toContain("cannot run its scripts");
+  });
+
+  it("reads SKILL.md with the skill's other files, and another file alone, unfenced", async () => {
+    const r = reader([design]);
+    const s = byName(createTools(stub(1).ws, r), "skill_read");
+    expect(await s.call({ skill: "project:design-system" }, signal)).toEqual({
+      text: "# Design\nUse the tokens.\n\nOther files in this skill: tokens.md, scripts/build.sh",
+    });
+    expect(await s.call({ skill: "project:design-system", file: "tokens.md" }, signal)).toEqual({
+      text: "--space-2: 8px;",
+    });
+    expect(r.calls).toEqual([
+      ["read", "project:design-system", undefined],
+      ["files", "project:design-system"],
+      ["read", "project:design-system", "tokens.md"],
+    ]);
+  });
+
+  it("answers a refused skill_read as an error result", async () => {
+    const r = reader([design]);
+    const s = byName(createTools(stub(1).ws, r), "skill_read");
+    expect(await s.call({ skill: "user:off" }, signal)).toEqual({
+      text: "No turned-on skill user:off.",
+      isError: true,
+    });
+    expect(await s.call({ skill: "project:design-system", file: "../x.md" }, signal)).toEqual({
+      text: '"../x.md" is not a file that skill_read may read.',
+      isError: true,
+    });
+    expect(await s.call({ skill: "project:design-system", file: 3 }, signal)).toEqual({
+      text: "file must be a string.",
+      isError: true,
+    });
+    expect(await s.call({}, signal)).toEqual({ text: "skill must be a string.", isError: true });
+    const ac = new AbortController();
+    ac.abort();
+    r.calls.length = 0;
+    expect((await s.call({ skill: "project:design-system" }, ac.signal)).isError).toBe(true);
+    expect(r.calls).toEqual([]);
   });
 
   it("runs no workspace method after the signal aborts", async () => {
