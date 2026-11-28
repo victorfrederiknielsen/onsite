@@ -67,10 +67,10 @@ const readOrNull = (p: string) => {
   }
 };
 
-/** The overlay's entry module in this repository, or "" when it cannot be found. */
-function overlayEntry(): string {
+/** A workspace package's entry module, or "" when it cannot be found (as in the published package). */
+function entryOf(pkg: string): string {
   try {
-    return createRequire(import.meta.url).resolve("@onsite/overlay");
+    return createRequire(import.meta.url).resolve(pkg);
   } catch {
     return "";
   }
@@ -94,7 +94,13 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
   // through the dev server's own module pipeline.
   const bundled = internal.overlayFile ?? join(here, "overlay.js");
   const published = existsSync(bundled);
-  const entry = published ? "" : (internal.overlayEntry ?? overlayEntry());
+  const entry = published ? "" : (internal.overlayEntry ?? entryOf("@onsite/overlay"));
+  // The overlay uses only types and constants from @onsite/core. In source
+  // mode its imports of "@onsite/core" get contracts.ts, so the core's Node
+  // code (node:crypto) never reaches the browser, as in the overlay's own build.
+  const overlayDir = entry ? dirname(entry) : "";
+  const coreEntry = entry ? entryOf("@onsite/core") : "";
+  const contracts = coreEntry ? join(dirname(coreEntry), "contracts.ts") : "";
 
   const rel = (abs: string) => relative(root, abs).split(sep).join("/");
   const inScope = (path: string) => inFolders(resolve(root, path), folders);
@@ -415,6 +421,8 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
       async handler(source, importer) {
         const id = cleanId(source);
         if (id === OVERLAY_PATH && entry) return entry;
+        if (id === "@onsite/core" && contracts && importer && cleanId(importer).startsWith(overlayDir + sep))
+          return contracts;
         // A file that only the shown take adds, by its absolute path (such as
         // the React plugin's import of a module's own exports) or by its
         // root-relative URL (as the page asks for it).

@@ -313,5 +313,12 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     const res = await fetch(`${app}/__onsite/overlay.js`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/javascript/);
+    // The overlay's imports of @onsite/core get contracts.ts, not the core's Node code.
+    const entry = await (await fetch(`${app}/__onsite/overlay.js`)).text();
+    const url = /from "([^"]*\/overlay\/src\/overlay\.ts)"/.exec(entry)?.[1] ?? "";
+    expect(url).not.toBe("");
+    const code = await (await fetch(`${app}${url}`)).text();
+    expect(code).toMatch(/core\/src\/contracts\.ts/);
+    expect(code).not.toMatch(/core\/src\/index\.ts/);
   });
 });

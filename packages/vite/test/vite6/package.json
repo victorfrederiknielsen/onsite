@@ -1,0 +1,10 @@
+{
+  "name": "onsite-vite6-test",
+  "private": true,
+  "type": "module",
+  "description": "Test-only: Vite 6 and its React plugin, installed in this folder on its own, apart from the workspace. packages/vite installs it after npm ci or npm install (scripts/vite6.mjs). The real-server test runs against it.",
+  "dependencies": {
+    "@vitejs/plugin-react": "5.2.0",
+    "vite": "6.4.6"
+  }
+}

@@ -1,38 +1,42 @@
-// The milestone flow in a real Chrome, with the fake agent: ask, stream,
-// flash, switch, keep, undo, takes, skip, comments, the changes view and the
-// export. The page calls the routes as the overlay does and listens to
-// Vite's WebSocket through a hot context. The steps that need the overlay's
-// own UI wait for T-004 and are marked skip.
+// The milestone flow through the real overlay, in a real Chrome, with the
+// fake agent: select and ask, stream, flash, switch, keep, undo, takes,
+// skip, comments, the Alt view, the changes view and the export. Crash
+// recovery is in recovery.test.ts.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ChangeResponse, ChangesView, ExportResponse, FlashEvent, TextEvent, ThreadState } from "@onsite/core";
-import type { Browser, Page } from "playwright-core";
+import type { ThreadState } from "@onsite/core";
+import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type App, chrome, context, events, launch, listen, route, startApp, watchPage } from "./harness.ts";
+import { type App, chrome, HOST, launch, route, startApp } from "./harness.ts";
 
 const FILE = "src/pages/Customers.tsx";
 
-describe.skipIf(!chrome)("the milestone flow (real Chrome, fake agent)", () => {
+describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, fake agent)", () => {
   let app: App;
   let browser: Browser;
   let page: Page;
-  let take1 = "";
 
-  const h1 = () => page.evaluate(() => document.querySelector("h1")?.textContent);
+  const o = (sel: string): Locator => page.locator(`${HOST} ${sel}`);
+  const h1 = (text: string) => page.waitForFunction((t) => document.querySelector("h1")?.textContent === t, text);
   const typed = () => page.evaluate(() => (document.querySelector("input[name=company]") as HTMLInputElement).value);
   const marker = () => page.evaluate(() => (window as unknown as { __marker?: number }).__marker);
   const disk = () => readFileSync(join(app.root, FILE), "utf8");
   const state = () => route<ThreadState>(page, "GET", "state");
+  const idle = () => expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+  const bar = (name: string) => o("[data-takebar]").getByRole("button", { name, exact: true });
+  const ask = async (text: string) => {
+    await o("textarea").fill(text);
+    await o("[data-send]").click();
+  };
 
   beforeAll(async () => {
     app = await startApp();
     browser = await launch();
-    page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
-    await watchPage(page);
+    page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
     await page.goto(`${app.url}/#/customers/new`);
     await page.waitForSelector("input[name=company]");
-    await listen(page);
+    await o("[data-dock]").waitFor();
     // Typed text and a marker on window: both survive every switch, because nothing reloads the page.
     await page.fill("input[name=company]", "Ada & Partners");
     await page.evaluate(() => {
@@ -44,91 +48,116 @@ describe.skipIf(!chrome)("the milestone flow (real Chrome, fake agent)", () => {
     await app?.close();
   });
 
-  it("asks, streams the reply, and lands each write by HMR with a flash", async () => {
+  it("selects an element, asks, streams the reply and flashes the write", async () => {
     app.script({
       steps: [
         { text: "I'll make the heading say what to do." },
-        { wait: 60 },
+        { wait: 300 },
         { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Add a customer</h1>" } },
-        { wait: 60 },
+        { wait: 300 },
         { text: " Done." },
       ],
     });
-    const { run } = await route<{ run: string }>(page, "POST", "ask", { message: "Clearer heading", context });
-    take1 = `${run}-1`;
-    await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Add a customer");
-    await expect.poll(async () => (await state()).running).toBe("");
-    const texts = await events<TextEvent>(page, "onsite:text");
-    expect(texts.at(-1)?.text).toContain("Done.");
-    const flashes = await events<FlashEvent>(page, "onsite:flash");
-    expect(flashes.map((f) => f.path)).toEqual([FILE]);
-    expect(flashes[0]?.marks.stamps.some((s) => s.startsWith(`${FILE}:`))).toBe(true);
-    expect((await state()).shown).toBe(take1);
+    // Alt-click selects the heading and opens the panel, with the element as a chip.
+    await page.click("h1", { modifiers: ["Alt"] });
+    await o("[data-panel]").waitFor();
+    await expect.poll(() => o(".composer .chip").count()).toBe(1);
+    await ask("Make the heading clearer");
+    // The reply streams while the run works.
+    await expect.poll(() => o("[data-live]").textContent(), { timeout: 5000 }).toContain("heading say what to do");
+    await h1("Add a customer");
+    await o("[data-flash]").first().waitFor();
+    await idle();
+    await expect.poll(() => o(".reply").last().textContent()).toContain("Done.");
+    await bar("Take 1").waitFor();
+    expect(await bar("Take 1").getAttribute("aria-pressed")).toBe("true");
+    // The ask carried the selection as its page context.
+    const s = await state();
+    expect(s.entries[0]?.selection?.[0]?.src).toMatch(/^src\/pages\/Customers\.tsx:\d+:\d+$/);
     expect(disk()).toContain("<h1>New customer</h1>");
     expect(await typed()).toBe("Ada & Partners");
     expect(await marker()).toBe(42);
   });
 
-  it("switches to the original and back by HMR", async () => {
-    const out = await route<{ files: string[] }>(page, "POST", "show", { take: "" });
-    expect(out.files).toEqual([FILE]);
-    await page.waitForFunction(() => document.querySelector("h1")?.textContent === "New customer");
-    await route(page, "POST", "show", { take: take1 });
-    await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Add a customer");
+  it("switches to the original and back from the take bar", async () => {
+    await bar("Original").click();
+    await h1("New customer");
+    await bar("Take 1").click();
+    await h1("Add a customer");
     expect(await typed()).toBe("Ada & Partners");
     expect(await marker()).toBe(42);
+  });
+
+  it("shows what the take changed while Alt is held", async () => {
+    await page.mouse.move(600, 400);
+    await page.keyboard.down("Alt");
+    await o(".altlabel").first().waitFor();
+    expect(await o(".box.alt").count()).toBeGreaterThan(0);
+    await page.keyboard.up("Alt");
+    await expect.poll(() => o(".altlabel").count()).toBe(0);
   });
 
   it("keeps the take on disk with nothing new in view, then undoes it", async () => {
-    const kept = await route<ChangeResponse>(page, "POST", "keep", { take: take1 });
-    expect(disk()).toContain("<h1>Add a customer</h1>");
-    expect(await h1()).toBe("Add a customer");
-    await route(page, "POST", "undo", { change: kept.change });
-    expect(disk()).toContain("<h1>New customer</h1>");
-    await page.waitForFunction(() => document.querySelector("h1")?.textContent === "New customer");
+    await o(".takebar").getByRole("button", { name: "Keep", exact: true }).click();
+    await expect.poll(disk).toContain("<h1>Add a customer</h1>");
+    await expect.poll(() => o("[data-takebar]").count()).toBe(0);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => document.querySelector("h1")?.textContent)).toBe("Add a customer");
+    await o("[role=log]").getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.poll(disk).toContain("<h1>New customer</h1>");
+    await h1("New customer");
     expect(await marker()).toBe(42);
   });
 
-  it("makes two takes, shows the first, and skips the second", async () => {
+  it("makes two takes, switches between them and skips one", async () => {
     app.script({
       steps: [
         { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Take one</h1>", take: 1 } },
         { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Take two</h1>", take: 2 } },
       ],
     });
-    const { run } = await route<{ run: string }>(page, "POST", "ask", { message: "Two ideas", count: 2, context });
-    await expect.poll(async () => (await state()).running).toBe("");
-    await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Take one");
-    await route(page, "POST", "show", { take: `${run}-2` });
-    await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Take two");
-    await route(page, "POST", "skip", { take: `${run}-2` });
-    await page.waitForFunction(() => document.querySelector("h1")?.textContent === "New customer");
+    await o('[aria-label="Takes to make"]').getByRole("button", { name: "2", exact: true }).click();
+    await ask("Two ideas for the heading");
+    await idle();
+    // Take 1 came back with the undo; the new run made takes 2 and 3.
+    await h1("Take one");
+    await bar("Take 3").click();
+    await h1("Take two");
+    await o(".takebar").getByRole("button", { name: "Skip", exact: true }).click();
+    await h1("New customer");
     const s = await state();
-    expect(s.takes.find((t) => t.id === `${run}-2`)?.state).toBe("skipped");
-    expect(s.takes.find((t) => t.id === `${run}-1`)?.state).toBe("open");
+    expect(s.takes.map((t) => [t.no, t.state])).toEqual([
+      [1, "open"],
+      [2, "open"],
+      [3, "skipped"],
+    ]);
     expect(await marker()).toBe(42);
   });
 
-  it("pins a comment, lists the changes and exports a prompt", async () => {
-    const { id } = await route<{ id: string }>(page, "POST", "comment", {
-      text: "Make this friendlier",
-      stamp: { src: `${FILE}:7:9`, comp: "Customers" },
-    });
-    await route(page, "POST", "resolve", { id, resolved: false });
-    const changes = await route<ChangesView>(page, "GET", "changes");
-    expect(changes.groups.flatMap((g) => g.files.map((f) => f.path))).toContain(FILE);
-    const open = (await state()).takes.filter((t) => t.state === "open").map((t) => t.id);
-    const out = await route<ExportResponse>(page, "POST", "export", { takes: open, comments: [id] });
-    expect(out.markdown).toContain(FILE);
-    expect(out.markdown).toContain("Make this friendlier");
-    expect(await page.evaluate(() => (window as unknown as { __changed: string[] }).__changed)).not.toContain(
-      "data-onsite-src on H1",
-    );
-  });
+  it("pins a comment, lists it in the changes view, and exports a prompt", async () => {
+    await o(".modes")
+      .getByRole("button", { name: /Comment/ })
+      .click();
+    await page.click("h1");
+    await o("textarea").fill("Make this friendlier");
+    await o("[data-add-comment]").click();
+    await o(".cpin").first().waitFor();
+    await o(".modes")
+      .getByRole("button", { name: /Comment/ })
+      .click();
 
-  it.skip("recovers after a crash of the dev server during a run (needs a restart harness)", () => {});
-  it.skip("selects an element, asks from the overlay's panel and sees the reply stream (T-004)", () => {});
-  it.skip("switches takes from the overlay's take bar and its Alt view menu (T-004)", () => {});
-  it.skip("keeps, skips and undoes from the overlay's buttons (T-004)", () => {});
-  it.skip("pins a comment, opens the changes view and copies the export from the overlay (T-004)", () => {});
+    await o(".tabs")
+      .getByRole("tab", { name: /Changes/ })
+      .click();
+    await o(".fname").filter({ hasText: "Customers.tsx" }).first().waitFor();
+    await expect.poll(() => o("#os-view").textContent()).toContain("Make this friendlier");
+
+    await o(".tabs")
+      .getByRole("tab", { name: /Export/ })
+      .click();
+    const prompt = o('pre[aria-label="The prompt"]');
+    await expect.poll(() => prompt.textContent(), { timeout: 5000 }).toContain(FILE);
+    expect(await prompt.textContent()).toContain("Make this friendlier");
+    expect(await marker()).toBe(42);
+  });
 });
