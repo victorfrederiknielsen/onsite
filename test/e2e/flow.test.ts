@@ -48,7 +48,7 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     await app?.close();
   });
 
-  it("selects an element, asks, streams the reply and flashes the write", async () => {
+  it("selects an element, asks, streams the reply and pulses the frame on the write", async () => {
     app.script({
       steps: [
         { text: "I'll make the heading say what to do." },
@@ -66,7 +66,8 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     // The reply streams while the run works.
     await expect.poll(() => o("[data-live]").textContent(), { timeout: 5000 }).toContain("heading say what to do");
     await h1("Add a customer");
-    await o("[data-flash]").first().waitFor();
+    // The write lands inside the selected heading: its frame pulses, and nothing outlines the change.
+    await o("[data-pulse]").first().waitFor();
     await idle();
     await expect.poll(() => o(".reply").last().textContent()).toContain("Done.");
     await bar("Take 1").waitFor();
