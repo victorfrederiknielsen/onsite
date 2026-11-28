@@ -41,9 +41,24 @@ function useHash() {
   return hash;
 }
 
+type Theme = "light" | "dark";
+
+/** The page's theme, as data-theme on <html>, kept across reloads. */
+function useTheme(): [Theme, () => void] {
+  const [theme, setTheme] = useState<Theme>(() =>
+    localStorage.getItem("ledgerly-theme") === "dark" ? "dark" : "light",
+  );
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("ledgerly-theme", theme);
+  }, [theme]);
+  return [theme, () => setTheme((t) => (t === "dark" ? "light" : "dark"))];
+}
+
 /* Take 2: dark accent sidebar with icons, content on a raised canvas. */
 export function App() {
   const hash = useHash();
+  const [theme, toggleTheme] = useTheme();
   const current = pages.find((p) => p.hash === hash) ?? pages[0]!;
   return (
     <div
@@ -156,6 +171,25 @@ export function App() {
             );
           })}
         </nav>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-pressed={theme === "dark"}
+          style={{
+            marginTop: "auto",
+            padding: "9px 10px",
+            borderRadius: 8,
+            border: "1px solid rgb(255 255 255 / 0.25)",
+            background: "transparent",
+            color: "rgb(255 255 255 / 0.85)",
+            font: "inherit",
+            fontSize: 13,
+            textAlign: "left",
+            cursor: "pointer",
+          }}
+        >
+          {theme === "dark" ? "Light mode" : "Dark mode"}
+        </button>
       </aside>
       <div
         style={{
