@@ -28,4 +28,9 @@ export const ICONS = {
   keep: icon('<path d="M12 4v12M6 10l6 6 6-6M5 20h14"/>', 14),
   undo: icon('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', 14),
   more: icon('<path d="M6 9l6 6 6-6"/>', 12),
+  /** A mouse with its left button pressed: a click. */
+  mouse: icon(
+    '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v6"/><path d="M12 3a6 6 0 0 0-6 6h6z" fill="currentColor" stroke="none"/>',
+    14,
+  ),
 };

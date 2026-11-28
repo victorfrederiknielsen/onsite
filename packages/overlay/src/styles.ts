@@ -74,6 +74,10 @@ export const MOTION = {
   swap: 160,
   alt: 90,
   press: 80,
+  /** The dock and the panel glide into a new anchor. */
+  snap: 240,
+  /** The dock's tooltip fades and lifts in. */
+  tip: 140,
   /** With reduced motion, the flash is a still outline for this long. */
   stillFlash: 900,
 };
@@ -110,7 +114,7 @@ button { font: inherit; color: inherit; }
 .link { border: 0; background: none; padding: 0; color: var(--os-accent-text); font: 500 12px/1.4 ${SANS}; cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .btn:focus-visible, .tab:focus-visible, .seg button:focus-visible, .link:focus-visible, .altlabel:focus-visible,
-.menu button:focus-visible, .cpin:focus-visible, .row:focus-visible, textarea:focus-visible, .check input:focus-visible {
+.menu button:focus-visible, .cpin:focus-visible, .row:focus-visible, textarea:focus-visible, .check input:focus-visible, .grip:focus-visible {
   outline: 2px solid var(--os-accent); outline-offset: 2px; }
 
 /* Tabs and segmented controls */
@@ -138,8 +142,16 @@ button { font: inherit; color: inherit; }
   color: var(--os-on-bubble); font: 500 11px/1 ${MONO}; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 
+/* The mover holds the dock and the panel. A drag moves it with a transform;
+   the code sets each box's place for the anchor (dock.ts). */
+.mover { position: fixed; inset: 0; pointer-events: none; }
+.mover.dragging, .mover.dragging * { cursor: grabbing !important; }
+.snapping { transition: transform ${MOTION.snap}ms ${EASE} !important; }
+.snaphint { position: fixed; width: 48px; height: 48px; border-radius: 50%; border: 1.5px dashed var(--os-accent); background: var(--os-mark-tint);
+  pointer-events: none; opacity: .8; animation: os-fade ${MOTION.alt}ms ${EASE}; }
+
 /* Dock */
-.dock { position: fixed; right: 24px; bottom: 24px; display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px;
+.dock { position: fixed; display: inline-flex; touch-action: none; user-select: none; -webkit-user-select: none; align-items: center; justify-content: center; width: 48px; height: 48px;
   padding: 0; border-radius: 50%; border: 1px solid var(--os-line); background: var(--os-panel); cursor: pointer; box-shadow: var(--os-shadow);
   transition: transform .12s ${EASE}, background-color .2s ${EASE}, border-color .2s ${EASE}; pointer-events: auto; }
 .dock:hover { transform: scale(1.06); }
@@ -150,12 +162,29 @@ button { font: inherit; color: inherit; }
   font: 700 11px/1 ${SANS}; }
 .dotpulse { transform-origin: center; transform-box: fill-box; animation: os-dotpulse 1.4s ${EASE} infinite; }
 
+/* The dock's tooltip: the shortcuts */
+.tip { position: fixed; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 11px; border-radius: 10px; background: var(--os-panel);
+  border: 1px solid var(--os-line); box-shadow: var(--os-shadow); color: var(--os-ink); pointer-events: none;
+  animation: os-tip ${MOTION.tip}ms ${EASE}; }
+.mover[data-row="top"] .tip { animation-name: os-tip-down; }
+.tip .brand { display: flex; align-items: center; gap: 7px; font: 700 13px/1 ${SANS}; letter-spacing: -.01em; }
+.tip dl { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 12px; margin: 0; }
+.tip dt { font-size: 12px; color: var(--os-muted); }
+.tip dd { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin: 0; font-size: 11.5px; color: var(--os-muted); white-space: nowrap; }
+.tip dd svg { color: var(--os-ink); }
+kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px;
+  border: 1px solid var(--os-line); border-bottom-width: 2px; background: var(--os-surface); color: var(--os-ink); font: 500 12px/1 ${SANS}; }
+
 /* Panel */
-.panel { position: fixed; right: 24px; bottom: 24px; width: 400px; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px);
-  display: flex; flex-direction: column; border-radius: 14px; background: var(--os-panel); border: 1px solid var(--os-line);
+.panel { position: fixed; display: flex; flex-direction: column; border-radius: 14px; background: var(--os-panel); border: 1px solid var(--os-line);
   box-shadow: var(--os-shadow); overflow: hidden; pointer-events: auto; transition: background-color .2s ${EASE}, border-color .2s ${EASE}; }
 .panel.opening { animation: os-pop ${MOTION.panel}ms ${EASE}; }
-.head { display: flex; align-items: center; gap: 6px; padding: 10px 6px 10px 14px; border-bottom: 1px solid var(--os-line); min-width: 0; }
+.mover[data-row="top"] .panel.opening { animation-name: os-drop; }
+.head { display: flex; align-items: center; gap: 6px; padding: 10px 6px 10px 10px; border-bottom: 1px solid var(--os-line); min-width: 0;
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.grip { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; cursor: grab; flex: 0 0 auto; touch-action: none; }
+.grip:hover { background: var(--os-hover); }
 .head .grow { flex-grow: 1; min-width: 0; }
 .head .tab { padding: 0 8px; }
 .head .icon { width: 32px; }
@@ -268,6 +297,7 @@ button { font: inherit; color: inherit; }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px);
   padding: 10px 10px 10px 16px; border-radius: 10px; background: var(--os-panel); border: 1px solid var(--os-line); color: var(--os-ink);
   font-size: 13px; box-shadow: var(--os-shadow); pointer-events: auto; animation: os-toast 200ms ${EASE}; }
+[data-toast="top"] > .toast { top: 28px; bottom: auto; }
 .toast.plain { padding-right: 16px; }
 .toast .btn { min-height: 30px; color: var(--os-accent-text); }
 
@@ -299,6 +329,9 @@ button { font: inherit; color: inherit; }
 
 @keyframes os-dotpulse { 0% { opacity: .9; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.6); } }
 @keyframes os-pop { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes os-drop { from { opacity: 0; transform: translateY(-10px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes os-tip { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes os-tip-down { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @keyframes os-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes os-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes os-swap { from { opacity: 1; } to { opacity: 0; } }
@@ -310,11 +343,12 @@ button { font: inherit; color: inherit; }
 @keyframes os-still { 0% { box-shadow: inset 0 0 0 2px var(--os-mark); } 100% { box-shadow: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel.opening, .in, .menu, .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap { animation: none; }
+  .panel.opening, .in, .menu, .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap, .tip, .snaphint { animation: none; }
   .dotpulse, .swap { display: none; }
   .flash { animation: os-still ${MOTION.stillFlash}ms steps(1) forwards; }
   .spin { animation-duration: 2s; }
   .btn, .tab, .seg button, .dock, .panel { transition: none; }
+  .snapping { transition: none !important; }
   .btn:active, .dock:hover, .dock:active { transform: none; }
 }
 `;

@@ -28,33 +28,69 @@ export const BAR_TAKES = 3;
 
 // ─── Dock ──────────────────────────────────────────────────────────────
 
-/** The dock: only the logo mark in a round button, a pulse while a run works, and a count of waiting takes. */
+/**
+ * The dock: only the logo mark in a round button, a pulse while a run
+ * works, and a count of waiting takes. It opens and closes the panel, and
+ * the person can drag it to another anchor. Its tooltip (renderTip) has no
+ * native title, so the browser does not show a second one.
+ */
 export function renderDock(o: Overlay): HTMLElement {
   const running = Boolean(o.thread.running);
   const waiting = o.openTakes().length;
   const state = running ? " · working" : waiting ? ` · ${plural(waiting, "take")} to keep or skip` : "";
-  const label = `Open Onsite${state} · press ${altKey()} twice to open or close · ${altKey()} click to select`;
+  const label = o.open ? "Close Onsite · drag to move" : `Open Onsite${state} · drag to move`;
   return h(
-    "div",
-    null,
-    h(
-      "button",
-      {
-        class: "dock",
-        type: "button",
-        "aria-label": label,
-        title: label,
-        "data-dock": "",
-        on: { click: () => o.setOpen(true) },
+    "button",
+    {
+      class: "dock",
+      type: "button",
+      "aria-label": label,
+      "aria-expanded": String(o.open),
+      "aria-describedby": o.open ? null : TIP_ID,
+      "data-dock": "",
+      on: {
+        click: () => o.dockClick(),
+        pointerdown: (e) => o.dragStart(e as PointerEvent, "dock"),
+        pointerenter: (e) => o.tipSoon(e as PointerEvent),
+        pointerleave: () => o.setTip(false),
+        focus: () => o.tipFocus(),
+        blur: () => o.setTip(false),
       },
-      svg(mark(26, 2.8, running)),
-      !running && waiting ? h("span", { class: "badge", "aria-hidden": "true" }, String(waiting)) : null,
-    ),
-    renderToast(o),
+    },
+    svg(mark(26, 2.8, running)),
+    !running && waiting ? h("span", { class: "badge", "aria-hidden": "true" }, String(waiting)) : null,
   );
 }
 
-function renderToast(o: Overlay): HTMLElement | null {
+/** The id of the dock's tooltip, for aria-describedby. */
+export const TIP_ID = "os-tip";
+
+/**
+ * The dock's tooltip: the mark and the wordmark, then one row per
+ * shortcut. The overlay builds it once and shows or hides it.
+ */
+export function renderTip(): HTMLElement {
+  const alt = altKey();
+  const key = (k: string) => h("kbd", null, k);
+  const row = (label: string, ...keys: Array<Node | string>) => [h("dt", null, label), h("dd", null, ...keys)];
+  return h(
+    "div",
+    { class: "tip", id: TIP_ID, role: "tooltip", hidden: true, "data-tip": "" },
+    h("div", { class: "brand" }, svg(mark(14, 3.2)), h("span", null, "onsite")),
+    h(
+      "dl",
+      null,
+      row("Open", "2×", key(alt)),
+      row("Select", svg(ICONS.mouse), h("span", { class: "sr" }, "click"), "+", key(alt)),
+      row("Changes", "hold", key(alt)),
+      row("Comment", key("C")),
+      row("Move", "drag or", key("⇧"), "+", key("arrows")),
+    ),
+  );
+}
+
+/** The toast, if one shows. */
+export function renderToast(o: Overlay): HTMLElement | null {
   const t = o.toast;
   if (!t) return null;
   const undo = t.undo;
@@ -83,8 +119,11 @@ export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
     renderTakeBar(o),
     renderComposer(o),
   );
-  return h("div", null, panel, renderToast(o), o.moreOpen ? renderMoreMenu(o) : null);
+  return panel;
 }
+
+/** The parts of the header that are not a drag handle: its buttons, tabs and fields. The grip is one. */
+export const NOT_A_HANDLE = "button:not(.grip), input, textarea, select, a, label, [role=tab]";
 
 function renderHead(o: Overlay): HTMLElement {
   const tab = (id: "thread" | "changes" | "export", label: string, extra?: string) =>
@@ -106,8 +145,17 @@ function renderHead(o: Overlay): HTMLElement {
   const schemeText = o.pref === "auto" ? `Auto · ${text[o.pageScheme]}` : text[o.pref];
   return h(
     "div",
-    { class: "head" },
-    svg(mark(18, 3)),
+    { class: "head", "data-head": "", on: { pointerdown: (e) => o.dragStart(e as PointerEvent, "head") } },
+    h(
+      "button",
+      {
+        class: "grip",
+        type: "button",
+        "aria-label": "Move Onsite: drag to move, or press Shift and an arrow key",
+        "data-grip": "",
+      },
+      svg(mark(18, 3)),
+    ),
     h(
       "div",
       { class: "tabs", role: "tablist", "aria-label": "Onsite views" },
@@ -693,7 +741,7 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
 }
 
 /** The menu of the takes that the bar folds, above the bar's "+N" button. */
-function renderMoreMenu(o: Overlay): HTMLElement | null {
+export function renderMoreMenu(o: Overlay): HTMLElement | null {
   const { folded } = barTakes(o.openTakes(), o.thread.shown);
   if (!folded.length) return null;
   const btn = o.ui.querySelector<HTMLElement>("[data-more]");

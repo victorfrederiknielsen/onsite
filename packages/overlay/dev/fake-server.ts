@@ -14,6 +14,7 @@ import type {
   CommentRequest,
   CommentView,
   DiffResponse,
+  DockAnchor,
   Entry,
   ErrorBody,
   ExportRequest,
@@ -49,6 +50,15 @@ export const PAGE_STAMPS = {
   budget: "src/components/ProjectCard.tsx:21:9",
   button: "src/pages/Projects.tsx:18:9",
 };
+
+const DOCKS: readonly DockAnchor[] = [
+  "top-left",
+  "top-center",
+  "top-right",
+  "bottom-left",
+  "bottom-center",
+  "bottom-right",
+];
 
 export function emptyState(): ThreadState {
   return { entries: [], takes: [], comments: [], shown: "", running: "", seq: 0 };
@@ -271,7 +281,9 @@ export class FakeOnsite {
     },
     "GET prefs": () => this.prefs,
     "POST prefs": (p: Prefs) => {
-      this.prefs = { scheme: p.scheme };
+      // As the core does: a request without a dock keeps the saved one; an unknown dock is bottom-right.
+      const dock = p.dock === undefined ? this.prefs.dock : DOCKS.includes(p.dock) ? p.dock : "bottom-right";
+      this.prefs = dock ? { scheme: p.scheme, dock } : { scheme: p.scheme };
       return this.prefs;
     },
   };

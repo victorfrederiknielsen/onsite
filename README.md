@@ -86,6 +86,10 @@ The **Changes** view lists every file the open takes change, grouped into pages,
 
 The **Export** view builds one Markdown prompt from the takes and comments you choose. It holds what you asked, the diffs, your comments, the page context, and instructions to follow your repository's rules. Copy it to the clipboard or download it, then give it to your own coding agent.
 
+### Move Onsite
+
+You can drag the Onsite button or the panel's header to any corner or the top or bottom middle, and <kbd>⇧ Shift</kbd> + arrow keys move it too.
+
 ## Keyboard
 
 | Key | Action |
@@ -94,6 +98,7 @@ The **Export** view builds one Markdown prompt from the takes and comments you c
 | <kbd>⌥</kbd> + click | Select an element |
 | Hold <kbd>⌥</kbd> | Show what the takes changed |
 | <kbd>C</kbd> | Comment mode (panel open) |
+| <kbd>⇧</kbd> + arrow key | Move Onsite to the next corner or middle (Onsite button or panel header focused) |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Send |
 | <kbd>Esc</kbd> | Leave a mode, or close the panel |
 
