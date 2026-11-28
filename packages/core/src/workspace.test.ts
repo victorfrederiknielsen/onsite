@@ -1,0 +1,158 @@
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { type LogPayloads, MAX_CALLS, MAX_FILE, type Take } from "./contracts.ts";
+import { createScope } from "./scope.ts";
+import { makeApp, ORIG, readApp, testTools } from "./testkit.ts";
+import { TakeWorkspace } from "./workspace.ts";
+
+let done: () => void = () => {};
+afterEach(() => done());
+
+function setup(count = 1, base?: Take) {
+  const a = makeApp();
+  done = a.done;
+  const wrote: LogPayloads["wrote"][] = [];
+  const steps: LogPayloads["step"][] = [];
+  const ws = new TakeWorkspace({
+    scope: createScope(a.dir),
+    run: "r1",
+    count,
+    ...(base ? { base } : {}),
+    record: (p) => wrote.push(p),
+    step: (p) => steps.push(p),
+  });
+  const tools = testTools(ws);
+  const call = async (name: string, input: Record<string, unknown>) => {
+    const r = await tools.find((t) => t.name === name)!.call(input, new AbortController().signal);
+    return r;
+  };
+  return { dir: a.dir, ws, wrote, steps, call };
+}
+
+describe("workspace", () => {
+  // Loupe's TestToolsStayInSrc.
+  it("stays in the source folders: a refused write changes nothing, a list shows no hidden file", async () => {
+    const { dir, ws, call } = setup();
+    expect((await call("src_write", { path: "package.json", content: "{}" })).isError).toBe(true);
+    expect((await call("src_write", { path: "src/../.env", content: "x" })).isError).toBe(true);
+    expect(readApp(dir, ".env")).toBe("SECRET=1");
+    expect((await call("src_read", { path: ".env" })).isError).toBe(true);
+    const read = await call("src_read", { path: "src/App.tsx" });
+    expect(read.isError).toBeUndefined();
+    expect(read.text).toContain('<untrusted kind="file" id="src/App.tsx"');
+    expect(read.text).toContain("<h1>Hi</h1>");
+    writeFileSync(path.join(dir, "src", ".secret.ts"), "x");
+    expect((await call("src_list", {})).text).toBe('{"files":["src/App.tsx"]}');
+    expect((await call("src_list", { dir: ".." })).isError).toBe(true);
+    expect((await call("src_edit", { path: "src/App.tsx", old: "Hi", new: "Hello" })).isError).toBeUndefined();
+    expect((await call("src_edit", { path: "src/App.tsx", old: "nothing", new: "x" })).isError).toBe(true);
+    // The edit went into the take, not to disk.
+    expect(readApp(dir, "src/App.tsx")).toBe(ORIG);
+    const takes = ws.takes();
+    expect(takes).toHaveLength(1);
+    expect(takes[0]!.files).toEqual([{ path: "src/App.tsx", before: ORIG, after: ORIG.replace("Hi", "Hello") }]);
+  });
+
+  // Loupe's TestToolsStopAfterMaxCalls.
+  it("stops after MAX_CALLS tool calls", async () => {
+    const { call } = setup();
+    for (let i = 0; i < MAX_CALLS; i++) await call("src_list", {});
+    const r = await call("src_list", {});
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("tool calls");
+  });
+
+  // From Loupe's TestRunWritesIntoTheTakeNotToDisk.
+  it("writes into the take, logs each write first with its lines, and reads see the take", async () => {
+    const { dir, ws, wrote, steps } = setup();
+    const w = await ws.edit("src/App.tsx", "<h1>Hi</h1>", '<h1 className="big">Hi</h1>', 1);
+    expect(w).toEqual({ path: "src/App.tsx", from: 1, to: 1 });
+    await ws.write("src/components/Note.tsx", "export const Note = () => null;\n", 1);
+    expect(await ws.read("src/App.tsx")).toContain('className="big"');
+    expect(await ws.list("src/components")).toEqual(["src/components/Note.tsx"]);
+    expect(readApp(dir, "src/App.tsx")).toBe(ORIG);
+    expect(readApp(dir, "src/components/Note.tsx")).toBe("<none>");
+    expect(wrote.map((p) => [p.take, p.path, p.before, p.from, p.to])).toEqual([
+      ["r1-1", "src/App.tsx", ORIG, 1, 1],
+      ["r1-1", "src/components/Note.tsx", null, 1, 1],
+    ]);
+    expect(steps).toEqual([
+      { run: "r1", tool: "src_read", path: "src/App.tsx" },
+      { run: "r1", tool: "src_list", path: "src/components" },
+    ]);
+    const t = ws.takes()[0]!;
+    expect(t.id).toBe("r1-1");
+    expect(t.files.map((f) => f.path)).toEqual(["src/App.tsx", "src/components/Note.tsx"]);
+    expect(t.writes).toHaveLength(2);
+  });
+
+  // Loupe's TestTakesOfTwoNameTheirTake.
+  it("makes each write of 2 takes name its take; a read without a take sees the disk", async () => {
+    const { ws, call } = setup(2);
+    const r = [
+      await call("src_write", { path: "src/App.tsx", content: "no take" }),
+      await call("src_write", { path: "src/App.tsx", content: "export const App = () => <h2>One</h2>;\n", take: 1 }),
+      await call("src_write", { path: "src/App.tsx", content: "export const App = () => <h3>Two</h3>;\n", take: 2 }),
+      await call("src_write", { path: "src/App.tsx", content: "x", take: 3 }),
+      await call("src_read", { path: "src/App.tsx", take: 2 }),
+      await call("src_read", { path: "src/App.tsx" }),
+    ];
+    expect(r.map((x) => x.isError === true)).toEqual([true, false, false, true, false, false]);
+    expect(r[4]!.text).toContain("<h3>Two</h3>");
+    expect(r[5]!.text).toContain("<h1>Hi</h1>");
+    expect(ws.takes().map((t) => t.id)).toEqual(["r1-1", "r1-2"]);
+  });
+
+  it("copies the base take into each take and reads it without a take", async () => {
+    const one = "export const App = () => <h2>One</h2>;\n";
+    const base: Take = { id: "r0-1", n: 1, files: [{ path: "src/App.tsx", before: ORIG, after: one }], writes: [] };
+    const { ws, wrote } = setup(2, base);
+    expect(await ws.read("src/App.tsx")).toBe(one);
+    await ws.edit("src/App.tsx", "One", "One, bigger", 2);
+    expect(wrote[0]!.before).toBe(ORIG);
+    const takes = ws.takes();
+    expect(takes).toHaveLength(1);
+    expect(takes[0]).toMatchObject({ id: "r1-2", base: "r0-1" });
+    expect(takes[0]!.files).toEqual([{ path: "src/App.tsx", before: ORIG, after: one.replace("One", "One, bigger") }]);
+  });
+
+  it("refuses an edit whose old text is missing, repeated or empty, and a file too large", async () => {
+    const { ws } = setup();
+    await ws.write("src/a.ts", "x\nx\n", 1);
+    await expect(ws.edit("src/a.ts", "x", "y", 1)).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ws.edit("src/a.ts", "", "y", 1)).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ws.edit("src/none.ts", "a", "b", 1)).rejects.toMatchObject({ code: "not_found" });
+    await expect(ws.write("src/b.ts", "x".repeat(MAX_FILE + 1), 1)).rejects.toMatchObject({ code: "too_large" });
+    await expect(ws.read("src/none.ts")).rejects.toMatchObject({ code: "not_found" });
+    // A replacement with $ patterns is taken as it is.
+    await ws.write("src/c.ts", "a\n", 1);
+    await ws.edit("src/c.ts", "a", "$&$1", 1);
+    expect(await ws.read("src/c.ts")).toBe("$&$1\n");
+  });
+
+  it("reads rule files and docs, read-only", async () => {
+    const { dir, ws } = setup();
+    writeFileSync(path.join(dir, "AGENTS.md"), "rules");
+    expect(await ws.read("AGENTS.md")).toBe("rules");
+    await expect(ws.write("AGENTS.md", "x", 1)).rejects.toMatchObject({ code: "out_of_scope" });
+  });
+
+  it("does not land a write when the log refuses it, and refuses every call after close", async () => {
+    const a = makeApp();
+    done = a.done;
+    const ws = new TakeWorkspace({
+      scope: createScope(a.dir),
+      run: "r1",
+      count: 1,
+      record: () => {
+        throw new Error("disk full");
+      },
+      step: () => {},
+    });
+    await expect(ws.write("src/App.tsx", "x", 1)).rejects.toThrow("disk full");
+    expect(ws.takes()).toEqual([]);
+    ws.close();
+    await expect(ws.read("src/App.tsx")).rejects.toMatchObject({ code: "not_running" });
+  });
+});

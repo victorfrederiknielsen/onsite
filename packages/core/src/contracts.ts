@@ -582,7 +582,11 @@ export interface Workspace {
   readonly count: number;
   /** The files under dir, with the files that the takes add. */
   list(dir: string): Promise<string[]>;
-  /** A file: the take's version first, then the disk. Without take, the version before any take (the base take's, if any). */
+  /**
+   * A file: the take's version first, then the disk. Without take: in a run
+   * of one take, take 1's version; in a run of 2 or 3, the version before
+   * any take (the base take's, if any).
+   */
   read(path: string, take?: number): Promise<string>;
   /** Write a whole file into take n (1 to count). Returns the lines it changed. */
   write(path: string, content: string, take: number): Promise<Write>;
