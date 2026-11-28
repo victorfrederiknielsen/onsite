@@ -1,0 +1,456 @@
+// The Onsite plugin. In `vite serve` only, it:
+//
+// - stamps the app's JSX with its source (stamp.ts), before the JSX transform;
+// - hosts the core in the dev server's process and answers the routes under
+//   /__onsite/ (routes.ts);
+// - sends the core's events to the page over Vite's own WebSocket;
+// - serves the shown take's files in place of the disk's (`load`,
+//   `resolveId`) and switches takes in one HMR round;
+// - adds the overlay to the page.
+//
+// See docs/adr/0001-one-npm-package-inside-the-vite-dev-server.md.
+
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  type CoreEvent,
+  type FlashEvent,
+  type Marks,
+  type OnsiteCore,
+  type OnsiteOptions,
+  OVERLAY_PATH,
+  ROUTE_PREFIX,
+  type TakeId,
+  TMP_MARK,
+} from "@onsite/core";
+import type { EnvironmentModuleNode, Plugin, ViteDevServer } from "vite";
+import { altMarks } from "./alt.ts";
+import { type CoreInput, makeCore } from "./core.ts";
+import { marksOf } from "./marks.ts";
+import { type Handlers, sendError, serveRoute } from "./routes.ts";
+import { stamp } from "./stamp.ts";
+import { inFolders, Shown, toFiles } from "./takes.ts";
+
+/** Options for tests only. They are not part of the published API. */
+export interface Internal {
+  /** Makes the core in place of the real one. */
+  core?: (o: CoreInput) => OnsiteCore | Promise<OnsiteCore>;
+  /** The bundled overlay file. Default: `overlay.js` next to this module, when it exists (published mode). */
+  overlayFile?: string;
+  /** The overlay's entry module, for source mode. Default: the entry of @onsite/overlay. */
+  overlayEntry?: string;
+  /** How long a batched HMR round waits for Vite's hotUpdate hook, in milliseconds. Default 1000. */
+  batchWait?: number;
+}
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+/** Drops Vite's query from a module ID. */
+const cleanId = (id: string) => id.replace(/[?#].*$/, "");
+
+const isFile = (p: string) => {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+
+const readOrNull = (p: string) => {
+  try {
+    return readFileSync(p, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+/** The overlay's entry module in this repository, or "" when it cannot be found. */
+function overlayEntry(): string {
+  try {
+    return createRequire(import.meta.url).resolve("@onsite/overlay");
+  } catch {
+    return "";
+  }
+}
+
+/** The plugin, with options for tests. `onsite()` in index.ts calls it without them. */
+export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}): Plugin {
+  if (opts.enabled === false) return { name: "onsite" };
+
+  let root = "";
+  let base = "/";
+  let rels: string[] = [];
+  let folders: string[] = [];
+  let server: ViteDevServer | undefined;
+  let core: OnsiteCore | undefined;
+  let ready: Promise<OnsiteCore> | undefined;
+  let closing: Promise<void> | undefined;
+  const shown = new Shown();
+
+  // Published mode serves the bundled file; source mode sends the entry
+  // through the dev server's own module pipeline.
+  const bundled = internal.overlayFile ?? join(here, "overlay.js");
+  const published = existsSync(bundled);
+  const entry = published ? "" : (internal.overlayEntry ?? overlayEntry());
+
+  const rel = (abs: string) => relative(root, abs).split(sep).join("/");
+  const inScope = (path: string) => inFolders(resolve(root, path), folders);
+  const log = (msg: string, e?: unknown) =>
+    server?.config.logger.error(`[onsite] ${msg}${e ? `: ${(e as Error)?.stack ?? e}` : ""}`, { timestamp: true });
+
+  // ─── HMR ──────────────────────────────────────────────────────────────
+
+  /** A switch's update that waits for Vite's hotUpdate hook. */
+  let batch: { anchor: string; mods: EnvironmentModuleNode[]; sent: () => void } | null = null;
+  /** Runs once, after Vite sends the next update. */
+  let afterSend: (() => void) | null = null;
+
+  /**
+   * Hot-updates the modules of files in one HMR round, so the page never
+   * renders a mix of two takes. Vite has no public call that updates several
+   * modules at once: `reloadModule` sends one update per module. So the
+   * plugin starts Vite's own file-change path for one of the files, by
+   * emitting the watcher's `change` event, and its `hotUpdate` hook answers
+   * with the modules of every file. Vite then sends them in one `update`
+   * message, which its client applies together.
+   *
+   * This relies on the watcher's `change` event, which Vite does not
+   * document for plugins. When the hook does not run within `batchWait`
+   * (1 s), each module gets its own update instead.
+   */
+  const update = async (files: string[]) => {
+    if (!server || files.length === 0) return;
+    const env = server.environments.client;
+    const mods: EnvironmentModuleNode[] = [];
+    for (const file of files) {
+      for (const m of env.moduleGraph.getModulesByFile(file) ?? []) {
+        // A file that only a take added and that nothing serves now: forget
+        // its module, so no update reaches a dead end.
+        if (!isFile(file) && shown.get(file) === undefined) {
+          env.moduleGraph.invalidateModule(m);
+          continue;
+        }
+        mods.push(m);
+      }
+    }
+    if (mods.length === 0) return;
+    if (mods.length === 1) return env.reloadModule(mods[0]!);
+    const anchor = mods[0]!.file!;
+    const sent = new Promise<boolean>((ok) => {
+      const timer = setTimeout(() => {
+        batch = null;
+        ok(false);
+      }, internal.batchWait ?? 1000);
+      batch = {
+        anchor,
+        mods,
+        sent: () => {
+          clearTimeout(timer);
+          ok(true);
+        },
+      };
+    });
+    server.watcher.emit("change", anchor);
+    if (!(await sent)) for (const m of mods) await env.reloadModule(m);
+  };
+
+  // Every change to the served files goes through one queue, in order.
+  let queue: Promise<unknown> = Promise.resolve();
+  const enqueue = (work: () => Promise<void>): Promise<void> => {
+    const p = queue.then(work).catch((e) => log("an HMR update failed", e));
+    queue = p;
+    return p;
+  };
+
+  const sendFlash = (f: FlashEvent) => server?.ws.send("onsite:flash", f);
+
+  // ─── Core events ──────────────────────────────────────────────────────
+
+  /** The newest write of each take that did not show yet, to flash when the run shows it. */
+  const pending = new Map<TakeId, FlashEvent>();
+  /** The take that a Keep through the routes keeps now. */
+  let keeping: TakeId | null = null;
+  /** The newest switch round, for the show route's answer. */
+  let round: { n: number; files: string[]; done: Promise<void> } = { n: 0, files: [], done: Promise.resolve() };
+
+  const serveShown = (take: TakeId | "") => {
+    if (!core) return [];
+    return shown.set(take, toFiles(root, folders, core.shownFiles()));
+  };
+
+  const onShown = (e: Extract<CoreEvent, { type: "shown" }>) => {
+    // Keep: the page already shows the take, so stop serving it with no HMR
+    // round. The files that land on disk arrive as a normal update with
+    // nothing new in view. The core sends reason "keep" before it writes any
+    // file, and only when the kept take shows; when another take shows, it
+    // sends reason "show", and the plugin runs a normal round back to the
+    // original first.
+    if (e.reason === "keep" && keeping !== null && e.prev === keeping) {
+      shown.set("", new Map());
+      pending.clear();
+      return;
+    }
+    const changed = serveShown(e.take);
+    const flash = e.reason === "run" ? pending.get(e.take) : undefined;
+    pending.delete(e.take);
+    const done = enqueue(async () => {
+      await update(changed);
+      if (flash) sendFlash(flash);
+    });
+    round = { n: round.n + 1, files: changed.map(rel), done };
+  };
+
+  const onWrote = (e: Extract<CoreEvent, { type: "wrote" }>) => {
+    if (!core || !inScope(e.path)) return;
+    // The marks come from the content that this write wrote, now, before a
+    // later write can shift its lines (fixes the T-196 rough edge).
+    const content = core.take(e.take)?.files.find((f) => f.path === e.path)?.after;
+    const marks: Marks =
+      typeof content === "string"
+        ? marksOf(e.path, content, [{ from: e.from, to: e.to }])
+        : { stamps: [], selectors: [] };
+    const flash: FlashEvent = { take: e.take, path: e.path, from: e.from, to: e.to, marks };
+    if (e.take !== shown.id) {
+      pending.set(e.take, flash);
+      return;
+    }
+    const changed = serveShown(e.take);
+    enqueue(async () => {
+      await update(changed);
+      sendFlash(flash);
+    });
+  };
+
+  const onEvent = (e: CoreEvent) => {
+    try {
+      if (e.type === "state") server?.ws.send("onsite:state", e.state);
+      else if (e.type === "text") server?.ws.send("onsite:text", { run: e.run, text: e.text });
+      else if (e.type === "wrote") onWrote(e);
+      else if (e.type === "shown") onShown(e);
+    } catch (err) {
+      log(`the ${e.type} event failed`, err);
+    }
+  };
+
+  const start = async (): Promise<OnsiteCore> => {
+    const input: CoreInput = { root, src: rels, model: opts.model };
+    const c = await (internal.core ?? makeCore)(input);
+    core = c;
+    c.on(onEvent);
+    // Before the first module is served: show the take that the core holds,
+    // so a restart of the dev server shows the same take.
+    serveShown(c.state().shown);
+    return c;
+  };
+
+  /** Waits for the core. Rejects when it failed to start. */
+  const need = (): Promise<OnsiteCore> => {
+    if (!ready) return Promise.reject(new Error("Onsite has not started."));
+    return ready;
+  };
+
+  /** Waits for the core before a module is served; never rejects. */
+  const settled = async () => {
+    try {
+      await ready;
+    } catch {
+      // The failure was logged; the disk's files are served.
+    }
+  };
+
+  // ─── Routes ───────────────────────────────────────────────────────────
+
+  const withCore = async <T>(f: (c: OnsiteCore) => Promise<T> | T) => f(await need());
+  const handlers: Handlers = {
+    "GET state": () => withCore((c) => c.state()),
+    "POST ask": (r) => withCore((c) => c.ask(r)),
+    "POST stop": (r) =>
+      withCore(async (c) => {
+        await c.stop(r.run);
+        return {};
+      }),
+    "POST show": (r) =>
+      withCore(async (c) => {
+        const before = round.n;
+        await c.show(r.take);
+        const r2 = round;
+        if (r2.n === before) return { take: c.state().shown, files: [] };
+        await r2.done;
+        return { take: c.state().shown, files: r2.files };
+      }),
+    "POST keep": (r) =>
+      withCore(async (c) => {
+        keeping = r.take;
+        try {
+          return await c.keep(r.take);
+        } catch (e) {
+          // The keep failed: serve what the core shows now.
+          const changed = serveShown(c.state().shown);
+          await enqueue(() => update(changed));
+          throw e;
+        } finally {
+          keeping = null;
+        }
+      }),
+    "POST skip": (r) => withCore((c) => c.skip(r.take)),
+    "POST undo": (r) => withCore((c) => c.undo(r.change)),
+    "POST comment": (r) => withCore((c) => c.comment(r)),
+    "POST resolve": (r) =>
+      withCore(async (c) => {
+        await c.resolve(r);
+        return {};
+      }),
+    "GET marks": () =>
+      withCore((c) =>
+        altMarks({
+          core: c,
+          shown: shown.id,
+          served: (p) => {
+            const abs = resolve(root, p);
+            return shown.get(abs) ?? readOrNull(abs);
+          },
+          disk: (p) => readOrNull(resolve(root, p)),
+          inScope,
+        }),
+      ),
+    "GET changes": () => withCore((c) => c.changes()),
+    "GET diff": (r) => withCore((c) => c.diff(r)),
+    "POST export": (r) => withCore((c) => c.export(r)),
+    "GET prefs": () => withCore((c) => c.prefs()),
+    "POST prefs": (r) => withCore((c) => c.setPrefs(r)),
+  };
+
+  // ─── The plugin ───────────────────────────────────────────────────────
+
+  return {
+    name: "onsite",
+    apply: "serve",
+    // Before the JSX transform, so the stamp sees JSX.
+    enforce: "pre",
+
+    config(user) {
+      // Leave a disabled watcher disabled.
+      if (user.server?.watch === null) return;
+      // Vite concatenates these with the app's own ignores. The atomic write's
+      // temporary file and the log never reach the watcher.
+      return { server: { watch: { ignored: [`**/*${TMP_MARK}*`, "**/.onsite/**"] } } };
+    },
+
+    configResolved(c) {
+      root = c.root;
+      base = c.base || "/";
+      rels = (opts.src ?? ["src"]).map((s) => s.replace(/^\.\//, "").replace(/\/+$/, ""));
+      folders = rels.map((s) => resolve(root, s));
+    },
+
+    configureServer(s) {
+      server = s;
+      ready = start();
+      ready.catch((e) => log("the core did not start; the app runs without Onsite", e));
+
+      // Tell a waiting switch when Vite has sent its update.
+      const hot = s.environments.client.hot;
+      const sendHot = hot.send.bind(hot) as (...a: unknown[]) => void;
+      hot.send = ((...a: unknown[]) => {
+        sendHot(...a);
+        const p = a[0] as { type?: string } | undefined;
+        if (p && typeof p === "object" && (p.type === "update" || p.type === "full-reload")) {
+          const f = afterSend;
+          afterSend = null;
+          f?.();
+        }
+      }) as typeof hot.send;
+
+      s.middlewares.use((req, res, next) => {
+        let url: URL;
+        try {
+          url = new URL(req.url ?? "/", "http://onsite.invalid");
+        } catch {
+          return next();
+        }
+        let path = url.pathname;
+        if (base !== "/" && path.startsWith(base)) path = `/${path.slice(base.length)}`;
+        if (!path.startsWith(ROUTE_PREFIX)) return next();
+        if (path === OVERLAY_PATH) {
+          if (!published) return next(); // source mode: Vite's own pipeline serves it
+          readFile(bundled, "utf8").then(
+            (code) => {
+              res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+              res.setHeader("Cache-Control", "no-store");
+              res.end(code);
+            },
+            (e) => sendError(res, e),
+          );
+          return;
+        }
+        void serveRoute(req, res, path, url.searchParams, handlers, need);
+      });
+    },
+
+    closeBundle() {
+      closing ??= (async () => {
+        try {
+          await (await ready)?.close();
+        } catch {
+          // Nothing to close.
+        }
+      })();
+      return closing;
+    },
+
+    // A switch's batch: the anchor file's change carries every module.
+    hotUpdate(o) {
+      if (this.environment.name !== "client" || !batch || o.file !== batch.anchor) return;
+      const b = batch;
+      batch = null;
+      afterSend = b.sent;
+      return b.mods;
+    },
+
+    resolveId: {
+      order: "pre",
+      async handler(source, importer) {
+        const id = cleanId(source);
+        if (id === OVERLAY_PATH && entry) return entry;
+        // A file that only the shown take adds, by its absolute path (such as
+        // the React plugin's import of a module's own exports) or by its
+        // root-relative URL (as the page asks for it).
+        if (id.startsWith("/") && root) {
+          await settled();
+          for (const abs of [id, join(root, id)]) {
+            if (inFolders(abs, folders) && shown.get(abs) !== undefined && !isFile(abs)) return abs;
+          }
+          if (!importer) return null;
+        }
+        if (!importer || !inFolders(cleanId(importer), folders)) return null;
+        await settled();
+        return shown.resolveNew(source, cleanId(importer), isFile);
+      },
+    },
+
+    async load(id) {
+      const file = cleanId(id);
+      if (!inFolders(file, folders)) return null;
+      await settled();
+      return shown.get(file) ?? null;
+    },
+
+    transform: {
+      order: "pre",
+      handler(code, id) {
+        const file = cleanId(id);
+        if (!inFolders(file, folders) || !/\.[jt]sx$/.test(file) || file.includes(`${sep}node_modules${sep}`))
+          return null;
+        const out = stamp(code, rel(file));
+        return out ? { code: out.code, map: out.map } : null;
+      },
+    },
+
+    transformIndexHtml() {
+      return [{ tag: "script", attrs: { type: "module", src: `${base}${OVERLAY_PATH.slice(1)}` }, injectTo: "body" }];
+    },
+  };
+}

@@ -4,6 +4,7 @@
   "type": "module",
   "description": "End-to-end tests in a real Chrome. They skip when no Chrome is found.",
   "devDependencies": {
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
     "playwright-core": "^1.65.1"
   }
 }

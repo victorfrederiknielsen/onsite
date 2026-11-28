@@ -12,6 +12,22 @@
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--ink);
   background: var(--bg);
+  color-scheme: light;
+}
+
+/* The dark theme: the toggle in the sidebar sets data-theme="dark" on <html>. */
+:root[data-theme="dark"] {
+  --bg: #16181a;
+  --panel: #1f2224;
+  --ink: #ececea;
+  --muted: #9b9b95;
+  --line: #34383b;
+  --accent: #3f7a69;
+  --paid: #5fbf86;
+  --due: #d8b04a;
+  --overdue: #ef7d74;
+  --draft: #9b9b95;
+  color-scheme: dark;
 }
 
 * {

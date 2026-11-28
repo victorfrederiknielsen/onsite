@@ -1,0 +1,317 @@
+// The plugin in a real Vite dev server, with the React plugin and the
+// stand-in core, against each supported Vite: 6 and the latest. A WebSocket
+// client listens as the page would. Offline: nothing leaves this machine.
+
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createTools, FakeAgent, type Script } from "@onsite/agent";
+import type { FlashEvent, OnsiteCore, PageContext, ThreadState } from "@onsite/core";
+import { createCore } from "@onsite/core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPlugin } from "./plugin.ts";
+import { versions } from "./versions.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const VERSIONS = await versions();
+
+const files: Record<string, string> = {
+  "index.html":
+    '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>',
+  "src/main.tsx":
+    'import { createRoot } from "react-dom/client";\nimport { App } from "./App";\nimport "./styles.css";\ncreateRoot(document.getElementById("root")!).render(<App />);\n',
+  "src/App.tsx":
+    'import { Card } from "./Card";\nimport { Other } from "./Other";\nexport function App() {\n  return <main><Card /><Other /></main>;\n}\n',
+  "src/Card.tsx": 'export function Card() {\n  return <div className="card">Card</div>;\n}\n',
+  "src/Other.tsx": "export function Other() {\n  return <p>Other</p>;\n}\n",
+  "src/styles.css": ".card { color: black; }\n",
+};
+
+const takeOne: Script = {
+  steps: [
+    { tool: "src_edit", input: { path: "src/Card.tsx", old: '"card">Card', new: '"card big">Card, take one' } },
+    { tool: "src_edit", input: { path: "src/styles.css", old: "black", new: "red" } },
+  ],
+};
+
+const context: PageContext = {
+  selection: [],
+  page: { route: "/", title: "t", viewport: { w: 1, h: 1 }, scheme: "light", outline: "", text: "", cut: false },
+};
+
+/** Every file under dir, with its contents. */
+function snapshot(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (e.isFile()) out[join(e.parentPath, e.name)] = readFileSync(join(e.parentPath, e.name), "utf8");
+  }
+  return out;
+}
+
+const until = async (what: string, f: () => boolean, ms = 5000) => {
+  const end = Date.now() + ms;
+  while (!f()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
+
+interface Msg {
+  type: string;
+  event?: string;
+  data?: unknown;
+  updates?: Array<{ path: string; type: string }>;
+}
+
+describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
+  let root = "";
+  let core: OnsiteCore;
+  let server: Awaited<ReturnType<typeof v.createServer>>;
+  let app = "";
+  let ws: WebSocket;
+  const msgs: Msg[] = [];
+  /** The script of the next ask. */
+  let next: Script = takeOne;
+  let take1 = "";
+
+  beforeAll(async () => {
+    // Inside this package, so the app finds react in the workspace's node_modules.
+    root = mkdtempSync(join(here, "..", `.test-app-${v.name}-`));
+    for (const [p, c] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, p)), { recursive: true });
+      writeFileSync(join(root, p), c);
+    }
+    core = await createCore({ root, agent: new FakeAgent(() => next), makeTools: createTools });
+    // A take shows before the dev server starts, as after a restart.
+    const { run } = await core.ask({ message: "Make the card big", context });
+    await until("the first run", () => core.state().running === "");
+    take1 = `${run}-1`;
+    expect(core.state().shown).toBe(take1);
+
+    server = await v.createServer({
+      root,
+      configFile: false,
+      logLevel: "silent",
+      cacheDir: join(root, ".vite"),
+      optimizeDeps: { noDiscovery: true, include: [] },
+      plugins: [createPlugin({}, { core: () => core }), v.react()] as never,
+      server: { host: "127.0.0.1", port: 0, strictPort: false, watch: { ignored: ["**/ignored-by-app/**"] } },
+    });
+    await server.listen();
+    const port = (server.httpServer!.address() as AddressInfo).port;
+    app = `http://127.0.0.1:${port}`;
+    const token = (server.config as { webSocketToken?: string }).webSocketToken ?? "";
+    ws = new WebSocket(`ws://127.0.0.1:${port}/?token=${token}`, "vite-hmr");
+    ws.onmessage = (m) => msgs.push(JSON.parse(String(m.data)) as Msg);
+    await until("the WebSocket", () => msgs.some((m) => m.type === "connected"));
+  });
+
+  afterAll(async () => {
+    ws?.close();
+    await server?.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const env = () => server.environments.client;
+  const code = async (url: string) => (await env().transformRequest(url))?.code ?? "";
+  const post = async (route: string, body: unknown, headers: Record<string, string> = { Origin: app }) =>
+    fetch(`${app}/__onsite/${route}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const ok = async <T>(r: Promise<Response>): Promise<T> => {
+    const res = await r;
+    const text = await res.text();
+    expect(res.status, text).toBe(200);
+    return JSON.parse(text) as T;
+  };
+  const hmr = () => msgs.filter((m) => m.type === "update" || m.type === "full-reload");
+  const paths = () =>
+    hmr()
+      .flatMap((m) => (m.updates ?? []).map((u) => u.path))
+      .sort();
+  const custom = (event: string) => msgs.filter((m) => m.type === "custom" && m.event === event);
+
+  it("serves the take that shows when the dev server starts, stamped", async () => {
+    const html = await (await fetch(`${app}/`)).text();
+    expect(html).toContain('src="/__onsite/overlay.js"');
+    for (const m of ["/src/main.tsx", "/src/App.tsx", "/src/Card.tsx", "/src/Other.tsx", "/src/styles.css"]) {
+      await env().transformRequest(m);
+    }
+    const card = await code("/src/Card.tsx");
+    expect(card).toContain("Card, take one");
+    expect(card).toContain("data-onsite-src");
+    expect(card).toContain("src/Card.tsx:2:10");
+    // The right Vite runs, and the React plugin gave the module Fast Refresh.
+    if (v.name === "6") expect(v.version).toMatch(/^6\./);
+    expect(card).toContain("$RefreshReg$");
+  });
+
+  it("keeps the app's own watcher ignores and adds Onsite's", () => {
+    const ignored = server.config.server.watch?.ignored as string[];
+    expect(ignored).toContain("**/ignored-by-app/**");
+    expect(ignored).toContain("**/*.onsite-tmp-*");
+    expect(ignored).toContain("**/.onsite/**");
+  });
+
+  it("switches two files in one update and no full reload, and writes no file", async () => {
+    const before = snapshot(join(root, "src"));
+    msgs.length = 0;
+    const out = await ok<{ take: string; files: string[] }>(post("show", { take: "" }));
+    expect(out).toEqual({ take: "", files: ["src/Card.tsx", "src/styles.css"] });
+    await until("the update", () => hmr().length > 0);
+    expect(paths()).toEqual(["/src/Card.tsx", "/src/styles.css"]);
+    expect(hmr()).toHaveLength(1);
+    expect(hmr()[0]?.type).toBe("update");
+    expect(await code("/src/Card.tsx")).not.toContain("take one");
+
+    msgs.length = 0;
+    await ok(post("show", { take: take1 }));
+    await until("the update", () => hmr().length > 0);
+    expect(paths()).toEqual(["/src/Card.tsx", "/src/styles.css"]);
+    expect(hmr()).toHaveLength(1);
+    expect(hmr()[0]?.type).toBe("update");
+    expect(await code("/src/Card.tsx")).toContain("take one");
+    expect(snapshot(join(root, "src"))).toEqual(before);
+    // The state streams over the WebSocket.
+    expect(custom("onsite:state").length).toBeGreaterThan(0);
+  });
+
+  it("answers the Alt view, counting only a take's own changes", async () => {
+    const marks = await ok<{ shown: string; groups: unknown[] }>(fetch(`${app}/__onsite/marks`));
+    expect(marks).toEqual({
+      shown: take1,
+      groups: [{ takes: [take1], stamps: ["src/Card.tsx:2:10"], selectors: [".card"] }],
+    });
+  });
+
+  it("lands a write of the shown take by HMR, then sends onsite:flash with its marks", async () => {
+    msgs.length = 0;
+    next = {
+      steps: [
+        { tool: "src_edit", input: { path: "src/Card.tsx", old: "Card, take one", new: "Card, take two" } },
+        { wait: 50 },
+        {
+          tool: "src_edit",
+          input: { path: "src/Card.tsx", old: "  return", new: "  const n = 2;\n  return" },
+        },
+        {
+          tool: "src_write",
+          input: { path: "src/Note.tsx", content: "export const Note = () => <aside>Note</aside>;\n" },
+        },
+        {
+          tool: "src_edit",
+          input: {
+            path: "src/App.tsx",
+            old: 'import { Other } from "./Other";',
+            new: 'import { Other } from "./Other";\nimport { Note } from "./Note";',
+          },
+        },
+        { tool: "src_edit", input: { path: "src/App.tsx", old: "<Other /></main>", new: "<Other /><Note /></main>" } },
+      ],
+    };
+    const { run } = await ok<{ run: string }>(post("ask", { message: "Refine", context }));
+    await until("the run", () => core.state().running === "");
+    const take2 = `${run}-1`;
+    expect(core.state().shown).toBe(take2);
+    await until("the flashes", () => custom("onsite:flash").length >= 2);
+
+    const flashes = custom("onsite:flash").map((m) => m.data as FlashEvent);
+    // The first write shows the take (one round), then flashes; the marks are on the content just written.
+    expect(flashes[0]).toEqual({
+      take: take2,
+      path: "src/Card.tsx",
+      from: 2,
+      to: 2,
+      marks: { stamps: ["src/Card.tsx:2:10"], selectors: [] },
+    });
+    // The second write added a line of logic above the element; its marks were taken before a later write.
+    expect(flashes[1]).toMatchObject({
+      path: "src/Card.tsx",
+      from: 2,
+      to: 2,
+      marks: { stamps: ["src/Card.tsx:3:10"] },
+    });
+    // Each flash comes after an update for its file.
+    const firstFlash = msgs.findIndex((m) => m.event === "onsite:flash");
+    expect(msgs.slice(0, firstFlash).some((m) => m.type === "update")).toBe(true);
+    expect(hmr().every((m) => m.type === "update")).toBe(true);
+
+    // A file that only the take adds resolves and loads.
+    await env().transformRequest("/src/App.tsx");
+    expect(await code("/src/App.tsx")).toContain("/src/Note.tsx");
+    expect(await code("/src/Note.tsx")).toContain("data-onsite-src");
+    const page = await fetch(`${app}/src/Note.tsx`);
+    expect(page.status).toBe(200);
+
+    // The Alt view: the refining take counts only its own changes. Both
+    // takes changed the card; only take 1 changed the style rule, which
+    // take 2 carries from its base.
+    type Group = { takes: string[]; stamps: string[]; selectors: string[] };
+    const marks = await ok<{ groups: Group[] }>(fetch(`${app}/__onsite/marks`));
+    const of = (pick: (g: Group) => boolean) => marks.groups.find(pick)?.takes;
+    expect(of((g) => g.selectors.includes(".card"))).toEqual([take1]);
+    expect(of((g) => g.stamps.includes("src/Card.tsx:3:10"))).toEqual([take1, take2]);
+    expect(of((g) => g.stamps.some((s) => s.startsWith("src/App.tsx:")))).toEqual([take2]);
+  });
+
+  it("keeps the shown take as a normal update from the disk, with no switch round", async () => {
+    const take2 = core.state().shown;
+    msgs.length = 0;
+    await ok(post("keep", { take: take2 }));
+    expect(readFileSync(join(root, "src/Card.tsx"), "utf8")).toContain("take two");
+    await until("the watcher's update", () => paths().includes("/src/Card.tsx"), 8000);
+    expect(hmr().every((m) => m.type === "update")).toBe(true);
+    expect(await code("/src/Card.tsx")).toContain("take two");
+    // No temporary file is left, and none reached the watcher as a module.
+    expect(readdirSync(join(root, "src")).filter((f) => f.includes(".onsite-tmp-"))).toEqual([]);
+  });
+
+  it("answers the routes as the contract says", async () => {
+    const state = await ok<ThreadState>(fetch(`${app}/__onsite/state`));
+    expect(state.shown).toBe("");
+    expect(state.takes.length).toBe(2);
+    expect(await ok(fetch(`${app}/__onsite/prefs`))).toEqual({ scheme: "auto" });
+    expect(await ok(post("prefs", { scheme: "dark" }))).toEqual({ scheme: "dark" });
+    const changes = await ok<{ groups: unknown[] }>(fetch(`${app}/__onsite/changes`));
+    expect(Array.isArray(changes.groups)).toBe(true);
+    const { id } = await ok<{ id: string }>(post("comment", { text: "Too loud", stamp: { src: "src/Card.tsx:2:10" } }));
+    expect(await ok(post("resolve", { id, resolved: true }))).toEqual({});
+    const exp = await ok<{ markdown: string; filename: string }>(post("export", { takes: [take1] }));
+    expect(exp.filename).toMatch(/^onsite-export-.*\.md$/);
+    const d = await ok<{ diff: string }>(
+      fetch(`${app}/__onsite/diff?take=${encodeURIComponent(take1)}&path=${encodeURIComponent("src/Card.tsx")}`),
+    );
+    expect(d.diff).toContain("+++ b/src/Card.tsx");
+
+    // Errors are ErrorBody with the OnsiteError's status.
+    const unknown = await post("show", { take: "nope" });
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toEqual({ error: { code: "not_found", message: expect.any(String) } });
+    const notOpen = await post("show", { take: take1 });
+    expect(notOpen.status).toBe(409);
+    expect(((await notOpen.json()) as { error: { code: string } }).error.code).toBe("not_open");
+    const badBody = await post("ask", { message: 3 });
+    expect(badBody.status).toBe(400);
+    expect(((await badBody.json()) as { error: { code: string } }).error.code).toBe("bad_request");
+    const none = await fetch(`${app}/__onsite/nothing`);
+    expect(none.status).toBe(404);
+    expect(((await none.json()) as { error: { code: string } }).error.code).toBe("not_found");
+
+    // A foreign origin and a POST without Origin are refused.
+    const foreign = await post("show", { take: "" }, { Origin: "http://evil.example" });
+    expect(foreign.status).toBe(403);
+    expect(((await foreign.json()) as { error: { code: string } }).error.code).toBe("bad_origin");
+    expect((await post("show", { take: "" }, {})).status).toBe(403);
+    const crossSite = await fetch(`${app}/__onsite/state`, { headers: { "Sec-Fetch-Site": "cross-site" } });
+    expect(crossSite.status).toBe(403);
+  });
+
+  it("serves the overlay entry through Vite's own module pipeline in source mode", async () => {
+    const res = await fetch(`${app}/__onsite/overlay.js`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/javascript/);
+  });
+});
