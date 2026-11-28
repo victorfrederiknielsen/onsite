@@ -17,6 +17,6 @@ The overlay runs inside the developer's own page, next to their own framework, s
 
 ## Consequences
 
-- The bundle stays small (about 88 kB, 26 kB gzip) and has no runtime dependency.
+- The bundle stays small (about 116 kB, 33 kB gzip, with the frame and the menu) and has no runtime dependency.
 - View code is more verbose than with a framework. If the overlay grows a lot, revisit a tiny view library in a new ADR.
 - The overlay does not load the canvas's fonts (Inter, JetBrains Mono); it falls back to system fonts.
