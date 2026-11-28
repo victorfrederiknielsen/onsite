@@ -490,3 +490,228 @@ describe("the take bar", () => {
     expect(css).toMatch(/\.seg \{[^}]*flex-wrap: nowrap/);
   });
 });
+
+describe("the frame of a run", () => {
+  const at = "2026-11-28T10:00:00Z";
+  const frames = (run = "r1") => $$(`.box.frame[data-frame="${run}"]`);
+  const framed = (run = "r1") => frames(run).length;
+  const seg = (name: string) => $$(".framebar [data-take]").find((b) => b.textContent === name);
+  const key = (el: HTMLElement, k: string) =>
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true }));
+
+  /** A run on the budget, finished with `n` open takes, the first one shown. */
+  const done = (n: number): ThreadState => {
+    const s = emptyState();
+    s.entries = [
+      {
+        id: "r1",
+        at,
+        who: "person",
+        kind: n > 1 ? "takes" : "ask",
+        text: "Make the budget clearer",
+        selection: [{ src: PAGE_STAMPS.budget }],
+        steps: [{ tool: "src_edit", path: "src/components/ProjectCard.tsx", take: 1, from: 21, to: 27 }],
+      },
+      { id: "r1", at, who: "agent", kind: n > 1 ? "takes" : "ask", text: "Done.", takes: [] },
+    ];
+    s.takes = Array.from({ length: n }, (_, i) => ({
+      id: `r1-${i + 1}`,
+      no: i + 1,
+      of: "r1",
+      state: "open" as const,
+      files: [],
+      label: ["a bar", "a ring", "a bigger title"][i],
+    }));
+    s.shown = "r1-1";
+    return s;
+  };
+
+  it("frames the selection while the run works, with the step, and grows with each write", async () => {
+    const s = emptyState();
+    s.entries = [
+      {
+        id: "r7",
+        at,
+        who: "person",
+        kind: "ask",
+        text: "Make the budget clearer",
+        selection: [{ src: PAGE_STAMPS.budget }],
+        steps: [{ tool: "src_read", path: "src/components/ProjectCard.tsx" }],
+      },
+    ];
+    s.running = "r7";
+    mount(s);
+    await until(() => framed("r7") === 1);
+    expect(frames("r7")[0]?.classList.contains("working")).toBe(true);
+    expect($(".frametag")?.textContent).toBe("Reading ProjectCard.tsx");
+    expect($(".framebar")).toBeNull();
+    // The panel is closed: the frame shows without Alt and without the panel.
+    expect(o!.open).toBe(false);
+    hot.emit("onsite:flash", {
+      take: "r7-1",
+      path: "x",
+      from: 1,
+      to: 2,
+      marks: { stamps: [PAGE_STAMPS.title], selectors: [] },
+    });
+    hot.emit("vite:afterUpdate");
+    await until(() => framed("r7") === 2);
+    // The flash still plays.
+    await until(() => $$("[data-flash]").length === 1);
+  });
+
+  it("stays after the run with a bar, and goes when its takes are kept", async () => {
+    mount();
+    o!.togglePin(document.querySelector(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!);
+    o!.textarea.value = "Make the budget easier to read";
+    o!.textarea.dispatchEvent(new Event("input"));
+    o!.setCount(2);
+    await o!.send();
+    await until(() => $(".framebar") !== null);
+    expect(frames().length).toBeGreaterThan(0);
+    expect(frames().every((b) => b.classList.contains("done"))).toBe(true);
+    expect($(".frametag")).toBeNull();
+    expect($$(".framebar [data-take]").map((b) => b.textContent)).toEqual(["Original", "Take 1", "Take 2"]);
+    expect(seg("Take 2")?.title).toBe("Take 2 · a ring with the amount left");
+    // The fake server's marks: the shown take's elements get the strong outline.
+    await until(() => $$(".box.frame.strong").length > 0);
+
+    // Switch, skip and keep from the bar.
+    seg("Take 2")!.click();
+    await until(
+      () => fake.state.shown === "r1-2" && seg("Take 2")?.getAttribute("aria-pressed") === "true" && !o!.busy,
+    );
+    $("[data-frame-skip]")!.click();
+    await until(() => fake.state.takes[1]?.state === "skipped");
+    await until(() => $$(".framebar [data-take]").length === 2);
+    // Original shows now: Keep and Skip wait for a take.
+    expect($("[data-frame-keep]")?.getAttribute("aria-disabled")).toBe("true");
+    $("[data-frame-keep]")!.click();
+    await sleep(20);
+    expect(fake.state.takes[0]?.state).toBe("open");
+    seg("Take 1")!.click();
+    await until(
+      () => fake.state.shown === "r1-1" && !o!.busy && $("[data-frame-keep]")?.getAttribute("aria-disabled") === null,
+    );
+    $("[data-frame-keep]")!.click();
+    await until(() => fake.state.takes[0]?.state === "kept");
+    await until(() => framed() === 0 && $(".framebar") === null);
+  });
+
+  it("goes when its takes are skipped, and comes back with an undo", async () => {
+    mount(done(1));
+    await until(() => $(".framebar") !== null);
+    $("[data-frame-skip]")!.click();
+    await until(() => framed() === 0);
+    const change = fake.state.entries.at(-1)!.id;
+    await o!.undo(change);
+    await until(() => $(".framebar") !== null);
+  });
+
+  it("hides on ×, keeps the takes, and stays hidden after a reload", async () => {
+    mount(done(2));
+    await until(() => $(".framebar") !== null);
+    $("[data-frame-hide]")!.click();
+    expect(framed()).toBe(0);
+    expect($(".framebar")).toBeNull();
+    expect(o!.openTakes()).toHaveLength(2);
+    o!.setOpen(true);
+    await until(() => $("[data-takebar]") !== null);
+    o!.destroy();
+    mount(done(2));
+    await sleep(30);
+    expect(framed()).toBe(0);
+  });
+
+  it("switches with Left and Right, keeps with Enter, and closes with Escape", async () => {
+    mount(done(3));
+    await until(() => $(".framebar") !== null);
+    $(".framebar")!.focus();
+    key($(".framebar")!, "ArrowRight");
+    await until(() => fake.state.shown === "r1-2");
+    // The focus stays on the bar across the draw.
+    await until(() => o!.thread.shown === "r1-2" && !o!.busy);
+    expect(o!.shadow.activeElement?.hasAttribute("data-framebar")).toBe(true);
+    key($(".framebar")!, "ArrowLeft");
+    await until(() => fake.state.shown === "r1-1" && !o!.busy);
+    key($(".framebar")!, "ArrowLeft");
+    await until(() => fake.state.shown === "" && !o!.busy);
+    // At the left end, Left does nothing.
+    key($(".framebar")!, "ArrowLeft");
+    await sleep(20);
+    expect(fake.state.shown).toBe("");
+    key($(".framebar")!, "Escape");
+    expect($(".framebar")).toBeNull();
+    expect(framed()).toBeGreaterThan(0);
+    // The small tag opens the bar again.
+    $("[data-framefold]")!.click();
+    await until(() => $(".framebar") !== null);
+    seg("Take 3")!.click();
+    await until(() => fake.state.shown === "r1-3" && !o!.busy);
+    key($(".framebar")!, "Enter");
+    await until(() => fake.state.takes[2]?.state === "kept");
+    await until(() => $(".framebar") === null);
+  });
+
+  it("opens only the newest run's bar; an older run folds to a tag that opens its bar", async () => {
+    const s = done(1);
+    s.entries.push(
+      {
+        id: "r2",
+        at,
+        who: "person",
+        kind: "ask",
+        text: "And the title",
+        selection: [{ src: PAGE_STAMPS.title }],
+        steps: [],
+      },
+      { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [2] },
+    );
+    s.takes.push({ id: "r2-1", no: 2, of: "r2", state: "open", files: [] });
+    s.shown = "r2-1";
+    mount(s);
+    await until(() => $(".framebar") !== null);
+    expect($(".framebar")?.getAttribute("data-framebar")).toBe("r2");
+    expect($("[data-framefold]")?.getAttribute("data-framefold")).toBe("r1");
+    expect($("[data-framefold]")?.textContent).toBe("Take 1");
+    $("[data-framefold]")!.click();
+    await until(() => $(".framebar")?.getAttribute("data-framebar") === "r1");
+    expect($("[data-framefold]")?.getAttribute("data-framefold")).toBe("r2");
+  });
+
+  it("gives way to the Alt view", async () => {
+    mount(done(1));
+    await until(() => $(".framebar") !== null);
+    o!.toggleAltView();
+    expect($(".framebar")).toBeNull();
+    expect(framed()).toBe(0);
+    o!.toggleAltView();
+    expect($(".framebar")).not.toBeNull();
+  });
+
+  it("is a target that the panel keeps off", async () => {
+    mount(done(1));
+    const el = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
+    el.getBoundingClientRect = () => new DOMRect(innerWidth - 200, innerHeight - 60, 180, 40);
+    await until(() => $(".framebar") !== null);
+    o!.setOpen(true);
+    await sleep(20);
+    expect(o!.anchor).toBe("bottom-center");
+    expect(o!.saved).toBe("bottom-right");
+  });
+
+  it("draws a still frame and tag under reduced motion", () => {
+    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion"));
+    expect(css).toMatch(/\.frame\.working \{[^}]*animation: os-ants/);
+    expect(reduced).toMatch(/\.frame\.working, \.frametag, \.framefold, \.framebar \{ animation: none; \}/);
+  });
+
+  it("sets nothing on the app's elements", async () => {
+    const before = appAttributes();
+    mount(done(2));
+    await until(() => $(".framebar") !== null);
+    seg("Take 2")!.click();
+    await until(() => fake.state.shown === "r1-2");
+    expect(appAttributes()).toEqual(before);
+  });
+});

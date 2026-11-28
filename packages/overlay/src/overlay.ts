@@ -14,6 +14,8 @@ import type {
   DockAnchor,
   ExportResponse,
   FlashEvent,
+  Marks,
+  RunId,
   Scheme,
   SchemePref,
   TakeId,
@@ -42,6 +44,7 @@ import {
   type Viewport,
 } from "./dock.ts";
 import { altKey, frame, h, isTyping, reducedMotion, sleep } from "./dom.ts";
+import { addMarks, barRun, type FrameRun, frameRuns, takeOf } from "./frames.ts";
 import { findMarked, PageLayer, stamped } from "./layer.ts";
 import { watchScheme } from "./scheme.ts";
 import { css, MOTION } from "./styles.ts";
@@ -164,6 +167,16 @@ export class Overlay {
   altMarks: AltMarks | null = null;
   altMenu = "";
 
+  // The frames of runs (frames.ts).
+  /** What the open takes change, for the frames. */
+  frameMarks: AltMarks | null = null;
+  /** What each run's writes flashed as they landed. */
+  readonly liveMarks = new Map<RunId, Marks>();
+  /** The runs whose frame the person hid in this tab. */
+  readonly hiddenFrames = new Set<RunId>(readList(store.get("hidden-frames")));
+  /** The run whose bar the person opened; "" when they closed every bar; undefined for the newest. */
+  chosenBar: RunId | "" | undefined = undefined;
+
   /** Keys of the thread lines already drawn, so only new lines animate in. */
   readonly drawn = new Set<string>();
   /** The textarea lives across renders, so focus and typing survive them. */
@@ -199,6 +212,7 @@ export class Overlay {
   private copyTimer = 0;
   private changesTimer = 0;
   private exportTimer = 0;
+  private frameTimer = 0;
   private stopScheme: () => void = () => {};
   private recheckScheme: () => void = () => {};
   private update: { promise: Promise<void>; done: () => void } | null = null;
@@ -231,6 +245,12 @@ export class Overlay {
       resolve: (id) => void this.resolve(id, true),
       chooseComment: (id) => this.chooseComment(id),
       altKeyName: altKey,
+      keep: (t) => void this.keep(t),
+      skip: (t) => void this.skip(t),
+      hideFrame: (run) => this.hideFrame(run),
+      openFrame: (run) => this.openFrame(run),
+      // After the draw that changed them: the panel checks its targets again.
+      framesChanged: () => queueMicrotask(() => this.avoid()),
     });
     this.ui = h("div", { class: "ui", "data-layer": "ui" });
     this.mover = h("div", { class: "mover", "data-mover": "" });
@@ -322,6 +342,9 @@ export class Overlay {
       before.shown !== s.shown || JSON.stringify(before.takes.map(stateOf)) !== JSON.stringify(s.takes.map(stateOf));
     if (takesChanged && this.alt !== "off") void this.loadMarks();
     if (takesChanged) this.diff = null;
+    // A new run: its bar opens when it is done, in place of the bar the person chose.
+    if (s.running && s.running !== before.running) this.chosenBar = undefined;
+    if (takesChanged || s.running !== before.running || writes(s) !== writes(before)) this.loadFrameMarksSoon();
     this.render();
     this.loadChangesSoon();
     if (this.open && this.tab === "export") this.loadExportSoon();
@@ -329,6 +352,15 @@ export class Overlay {
 
   /** A write of the shown take landed: wait for Vite's update, then flash. */
   private onFlash(e: FlashEvent) {
+    // The run's frame grows by the elements of each write as it lands.
+    const run =
+      this.thread.takes.find((t) => t.id === e.take)?.of ??
+      (this.thread.running && takeOf(this.thread.running, this.thread.takes, e.take) ? this.thread.running : "");
+    if (run) {
+      const m = this.liveMarks.get(run) ?? { stamps: [], selectors: [] };
+      addMarks(m, e.marks);
+      this.liveMarks.set(run, m);
+    }
     const wait = this.waitUpdate();
     this.flashes = this.flashes
       .then(async () => {
@@ -337,6 +369,7 @@ export class Overlay {
         await sleep(60);
         await frame();
         await frame();
+        this.layer.draw();
         if (this.layer.flash(e.marks) === 0) {
           await sleep(250);
           this.layer.flash(e.marks);
@@ -364,6 +397,7 @@ export class Overlay {
     this.recheckScheme();
     this.layer.draw();
     if (this.alt !== "off") void this.loadMarks();
+    this.loadFrameMarksSoon();
   }
 
   // ─── Page events ─────────────────────────────────────────────────────
@@ -467,6 +501,11 @@ export class Overlay {
   }
 
   private onKey(e: KeyboardEvent) {
+    if (!e.altKey && !e.metaKey && !e.ctrlKey && this.isOurs(e) && this.layer.frameKey(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (e.key === "Alt") {
       if (!e.repeat) {
         this.altAlone = true;
@@ -584,6 +623,50 @@ export class Overlay {
     } catch {
       // The server did not answer: the view stays empty.
     }
+  }
+
+  // ─── The frames of runs ──────────────────────────────────────────────
+
+  /** The runs that show a frame now. The page layer draws none while the Alt view is on. */
+  frames(): FrameRun[] {
+    return frameRuns(this.thread, this.hiddenFrames);
+  }
+
+  /** Reads what the open takes change again, for the frames, once the calls in a short while settle. */
+  loadFrameMarksSoon(ms = 120) {
+    clearTimeout(this.frameTimer);
+    this.frameTimer = window.setTimeout(async () => {
+      if (this.frames().length === 0) {
+        this.frameMarks = null;
+        return;
+      }
+      try {
+        const marks = await this.client.call("GET marks", {});
+        // React renders a moment after an update: find the elements then.
+        await frame();
+        this.frameMarks = marks;
+        this.layer.draw();
+      } catch {
+        // The server did not answer: the frames keep what they had.
+      }
+    }, ms);
+  }
+
+  /** × on a frame's bar: the frame goes; the take bar and the Alt view still reach its takes. */
+  hideFrame(run: RunId) {
+    this.hiddenFrames.add(run);
+    store.set("hidden-frames", JSON.stringify([...this.hiddenFrames]));
+    this.render();
+  }
+
+  /** Opens the bar of a run's frame; "" closes every bar. */
+  openFrame(run: RunId | "") {
+    this.chosenBar = run;
+    this.layer.draw();
+    if (run)
+      this.layer.root
+        .querySelector<HTMLElement>(`[data-framebar="${CSS.escape(run)}"]`)
+        ?.focus({ preventScroll: true });
   }
 
   // ─── Panel actions ───────────────────────────────────────────────────
@@ -764,9 +847,18 @@ export class Overlay {
     }
   }
 
-  /** The elements the person works on now: the selection, the comment target, and an open version menu's element. */
+  /**
+   * The elements the person works on now: the selection, the comment
+   * target, an open version menu's elements, and the frame with the open
+   * bar (or of the run that works), with that bar.
+   */
   private targets(): Element[] {
-    return [...this.pins, ...(this.commentTarget ? [this.commentTarget] : []), ...this.layer.menuTargets()];
+    return [
+      ...this.pins,
+      ...(this.commentTarget ? [this.commentTarget] : []),
+      ...this.layer.menuTargets(),
+      ...this.layer.frameTargets(),
+    ];
   }
 
   /**
@@ -793,7 +885,11 @@ export class Overlay {
   /** Back to the saved anchor when the panel closes or the targets clear. */
   private goBack() {
     if (this.anchor === this.saved || this.drag || this.snapTimer) return;
-    const targets = this.pins.length > 0 || this.commentTarget !== null || this.altMenu !== "";
+    const targets =
+      this.pins.length > 0 ||
+      this.commentTarget !== null ||
+      this.altMenu !== "" ||
+      this.layer.frameTargets().length > 0;
     if (!this.open || !targets) this.snapTo(this.saved, "back");
   }
 
@@ -1221,6 +1317,7 @@ export class Overlay {
   // ─── Rendering ───────────────────────────────────────────────────────
 
   private layerState() {
+    const frames = this.frames();
     return {
       pageScheme: this.pageScheme,
       hover: this.hover,
@@ -1235,6 +1332,11 @@ export class Overlay {
       altMarks: this.altMarks,
       altMenu: this.altMenu,
       avoid: this.ui.querySelector(".panel")?.getBoundingClientRect() ?? null,
+      frames,
+      barRun: barRun(frames, this.chosenBar),
+      frameMarks: this.frameMarks,
+      liveMarks: this.liveMarks,
+      busy: Boolean(this.busy),
     };
   }
 
@@ -1312,8 +1414,25 @@ export class Overlay {
     clearTimeout(this.tipTimer);
     clearTimeout(this.resizeTimer);
     clearTimeout(this.snapTimer);
+    clearTimeout(this.frameTimer);
     this.host.remove();
   }
 }
 
 const stateOf = (t: TakeView) => `${t.id}:${t.state}`;
+
+/** How many writes the running run has made: the frame grows with each one. */
+const writes = (s: ThreadState) =>
+  s.running
+    ? (s.entries.find((e) => e.id === s.running && e.who === "person")?.steps ?? []).filter((x) => x.take).length
+    : 0;
+
+/** A JSON list of strings from storage, or none. */
+function readList(v: string | null): string[] {
+  try {
+    const list: unknown = JSON.parse(v ?? "[]");
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}

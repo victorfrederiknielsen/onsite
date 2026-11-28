@@ -1,13 +1,26 @@
 // The page layer: everything the overlay draws over the app. It is a fixed
 // layer in the shadow root, above the page: the hover box, the selected
-// elements, the comment pins, the flash of a write, the take switch and
-// the hold-Alt view. It reads the app's element boxes and never sets a
+// elements, the comment pins, the flash of a write, the take switch, the
+// frames of runs (frames.ts) and the hold-Alt view. It reads the app's element boxes and never sets a
 // style, a class or an attribute on the app's elements. Its colours follow
 // the page's scheme, not the panel's.
 
-import type { AltMarks, CommentView, Marks, Scheme, TakeId, TakeView } from "@onsite/core";
+import type { AltMarks, CommentView, Marks, RunId, Scheme, TakeId, TakeView } from "@onsite/core";
 import { COMP_ATTR, SRC_ATTR } from "@onsite/core";
+import type { Box } from "./dock.ts";
 import { h, place, reducedMotion } from "./dom.ts";
+import {
+  addMarks,
+  barOrder,
+  barSpot,
+  clearOf,
+  type FrameActions,
+  type FrameRun,
+  renderFoldTag,
+  renderFrameBar,
+  renderWorkTag,
+  runMarks,
+} from "./frames.ts";
 import { MOTION } from "./styles.ts";
 import { baseName, fileOf, stampChip, stampWhere, takeLabel, takeName } from "./words.ts";
 
@@ -65,16 +78,35 @@ export interface LayerState {
   altMenu: string;
   /** The panel's box, which cards keep clear of, or null when it is closed. */
   avoid: DOMRect | null;
+  /** The runs that show a frame, oldest first. */
+  frames: FrameRun[];
+  /** The run whose bar is open, or "". */
+  barRun: RunId | "";
+  /** What the open takes change, for the frames: `GET marks`. */
+  frameMarks: AltMarks | null;
+  /** What the writes of each run flashed, as they landed. */
+  liveMarks: ReadonlyMap<RunId, Marks>;
+  /** The overlay waits for the server: the bar's controls do nothing. */
+  busy: boolean;
 }
 
 /** What the layer asks the overlay to do. */
-export interface LayerActions {
-  show(take: TakeId | ""): void;
+export interface LayerActions extends FrameActions {
   toggleAltMenu(key: string): void;
   openComment(id: string): void;
   resolve(id: string): void;
   chooseComment(id: string): void;
   altKeyName(): string;
+  /** The frames now outline other elements, or their bar opened or closed. */
+  framesChanged(): void;
+}
+
+/** A run's frame as drawn: its elements, the main element, and its tag or bar. */
+interface DrawnFrame {
+  run: RunId;
+  els: Element[];
+  main: Element;
+  ctl: HTMLElement;
 }
 
 interface Drawn {
@@ -93,6 +125,12 @@ export class PageLayer {
   private altGroups: Array<{ key: string; takes: TakeId[]; els: Element[]; label: HTMLElement }> = [];
   private menu: HTMLElement | null = null;
   private card: { el: Element; box: HTMLElement } | null = null;
+  private frames: DrawnFrame[] = [];
+  /** What the frames outlined at the last draw, to tell the overlay when that changes. */
+  private framesKey = "";
+  /** The elements each run's frame has outlined, so only new ones fade in. */
+  private readonly seen = new Map<RunId, WeakSet<Element>>();
+  private redrawId = 0;
 
   constructor(
     private readonly host: Element,
@@ -106,16 +144,23 @@ export class PageLayer {
   draw() {
     const s = this.read();
     this.root.dataset.scheme = s.pageScheme;
+    // A control of a frame's bar may have the focus: give it back after the draw.
+    const active = this.root.isConnected ? (this.root.getRootNode() as ShadowRoot | Document).activeElement : null;
+    const focusKey = active && this.root.contains(active) ? active.getAttribute("data-fkey") : null;
     for (const d of this.drawn) d.box.remove();
     for (const g of this.altGroups) g.label.remove();
+    for (const f of this.frames) f.ctl.remove();
     this.menu?.remove();
     this.card?.box.remove();
     this.drawn = [];
     this.altGroups = [];
+    this.frames = [];
     this.menu = null;
     this.card = null;
 
-    if (s.alt !== "off" && s.altMarks) this.drawAlt(s);
+    // The Alt view shows what every take changed: it takes the place of the frames.
+    if (s.alt === "off") this.drawFrames(s);
+    else if (s.altMarks) this.drawAlt(s);
 
     s.pins.forEach((el, i) => {
       const box = h("div", { class: "box pinned" }, h("span", { class: "pinno" }, String(i + 1)));
@@ -137,6 +182,107 @@ export class PageLayer {
     }
     this.drawCommentPins(s);
     this.position();
+    if (focusKey) {
+      const el = [...this.root.querySelectorAll<HTMLElement>("[data-fkey]")].find(
+        (x) => x.getAttribute("data-fkey") === focusKey,
+      );
+      el?.focus({ preventScroll: true });
+    }
+    const key = this.frames.map((f) => `${f.run}:${f.els.length}:${f.ctl.className}`).join(" ");
+    if (key !== this.framesKey) {
+      this.framesKey = key;
+      this.act.framesChanged();
+    }
+  }
+
+  /**
+   * Draws the frame of each run: the elements the person selected and the
+   * elements its takes change. While the run works, the border moves and a
+   * tag names the step. After it, the elements of the shown take get a
+   * stronger outline, and the main element carries the bar or a small tag.
+   */
+  private drawFrames(s: LayerState) {
+    // One clock for every moving border, so a new draw does not restart it.
+    const delay = `-${Math.round(performance.now() % MOTION.ants)}ms`;
+    for (const f of s.frames) {
+      const m = runMarks(f.run, f.takes, s.frameMarks, s.shown);
+      const live = s.liveMarks.get(f.run);
+      if (live) addMarks(m.all, live);
+      const selected = findMarked({ stamps: f.selected }, this.host);
+      const changed = findMarked(m.all, this.host);
+      const strong = new Set(f.running ? [] : findMarked(m.strong, this.host));
+      const els = [...new Set([...selected, ...changed])];
+      const main = selected[0] ?? changed[0];
+      if (!main) continue;
+      let seen = this.seen.get(f.run);
+      if (!seen) {
+        seen = new WeakSet();
+        this.seen.set(f.run, seen);
+      }
+      for (const el of els) {
+        const cls = `box frame ${f.running ? "working" : "done"}${strong.has(el) ? " strong" : ""}${seen.has(el) ? "" : " fresh"}`;
+        const box = h("div", { class: cls, "data-frame": f.run });
+        if (f.running) box.style.animationDelay = delay;
+        seen.add(el);
+        this.keep({ el, box, pad: 4 });
+      }
+      const ctl = f.running
+        ? renderWorkTag(f)
+        : f.run === s.barRun
+          ? renderFrameBar(f, s.shown, s.busy, this.act)
+          : renderFoldTag(f, this.act);
+      this.root.append(ctl);
+      this.frames.push({ run: f.run, els, main, ctl });
+    }
+  }
+
+  /**
+   * The frame of the open bar, or of the run that works, for the panel's
+   * target check: its main element and its bar or tag. Not every element
+   * it outlines: one stamp can mark an element in each card of a list, and
+   * the panel must keep off the place where the person acts.
+   */
+  frameTargets(): Element[] {
+    const s = this.read();
+    const f =
+      this.frames.find((x) => x.run === s.barRun) ??
+      this.frames.find((x) => s.frames.some((r) => r.run === x.run && r.running));
+    return f ? [f.main, f.ctl] : [];
+  }
+
+  /**
+   * A key press in a frame's bar: Left and Right switch the version, Enter
+   * keeps the shown take, Escape closes the bar. Returns true when it used
+   * the key.
+   */
+  frameKey(e: KeyboardEvent): boolean {
+    const bar = e
+      .composedPath()
+      .find((n): n is HTMLElement => n instanceof HTMLElement && n.hasAttribute("data-framebar"));
+    if (!bar) return false;
+    const s = this.read();
+    const f = s.frames.find((x) => x.run === bar.getAttribute("data-framebar"));
+    if (!f) return false;
+    const order = barOrder(f);
+    const i = Math.max(0, order.indexOf(s.shown));
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const next = order[Math.max(0, Math.min(order.length - 1, i + (e.key === "ArrowLeft" ? -1 : 1)))] ?? "";
+      if (next !== s.shown && !s.busy) this.act.show(next);
+      return true;
+    }
+    if (e.key === "Enter") {
+      // Enter on Skip or × does what that button does.
+      const target = e.composedPath()[0];
+      if (target instanceof HTMLElement && target.matches("[data-frame-skip], [data-frame-hide]")) return false;
+      const take = f.takes.find((t) => t.id === s.shown);
+      if (take && !s.busy) this.act.keep(take);
+      return true;
+    }
+    if (e.key === "Escape") {
+      this.act.openFrame("");
+      return true;
+    }
+    return false;
   }
 
   private keep(d: Drawn) {
@@ -300,6 +446,7 @@ export class PageLayer {
       } else place(d.box, r, d.pad);
     }
     this.positionAlt(rect);
+    this.positionFrames(rect);
     if (this.card) {
       const r = rect(this.card.el);
       let left = Math.max(8, Math.min(r.right - 260, innerWidth - 268));
@@ -349,6 +496,47 @@ export class PageLayer {
         this.menu.style.left = `${Math.max(2, Math.min(menuAt.left, innerWidth - 224))}px`;
         this.menu.style.top = `${Math.max(2, Math.min(menuAt.top, innerHeight - h0 - 4))}px`;
       }
+    }
+  }
+
+  /**
+   * Puts each frame's bar or tag beside its main element (frames.ts,
+   * barSpot), or beside the first element that shows when the main one
+   * does not. When React has put new elements in place of a frame's
+   * elements, the layer finds them again by stamp on the next frame.
+   */
+  private positionFrames(rect: (el: Element) => DOMRect) {
+    const v = {
+      w: document.documentElement.clientWidth || innerWidth,
+      h: document.documentElement.clientHeight || innerHeight,
+    };
+    let gone = false;
+    const placed: Box[] = [];
+    // The newest run first: it gets the best place, and an older run's tag moves aside.
+    for (const f of [...this.frames].reverse()) {
+      if (f.els.some((el) => !el.isConnected)) gone = true;
+      const el = [f.main, ...f.els].find((x) => x.isConnected && shows(rect(x)));
+      f.ctl.hidden = !el;
+      if (!el) continue;
+      const r = rect(el);
+      const pad = 4;
+      const size = { w: f.ctl.offsetWidth || 120, h: f.ctl.offsetHeight || 32 };
+      const spot = barSpot(
+        { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 },
+        size,
+        v,
+      );
+      const at = clearOf({ left: spot.left, top: spot.top, width: size.w, height: size.h }, placed, v);
+      placed.push(at);
+      f.ctl.style.left = `${at.left}px`;
+      f.ctl.style.top = `${at.top}px`;
+      f.ctl.dataset.side = spot.side;
+    }
+    if (gone && !this.redrawId) {
+      this.redrawId = requestAnimationFrame(() => {
+        this.redrawId = 0;
+        this.draw();
+      });
     }
   }
 

@@ -29,6 +29,7 @@ export const DARK = {
   del: "#ff8a7a",
   shadow: "0 24px 60px rgba(0,0,0,.6)",
   "shadow-sm": "0 1px 2px rgba(0,0,0,.4)",
+  "shadow-md": "0 8px 24px rgba(0,0,0,.45)",
 };
 
 /** Graphite, light: the overlay on a light page. */
@@ -56,6 +57,7 @@ export const LIGHT: typeof DARK = {
   del: "#c0262d",
   shadow: "0 24px 60px rgba(17,18,20,.18)",
   "shadow-sm": "0 1px 2px rgba(17,18,20,.14)",
+  "shadow-md": "0 8px 24px rgba(17,18,20,.16)",
 };
 
 const vars = (t: typeof DARK) =>
@@ -80,6 +82,8 @@ export const MOTION = {
   tip: 140,
   /** With reduced motion, the flash is a still outline for this long. */
   stillFlash: 900,
+  /** The dashed border of a working frame moves one dash in this long. */
+  ants: 900,
 };
 
 const SANS = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -324,6 +328,39 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .cpin.on { background: var(--os-mark); border-color: var(--os-mark); color: var(--os-on-mark); }
 .popover { position: fixed; width: 260px; padding: 12px; border-radius: 10px; background: var(--os-panel); border: 1px solid var(--os-line);
   box-shadow: var(--os-shadow); pointer-events: auto; display: flex; flex-direction: column; gap: 8px; animation: os-pop 140ms ${EASE}; }
+/* The frame of a run (frames.ts): a moving dashed border while it works, a still outline after it */
+.frame { border-radius: 4px; }
+.frame.fresh { animation: os-fade ${MOTION.alt}ms ${EASE}; }
+.frame.working {
+  background:
+    linear-gradient(90deg, var(--os-mark) 60%, transparent 0) 0 0 / 10px 1.5px repeat-x,
+    linear-gradient(90deg, var(--os-mark) 60%, transparent 0) 0 100% / 10px 1.5px repeat-x,
+    linear-gradient(0deg, var(--os-mark) 60%, transparent 0) 0 0 / 1.5px 10px repeat-y,
+    linear-gradient(0deg, var(--os-mark) 60%, transparent 0) 100% 0 / 1.5px 10px repeat-y;
+  animation: os-ants ${MOTION.ants}ms linear infinite; }
+.frame.done { box-shadow: inset 0 0 0 1.5px var(--os-mark); opacity: .5; }
+.frame.done.strong { box-shadow: inset 0 0 0 2px var(--os-mark); opacity: 1; }
+.frametag { position: fixed; display: inline-flex; align-items: center; gap: 6px; height: 24px; max-width: 320px; padding: 0 8px; border-radius: 5px;
+  background: var(--os-mark); color: var(--os-on-mark); font: 600 11px/1 ${MONO}; white-space: nowrap; pointer-events: none;
+  animation: os-in ${MOTION.alt}ms ${EASE}; }
+.frametag > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.frametag .spin { width: 10px; height: 10px; border-width: 1.5px; border-color: rgba(0,0,0,.18); border-top-color: var(--os-on-mark); flex: 0 0 auto; }
+.framefold { position: fixed; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px 0 8px; border-radius: 5px;
+  border: 1px solid var(--os-mark); background: var(--os-panel); color: var(--os-ink); font: 600 11px/1 ${MONO}; cursor: pointer;
+  pointer-events: auto; white-space: nowrap; box-shadow: var(--os-shadow-sm); animation: os-in ${MOTION.alt}ms ${EASE}; }
+.framefold:hover { background: var(--os-surface); }
+.framebar { position: fixed; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 10px; background: var(--os-panel);
+  border: 1px solid var(--os-line); box-shadow: var(--os-shadow-md); pointer-events: auto; white-space: nowrap;
+  animation: os-in ${MOTION.step}ms ${EASE}; }
+.framebar .framemark { display: inline-flex; padding: 0 4px 0 5px; }
+.framebar .seg { padding: 2px; border-radius: 7px; }
+.framebar .seg button { flex: 0 0 auto; min-height: 26px; padding: 0 9px; border-radius: 5px; font-size: 12px; }
+.framebar .btn { min-height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
+.framebar .icon { width: 30px; padding: 0; font-size: 16px; color: var(--os-muted); }
+.framebar [aria-disabled="true"] { opacity: .45; cursor: default; }
+.framebar[aria-busy="true"], .framebar[aria-busy="true"] button { cursor: progress; }
+.framebar .btn[aria-disabled="true"]:active { transform: none; }
+.framebar:focus-visible, .framefold:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
 .popover .text { font-size: 13px; line-height: 19px; overflow-wrap: anywhere; }
 .popover .where { font: 11.5px/1.3 ${MONO}; color: var(--os-muted); overflow-wrap: anywhere; }
 
@@ -341,9 +378,11 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 @keyframes os-flash { 0% { background: var(--os-mark-tint); box-shadow: 0 0 0 0 var(--os-mark); }
   35% { box-shadow: 0 0 0 4px var(--os-mark); } 100% { background: transparent; box-shadow: 0 0 0 14px transparent; } }
 @keyframes os-still { 0% { box-shadow: inset 0 0 0 2px var(--os-mark); } 100% { box-shadow: none; } }
+@keyframes os-ants { to { background-position: 10px 0, -10px 100%, 0 -10px, 100% 10px; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel.opening, .in, .menu, .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap, .tip, .snaphint { animation: none; }
+  .panel.opening, .in, .menu, .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap, .tip, .snaphint,
+  .frame.fresh, .frame.working, .frametag, .framefold, .framebar { animation: none; }
   .dotpulse, .swap { display: none; }
   .flash { animation: os-still ${MOTION.stillFlash}ms steps(1) forwards; }
   .spin { animation-duration: 2s; }
