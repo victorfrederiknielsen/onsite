@@ -14,6 +14,9 @@ import type {
   DockAnchor,
   ExportResponse,
   FlashEvent,
+  Marks,
+  Prefs,
+  RunId,
   Scheme,
   SchemePref,
   TakeId,
@@ -42,7 +45,9 @@ import {
   type Viewport,
 } from "./dock.ts";
 import { altKey, frame, h, isTyping, reducedMotion, sleep } from "./dom.ts";
+import { addMarks, barRun, type FrameRun, frameRuns, takeOf } from "./frames.ts";
 import { findMarked, PageLayer, stamped } from "./layer.ts";
+import { MENU_W, SettingsMenu } from "./menu.ts";
 import { watchScheme } from "./scheme.ts";
 import { css, MOTION } from "./styles.ts";
 import { NOT_A_HANDLE, renderDock, renderMoreMenu, renderPanel, renderTip, renderToast } from "./views.ts";
@@ -115,6 +120,24 @@ const store = {
   },
 };
 
+/** A per-browser convenience: hints that show once. */
+const local = {
+  get(k: string): string | null {
+    try {
+      return localStorage.getItem(`onsite:${k}`);
+    } catch {
+      return null;
+    }
+  },
+  set(k: string, v: string) {
+    try {
+      localStorage.setItem(`onsite:${k}`, v);
+    } catch {
+      // Storage is off: the hint shows again next time.
+    }
+  },
+};
+
 export class Overlay {
   readonly host: HTMLElement;
   readonly shadow: ShadowRoot;
@@ -129,6 +152,12 @@ export class Overlay {
   pref: SchemePref = "auto";
   pageScheme: Scheme = "light";
   changes: ChangesView | null = null;
+  /** The dock is hidden (Prefs.hidden). A double tap of Alt still opens the panel. */
+  hidden = false;
+  /** The model the person chose (Prefs.model); undefined for the plugin's default. */
+  model: string | undefined = undefined;
+  /** The composer's default number of takes (Prefs.takes). */
+  takes = 1;
 
   // The person's state in this tab.
   open = store.get("open") === "1";
@@ -164,6 +193,16 @@ export class Overlay {
   altMarks: AltMarks | null = null;
   altMenu = "";
 
+  // The frames of runs (frames.ts).
+  /** What the open takes change, for the frames. */
+  frameMarks: AltMarks | null = null;
+  /** What each run's writes flashed as they landed. */
+  readonly liveMarks = new Map<RunId, Marks>();
+  /** The runs whose frame the person hid in this tab. */
+  readonly hiddenFrames = new Set<RunId>(readList(store.get("hidden-frames")));
+  /** The run whose bar the person opened; "" when they closed every bar; undefined for the newest. */
+  chosenBar: RunId | "" | undefined = undefined;
+
   /** Keys of the thread lines already drawn, so only new lines animate in. */
   readonly drawn = new Set<string>();
   /** The textarea lives across renders, so focus and typing survive them. */
@@ -176,6 +215,8 @@ export class Overlay {
   readonly extras: HTMLElement;
   /** The dock's tooltip lives across renders. */
   readonly tipEl: HTMLElement;
+  /** The menu on the Onsite button (menu.ts). */
+  readonly menu: SettingsMenu;
 
   private wasOpen = false;
   private tipTimer = 0;
@@ -199,6 +240,7 @@ export class Overlay {
   private copyTimer = 0;
   private changesTimer = 0;
   private exportTimer = 0;
+  private frameTimer = 0;
   private stopScheme: () => void = () => {};
   private recheckScheme: () => void = () => {};
   private update: { promise: Promise<void>; done: () => void } | null = null;
@@ -231,13 +273,20 @@ export class Overlay {
       resolve: (id) => void this.resolve(id, true),
       chooseComment: (id) => this.chooseComment(id),
       altKeyName: altKey,
+      keep: (t) => void this.keep(t),
+      skip: (t) => void this.skip(t),
+      hideFrame: (run) => this.hideFrame(run),
+      openFrame: (run) => this.openFrame(run),
+      // After the draw that changed them: the panel checks its targets again.
+      framesChanged: () => queueMicrotask(() => this.avoid()),
     });
     this.ui = h("div", { class: "ui", "data-layer": "ui" });
     this.mover = h("div", { class: "mover", "data-mover": "" });
     this.hint = h("div", { class: "snaphint", hidden: true, "aria-hidden": "true", "data-snaphint": "" });
     this.extras = h("div", null);
     this.tipEl = renderTip();
-    this.ui.append(this.mover, this.hint, this.extras);
+    this.menu = new SettingsMenu(this);
+    this.ui.append(this.mover, this.hint, this.menu.el, this.extras);
     this.shadow.append(this.layer.root, this.ui);
     this.textarea = h("textarea", { rows: 2 });
     this.textarea.addEventListener("input", () => {
@@ -286,6 +335,11 @@ export class Overlay {
     try {
       const prefs = await this.client.call("GET prefs", {});
       this.pref = prefs.scheme;
+      this.hidden = prefs.hidden === true;
+      this.model = prefs.model || undefined;
+      this.takes = clampTakes(prefs.takes);
+      // The composer starts at the default, unless the person changed it already.
+      if (this.count === 1) this.count = this.takes;
       const dock = anchorFrom(prefs.dock);
       if (dock !== this.saved && !this.drag) {
         const avoiding = this.anchor !== this.saved;
@@ -322,6 +376,9 @@ export class Overlay {
       before.shown !== s.shown || JSON.stringify(before.takes.map(stateOf)) !== JSON.stringify(s.takes.map(stateOf));
     if (takesChanged && this.alt !== "off") void this.loadMarks();
     if (takesChanged) this.diff = null;
+    // A new run: its bar opens when it is done, in place of the bar the person chose.
+    if (s.running && s.running !== before.running) this.chosenBar = undefined;
+    if (takesChanged || s.running !== before.running || writes(s) !== writes(before)) this.loadFrameMarksSoon();
     this.render();
     this.loadChangesSoon();
     if (this.open && this.tab === "export") this.loadExportSoon();
@@ -329,6 +386,15 @@ export class Overlay {
 
   /** A write of the shown take landed: wait for Vite's update, then flash. */
   private onFlash(e: FlashEvent) {
+    // The run's frame grows by the elements of each write as it lands.
+    const run =
+      this.thread.takes.find((t) => t.id === e.take)?.of ??
+      (this.thread.running && takeOf(this.thread.running, this.thread.takes, e.take) ? this.thread.running : "");
+    if (run) {
+      const m = this.liveMarks.get(run) ?? { stamps: [], selectors: [] };
+      addMarks(m, e.marks);
+      this.liveMarks.set(run, m);
+    }
     const wait = this.waitUpdate();
     this.flashes = this.flashes
       .then(async () => {
@@ -337,6 +403,7 @@ export class Overlay {
         await sleep(60);
         await frame();
         await frame();
+        this.layer.draw();
         if (this.layer.flash(e.marks) === 0) {
           await sleep(250);
           this.layer.flash(e.marks);
@@ -364,6 +431,7 @@ export class Overlay {
     this.recheckScheme();
     this.layer.draw();
     if (this.alt !== "off") void this.loadMarks();
+    this.loadFrameMarksSoon();
   }
 
   // ─── Page events ─────────────────────────────────────────────────────
@@ -423,6 +491,14 @@ export class Overlay {
 
   /** In Select and Comment mode, a press on the page goes to the overlay, not the app. */
   private onDown(e: MouseEvent) {
+    // A press outside the menu and the buttons that open it closes the menu.
+    if (
+      this.menu.open &&
+      !e
+        .composedPath()
+        .some((n) => n === this.menu.el || (n instanceof Element && n.matches("[data-dock], [data-menu-button]")))
+    )
+      this.menu.close();
     if (this.isOurs(e) || !this.picking(e) || !stamped(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -467,6 +543,16 @@ export class Overlay {
   }
 
   private onKey(e: KeyboardEvent) {
+    if (!e.altKey && !e.metaKey && !e.ctrlKey && this.menu.key(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (!e.altKey && !e.metaKey && !e.ctrlKey && this.isOurs(e) && this.layer.frameKey(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (e.key === "Alt") {
       if (!e.repeat) {
         this.altAlone = true;
@@ -586,12 +672,114 @@ export class Overlay {
     }
   }
 
+  // ─── The frames of runs ──────────────────────────────────────────────
+
+  /** The runs that show a frame now. The page layer draws none while the Alt view is on. */
+  frames(): FrameRun[] {
+    return frameRuns(this.thread, this.hiddenFrames);
+  }
+
+  /** Reads what the open takes change again, for the frames, once the calls in a short while settle. */
+  loadFrameMarksSoon(ms = 120) {
+    clearTimeout(this.frameTimer);
+    this.frameTimer = window.setTimeout(async () => {
+      if (this.frames().length === 0) {
+        this.frameMarks = null;
+        return;
+      }
+      try {
+        const marks = await this.client.call("GET marks", {});
+        // React renders a moment after an update: find the elements then.
+        await frame();
+        this.frameMarks = marks;
+        this.layer.draw();
+      } catch {
+        // The server did not answer: the frames keep what they had.
+      }
+    }, ms);
+  }
+
+  /** × on a frame's bar: the frame goes; the take bar and the Alt view still reach its takes. */
+  hideFrame(run: RunId) {
+    this.hiddenFrames.add(run);
+    store.set("hidden-frames", JSON.stringify([...this.hiddenFrames]));
+    this.render();
+  }
+
+  /** Opens the bar of a run's frame; "" closes every bar. */
+  openFrame(run: RunId | "") {
+    this.chosenBar = run;
+    this.layer.draw();
+    if (run)
+      this.layer.root
+        .querySelector<HTMLElement>(`[data-framebar="${CSS.escape(run)}"]`)
+        ?.focus({ preventScroll: true });
+  }
+
+  // ─── The menu's settings ─────────────────────────────────────────────
+
+  /**
+   * Saves part of the prefs. The server merges it into the saved prefs:
+   * a field left out keeps its value, and null gives a field its default.
+   */
+  async savePrefs(p: Partial<{ [K in keyof Prefs]: Prefs[K] | null }>) {
+    // The route's type is the whole Prefs; the server takes a part of it.
+    const out = await this.client.call("POST prefs", p as Prefs);
+    this.pref = out.scheme;
+    this.hidden = out.hidden === true;
+    this.model = out.model || undefined;
+    this.takes = clampTakes(out.takes);
+    return out;
+  }
+
+  /** Hides or shows the dock. The first hide says how to open Onsite again. */
+  async setHidden(hidden: boolean) {
+    const before = this.hidden;
+    this.hidden = hidden;
+    this.setTip(false);
+    this.render();
+    try {
+      await this.savePrefs({ hidden: hidden || null });
+      if (hidden && !local.get("hid-once")) {
+        local.set("hid-once", "1");
+        this.showToast(`The Onsite icon is hidden. Double-tap ${altKey()} to open Onsite, then choose Show icon.`);
+      }
+    } catch (e) {
+      this.hidden = before;
+      this.showToast(`Could not ${hidden ? "hide" : "show"} the icon: ${(e as Error).message}`);
+    }
+    this.render();
+  }
+
+  /** Sets the panel's scheme: auto, light or dark. */
+  async setScheme(next: SchemePref) {
+    this.pref = next;
+    this.render();
+    try {
+      await this.savePrefs({ scheme: next });
+      this.render();
+    } catch (e) {
+      this.showToast(`Could not keep the scheme: ${(e as Error).message}`);
+    }
+  }
+
+  /** Moves the dock to an anchor, as a drag does, and keeps it in prefs. */
+  moveDock(a: DockAnchor) {
+    this.snapTo(a, "person");
+  }
+
+  /** Puts the focus on the dock, or on the panel's menu button when the dock is hidden. */
+  focusDock() {
+    this.mover.querySelector<HTMLElement>("[data-dock], [data-menu-button]")?.focus({ preventScroll: true });
+  }
+
   // ─── Panel actions ───────────────────────────────────────────────────
 
   setOpen(open: boolean) {
     this.open = open;
     store.set("open", open ? "1" : null);
     if (open) this.setTip(false);
+    if (open) this.menu.close();
     if (!open) {
       this.mode = "idle";
       this.commentTarget = null;
@@ -617,6 +805,8 @@ export class Overlay {
       this.noClick = false;
       return;
     }
+    // With the menu open, a click on the dock only closes the menu.
+    if (this.menu.open) return this.menu.close();
     this.setOpen(!this.open);
   }
 
@@ -653,6 +843,7 @@ export class Overlay {
     if (!d.moved) {
       d.moved = true;
       this.setTip(false);
+      this.menu.close();
       this.mover.classList.add("dragging");
     }
     e.preventDefault();
@@ -764,9 +955,18 @@ export class Overlay {
     }
   }
 
-  /** The elements the person works on now: the selection, the comment target, and an open version menu's element. */
+  /**
+   * The elements the person works on now: the selection, the comment
+   * target, an open version menu's elements, and the frame with the open
+   * bar (or of the run that works), with that bar.
+   */
   private targets(): Element[] {
-    return [...this.pins, ...(this.commentTarget ? [this.commentTarget] : []), ...this.layer.menuTargets()];
+    return [
+      ...this.pins,
+      ...(this.commentTarget ? [this.commentTarget] : []),
+      ...this.layer.menuTargets(),
+      ...this.layer.frameTargets(),
+    ];
   }
 
   /**
@@ -793,7 +993,11 @@ export class Overlay {
   /** Back to the saved anchor when the panel closes or the targets clear. */
   private goBack() {
     if (this.anchor === this.saved || this.drag || this.snapTimer) return;
-    const targets = this.pins.length > 0 || this.commentTarget !== null || this.altMenu !== "";
+    const targets =
+      this.pins.length > 0 ||
+      this.commentTarget !== null ||
+      this.altMenu !== "" ||
+      this.layer.frameTargets().length > 0;
     if (!this.open || !targets) this.snapTo(this.saved, "back");
   }
 
@@ -809,6 +1013,13 @@ export class Overlay {
       dock.style.left = `${b.left}px`;
       dock.style.top = `${b.top}px`;
     }
+    // The menu button sits on the dock's top-left corner; the badge has the top-right one.
+    const more = this.mover.querySelector<HTMLElement>("[data-dockmore]");
+    if (more) {
+      const b = dockBox(a, v);
+      more.style.left = `${b.left - 6}px`;
+      more.style.top = `${b.top - 6}px`;
+    }
     const beside = (el: HTMLElement | null, want: number, gap?: number) => {
       if (!el) return;
       const b = besideBox(a, v, want, gap);
@@ -820,6 +1031,7 @@ export class Overlay {
     };
     beside(this.mover.querySelector<HTMLElement>(".panel"), PANEL_W);
     beside(this.tipEl, TIP_W, TIP_GAP);
+    if (this.menu.open) beside(this.menu.el, MENU_W, TIP_GAP);
   }
 
   // ─── The dock's tooltip ──────────────────────────────────────────────
@@ -843,7 +1055,7 @@ export class Overlay {
   /** Shows or hides the dock's tooltip. It never shows while the panel is open or during a drag. */
   setTip(on: boolean) {
     clearTimeout(this.tipTimer);
-    const show = on && !this.open && !this.drag?.moved;
+    const show = on && !this.open && !this.menu.open && !this.hidden && !this.drag?.moved;
     if (this.tip === show) return;
     this.tip = show;
     this.tipEl.hidden = !show;
@@ -907,28 +1119,41 @@ export class Overlay {
   async send() {
     if (!this.canSend()) return;
     const message = this.draft.trim() || "Work on the comments I chose.";
+    if (await this.ask(message, this.count, [...this.chosen])) {
+      this.draft = "";
+      this.textarea.value = "";
+      this.chosen = [];
+      this.render();
+    }
+  }
+
+  /**
+   * Starts a run on the selection: from the composer, or from a preset in
+   * the menu. The selection and the composer's count go back to their
+   * defaults. Returns false when the server refused the ask.
+   */
+  async ask(message: string, count: number, comments: CommentId[] = []): Promise<boolean> {
+    if (this.busy || this.thread.running) return false;
     const context = pageContext(this.pins, { host: this.host, scheme: this.pageScheme });
-    const comments = [...this.chosen];
     this.busy = "ask";
     this.render();
     try {
       await this.client.call("POST ask", {
         message,
-        count: this.count,
+        count: Math.max(1, Math.min(MAX_TAKES, count)),
         ...(this.thread.shown ? { base: this.thread.shown } : {}),
         context,
         ...(comments.length ? { comments } : {}),
       });
-      this.draft = "";
-      this.textarea.value = "";
       this.pins = [];
-      this.chosen = [];
-      this.count = 1;
+      this.count = this.takes;
       this.mode = "idle";
       this.tab = "thread";
       store.set("tab", "thread");
+      return true;
     } catch (e) {
       this.showToast((e as Error).message);
+      return false;
     } finally {
       this.busy = "";
       this.render();
@@ -1221,6 +1446,7 @@ export class Overlay {
   // ─── Rendering ───────────────────────────────────────────────────────
 
   private layerState() {
+    const frames = this.frames();
     return {
       pageScheme: this.pageScheme,
       hover: this.hover,
@@ -1235,6 +1461,11 @@ export class Overlay {
       altMarks: this.altMarks,
       altMenu: this.altMenu,
       avoid: this.ui.querySelector(".panel")?.getBoundingClientRect() ?? null,
+      frames,
+      barRun: barRun(frames, this.chosenBar),
+      frameMarks: this.frameMarks,
+      liveMarks: this.liveMarks,
+      busy: Boolean(this.busy),
     };
   }
 
@@ -1269,16 +1500,21 @@ export class Overlay {
     // The textarea moves into the new panel; moving it drops its focus, so keep it.
     // The same goes for the dock and the header's grip, so Shift and an arrow key can move them again.
     const active = this.shadow.activeElement;
-    const focused = active === this.textarea ? "textarea" : active?.matches(".dock, .grip") ? active.className : "";
+    const handles = [".dock", ".dockmore", ".grip", "[data-menu-button]"];
+    const focused =
+      active === this.textarea
+        ? "textarea"
+        : (handles.find((sel) => active?.matches(sel) && this.mover.contains(active)) ?? "");
     const { selectionStart, selectionEnd } = this.textarea;
-    this.mover.replaceChildren(renderDock(this), this.open ? renderPanel(this, opening) : this.tipEl);
+    const dock = this.hidden ? [] : renderDock(this);
+    this.mover.replaceChildren(...dock, this.open ? renderPanel(this, opening) : this.tipEl);
     if (focused === "textarea" && this.textarea.isConnected) {
       this.textarea.focus({ preventScroll: true });
       this.textarea.setSelectionRange(selectionStart, selectionEnd);
     } else if (focused) {
       // Not a new focus: the tooltip keeps the state it had.
       this.refocusing = true;
-      this.mover.querySelector<HTMLElement>(focused === "grip" ? ".grip" : ".dock")?.focus({ preventScroll: true });
+      this.mover.querySelector<HTMLElement>(focused)?.focus({ preventScroll: true });
       this.refocusing = false;
     }
     const next = this.ui.querySelector<HTMLElement>(".body");
@@ -1312,8 +1548,30 @@ export class Overlay {
     clearTimeout(this.tipTimer);
     clearTimeout(this.resizeTimer);
     clearTimeout(this.snapTimer);
+    clearTimeout(this.frameTimer);
     this.host.remove();
   }
 }
 
 const stateOf = (t: TakeView) => `${t.id}:${t.state}`;
+
+/** How many writes the running run has made: the frame grows with each one. */
+const writes = (s: ThreadState) =>
+  s.running
+    ? (s.entries.find((e) => e.id === s.running && e.who === "person")?.steps ?? []).filter((x) => x.take).length
+    : 0;
+
+/** A number of takes from 1 to MAX_TAKES; 1 for anything else. */
+function clampTakes(v: unknown): number {
+  return typeof v === "number" && Number.isInteger(v) ? Math.max(1, Math.min(MAX_TAKES, v)) : 1;
+}
+
+/** A JSON list of strings from storage, or none. */
+function readList(v: string | null): string[] {
+  try {
+    const list: unknown = JSON.parse(v ?? "[]");
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
