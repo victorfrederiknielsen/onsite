@@ -1,0 +1,149 @@
+// The e2e harness: a copy of the example app in a temporary folder, a real
+// Vite dev server with the Onsite plugin and the React plugin, the real
+// core with the fake agent, and a real Chrome through playwright-core.
+// Offline: nothing leaves this machine.
+
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createTools, FakeAgent, type Script } from "@onsite/agent";
+import { createCore, type OnsiteCore } from "@onsite/core";
+import { createPlugin } from "@onsite/vite/internal";
+import react from "@vitejs/plugin-react";
+import { type Browser, chromium, type Page } from "playwright-core";
+import { createServer, type ViteDevServer } from "vite";
+import { findChrome } from "./chrome.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const example = join(here, "..", "..", "examples", "react-app");
+
+/** The Chrome to run, or null: the tests skip without it. */
+export const chrome = findChrome();
+
+export interface App {
+  root: string;
+  url: string;
+  core: OnsiteCore;
+  server: ViteDevServer;
+  /** Sets the fake agent's script for the next ask. */
+  script(s: Script): void;
+  close(): Promise<void>;
+}
+
+/** Starts the example app, copied into a temporary folder so a keep never writes the real one. */
+export async function startApp(opts: { https?: boolean; plugins?: unknown[] } = {}): Promise<App> {
+  // Inside the repository, so the copy finds react in the workspace's node_modules.
+  const root = mkdtempSync(join(here, ".tmp-app-"));
+  cpSync(join(example, "index.html"), join(root, "index.html"));
+  cpSync(join(example, "src"), join(root, "src"), { recursive: true });
+  cpSync(join(example, ".gitignore"), join(root, ".gitignore"));
+  let next: Script = { steps: [] };
+  const core = await createCore({ root, agent: new FakeAgent(() => next), makeTools: createTools });
+  const server = await createServer({
+    root,
+    configFile: false,
+    logLevel: "silent",
+    cacheDir: join(root, ".vite"),
+    plugins: [createPlugin({}, { core: () => core }), react(), ...(opts.plugins ?? [])] as never,
+    server: { host: "127.0.0.1", port: 0, strictPort: false },
+  });
+  await server.listen();
+  const port = (server.httpServer!.address() as AddressInfo).port;
+  return {
+    root,
+    url: `${opts.https ? "https" : "http"}://127.0.0.1:${port}`,
+    core,
+    server,
+    script: (s) => {
+      next = s;
+    },
+    async close() {
+      await server.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+/** Launches the system Chrome, headless. */
+export function launch(): Promise<Browser> {
+  return chromium.launch({
+    executablePath: chrome!,
+    headless: true,
+    args: ["--no-first-run", "--no-default-browser-check", "--ignore-certificate-errors"],
+  });
+}
+
+/**
+ * Records, in the page, every attribute change on <html>, <body> and the
+ * app's elements (under #root), and every Onsite event from Vite's
+ * WebSocket, through a hot context as the overlay gets them.
+ */
+export async function watchPage(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __changed: string[]; __events: Array<{ event: string; data: unknown }> };
+    w.__changed = [];
+    w.__events = [];
+    new MutationObserver((ms) => {
+      for (const m of ms) {
+        const el = m.target as Element;
+        if (el === document.documentElement || el === document.body || el.closest?.("#root"))
+          w.__changed.push(`${m.attributeName} on ${el.nodeName}`);
+      }
+    }).observe(document, { attributes: true, subtree: true });
+  });
+}
+
+/** Subscribes the page to Onsite's WebSocket events; call after the page loaded. */
+export async function listen(page: Page): Promise<void> {
+  // A string, so the test runner does not rewrite the dynamic import.
+  await page.evaluate(`(async () => {
+    const client = await import("/@vite/client");
+    const hot = client.createHotContext("/__onsite/e2e");
+    for (const event of ["onsite:state", "onsite:text", "onsite:flash", "vite:afterUpdate"]) {
+      hot.on(event, (data) => window.__events.push({ event, data }));
+    }
+  })()`);
+}
+
+/** The Onsite events that the page got, by name. */
+export function events<T = unknown>(page: Page, event: string): Promise<T[]> {
+  return page.evaluate(
+    (e) =>
+      (window as unknown as { __events: Array<{ event: string; data: unknown }> }).__events
+        .filter((x) => x.event === e)
+        .map((x) => x.data),
+    event,
+  ) as Promise<T[]>;
+}
+
+/** Calls a route from the page, as the overlay does: same-origin, JSON. */
+export function route<T = unknown>(page: Page, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  return page.evaluate(
+    async ([m, p, b]) => {
+      const res = await fetch(`/__onsite/${p}`, {
+        method: m as string,
+        headers: { "Content-Type": "application/json" },
+        body: m === "POST" ? JSON.stringify(b ?? {}) : null,
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(`${res.status} ${JSON.stringify(json)}`);
+      return json;
+    },
+    [method, path, body] as const,
+  ) as Promise<T>;
+}
+
+/** A page context for an ask, as the overlay would send it. */
+export const context = {
+  selection: [],
+  page: {
+    route: "/",
+    title: "Ledgerly",
+    viewport: { w: 1200, h: 800 },
+    scheme: "light" as const,
+    outline: "",
+    text: "",
+    cut: false,
+  },
+};
