@@ -58,6 +58,15 @@ describe("detectScheme", () => {
     expect(detectScheme(env())).toBe("dark");
   });
 
+  it("takes the body's background below the body's box", () => {
+    system(false);
+    document.body.style.backgroundColor = "#0c0f1e";
+    // The dock sits below the content: the only element under it is html.
+    const e = { ...env(), doc: Object.assign(document, { elementsFromPoint: () => [document.documentElement] }) };
+    expect(detectScheme(e)).toBe("dark");
+    delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
+  });
+
   it("follows prefers-color-scheme on a page with no background", () => {
     system(true);
     expect(detectScheme(env())).toBe("dark");

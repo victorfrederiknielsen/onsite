@@ -116,11 +116,22 @@ function elementUnder(env: SchemeEnv): Element | null {
  */
 export function detectScheme(env: SchemeEnv): Scheme {
   const view = env.doc.defaultView ?? window;
-  for (let el = elementUnder(env); el; el = el.parentElement) {
+  const html = env.doc.documentElement;
+  const body = env.doc.body;
+  const opaque = (el: Element | null) => {
+    if (!el) return null;
     const c = parseColor(view.getComputedStyle(el).backgroundColor);
-    if (c && c.a >= 0.99) return luminance(c) < DARK_BELOW ? "dark" : "light";
+    return c && c.a >= 0.99 ? c : null;
+  };
+  const verdict = (c: Rgba) => (luminance(c) < DARK_BELOW ? "dark" : "light");
+  for (let el = elementUnder(env); el && el !== html; el = el.parentElement) {
+    const c = opaque(el);
+    if (c) return verdict(c);
   }
-  return systemScheme();
+  // Below the body's box, the browser paints the canvas with html's
+  // background, or with the body's when html has none.
+  const root = opaque(html) ?? opaque(body);
+  return root ? verdict(root) : systemScheme();
 }
 
 /**

@@ -7,6 +7,9 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "scripts": {
+    "build": "vite build"
+  },
   "dependencies": {
     "@onsite/core": "0.0.0"
   }
