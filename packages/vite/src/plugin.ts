@@ -48,6 +48,16 @@ export interface Internal {
 
 const here = dirname(fileURLToPath(import.meta.url));
 
+/**
+ * The core of each Vite root in this process. It is on globalThis, because
+ * a restart of the dev server loads the config again and so makes a new
+ * plugin, maybe from a new copy of this module.
+ */
+const shared = globalThis as { [k: symbol]: Map<string, Promise<OnsiteCore>> | undefined };
+const CORES = Symbol.for("onsite.cores");
+const cores = shared[CORES] ?? new Map<string, Promise<OnsiteCore>>();
+shared[CORES] = cores;
+
 /** Drops Vite's query from a module ID. */
 const cleanId = (id: string) => id.replace(/[?#].*$/, "");
 
@@ -242,6 +252,16 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
   };
 
   const start = async (): Promise<OnsiteCore> => {
+    // server.restart() makes the new server before it closes the old one. So
+    // close the old core first: two cores must never write one log.
+    const old = cores.get(root);
+    if (old) {
+      try {
+        await (await old).close();
+      } catch {
+        // The old core never started.
+      }
+    }
     const input: CoreInput = { root, src: rels, model: opts.model };
     const c = await (internal.core ?? makeCore)(input);
     core = c;
@@ -355,6 +375,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
     configureServer(s) {
       server = s;
       ready = start();
+      cores.set(root, ready);
       ready.catch((e) => log("the core did not start; the app runs without Onsite", e));
 
       // Tell a waiting switch when Vite has sent its update.
@@ -397,6 +418,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
     },
 
     closeBundle() {
+      if (ready && cores.get(root) === ready) cores.delete(root);
       closing ??= (async () => {
         try {
           await (await ready)?.close();
