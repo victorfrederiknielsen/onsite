@@ -1,0 +1,216 @@
+/* Deliberately plain: a long form with little hierarchy, for a redesign to improve. */
+.settings-form {
+  display: grid;
+  gap: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-bottom: 24px;
+}
+
+.settings-section {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 20px;
+  padding: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-intro h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.settings-intro p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.settings-fields {
+  display: grid;
+  gap: 14px;
+  max-width: 520px;
+  min-width: 0;
+}
+
+.settings-fields label {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.settings-fields input,
+.settings-fields select,
+.settings-fields textarea {
+  font: inherit;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.avatar-field {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+}
+
+.danger-zone {
+  border: 1px solid color-mix(in srgb, var(--overdue) 45%, var(--line));
+  border-radius: 8px;
+  padding: 16px 20px;
+  background: var(--panel);
+}
+
+.danger-zone h2 {
+  color: var(--overdue);
+}
+
+.danger-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.danger-row p {
+  margin: 2px 0 0;
+}
+
+.plan-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.plan-card h2 {
+  margin: 4px 0;
+  font-size: 20px;
+}
+
+.plan-card p {
+  margin: 0;
+}
+
+.card-on-file {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.card-brand {
+  font: italic 900 13px system-ui;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #1a1f71;
+  color: white;
+}
+
+.notify-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.notify-table th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 0 8px 8px 0;
+}
+
+.notify-table td {
+  padding: 10px 8px 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.notify-table td + td,
+.notify-table th + th {
+  width: 90px;
+}
+
+.integrations {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.integration {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 12px;
+  align-content: start;
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.integration h3 {
+  margin: 2px 0 2px;
+  font-size: 15px;
+}
+
+.integration p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.integration button {
+  grid-column: 2;
+  justify-self: start;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.integration-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: white;
+  font-weight: 800;
+  font-size: 18px;
+}
+
+.connected {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--paid);
+  background: color-mix(in srgb, var(--paid) 14%, transparent);
+  padding: 1px 7px;
+  border-radius: 999px;
+  vertical-align: 2px;
+}
+
+@media (max-width: 860px) {
+  .settings-section {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .danger-row {
+    flex-wrap: wrap;
+  }
+}

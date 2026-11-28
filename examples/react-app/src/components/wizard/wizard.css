@@ -1,0 +1,390 @@
+.wizard {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  position: sticky;
+  top: 16px;
+}
+
+.step-button,
+.step-button:hover {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: none;
+  box-shadow: none;
+  transform: none;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+
+button.step-button:hover {
+  background: var(--soft);
+}
+
+.step-current .step-button {
+  color: var(--ink);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.step-num {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  border: 1.5px solid var(--line);
+}
+
+.step-current .step-num {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.step-done .step-num {
+  border-color: var(--paid);
+  color: var(--paid);
+}
+
+.wizard-body {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 24px;
+  display: grid;
+  gap: 20px;
+  max-width: 680px;
+  min-width: 0;
+}
+
+.step-title {
+  margin: 0;
+  font-size: 18px;
+}
+
+.form-alert {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  color: var(--overdue);
+  background: color-mix(in srgb, var(--overdue) 10%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--overdue) 30%, transparent);
+}
+
+.group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.group legend {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  padding: 0;
+  margin-bottom: 10px;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+  min-width: 0;
+}
+
+.field > label,
+.label-text {
+  font-weight: 600;
+}
+
+.field input,
+.field select,
+.field textarea {
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  width: 100%;
+}
+
+.field .money-input input {
+  border: 0;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.has-error input,
+.has-error select {
+  border-color: var(--overdue);
+}
+
+.field-hint {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.radio-cards.horizontal {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.combo {
+  position: relative;
+}
+
+.combo-caret {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.combo-list {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.15);
+}
+
+.combo-list [role="option"],
+.combo-empty {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.combo-list .active {
+  background: var(--soft);
+}
+
+.combo-list [aria-selected="true"] {
+  font-weight: 700;
+}
+
+.combo-empty {
+  color: var(--muted);
+  cursor: default !important;
+}
+
+.money-unit {
+  font-size: 12px !important;
+}
+
+.people-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.person-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.person-check:has(:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+}
+
+.person-check input {
+  width: auto;
+}
+
+.drop {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 28px 16px;
+  text-align: center;
+  border: 2px dashed var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.drop strong {
+  color: var(--ink);
+}
+
+.drop.over,
+.drop:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+}
+
+.file-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.file-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.file-list li .link-button {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.file-icon {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 3px 5px;
+  border-radius: 4px;
+  background: var(--soft);
+  color: var(--muted);
+}
+
+.toggle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.toggle-row p {
+  margin: 2px 0 0;
+}
+
+.review {
+  display: grid;
+  gap: 14px;
+}
+
+.review-block {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.review-block header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 10px;
+}
+
+.review-block h3 {
+  margin: 0;
+}
+
+.wizard-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.wizard-actions .cancel-link {
+  margin-left: auto;
+  font-size: 14px;
+}
+
+.wizard-done {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 60px 20px;
+}
+
+.done-mark {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  color: white;
+  background: var(--paid);
+}
+
+.wizard-done p {
+  margin: 0 0 8px;
+}
+
+@media (max-width: 860px) {
+  .wizard {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .stepper {
+    position: static;
+    display: flex;
+    overflow-x: auto;
+  }
+
+  .step-button {
+    white-space: nowrap;
+  }
+
+  .wizard-body {
+    padding: 16px;
+  }
+
+  .radio-cards.horizontal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

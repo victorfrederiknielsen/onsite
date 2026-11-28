@@ -1,25 +1,19 @@
-import { day, type Project } from "../data";
-
-const wholeMoney = (n: number) =>
-  n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
+import { customer, day, member, type Project, wholeMoney } from "../data";
+import { Avatar } from "./ui/Avatar";
 
 export function ProjectCard({ project }: { project: Project }) {
   const used = Math.round((project.spent / project.budget) * 100);
+  const lead = member(project.leadId);
   return (
     <article className="card">
       <div className="card-head">
         <div className="card-title">
-          <h3>{project.name}</h3>
-          <p className="muted">{project.client}</p>
+          <h3>
+            <a className="card-link" href={`#/projects/${project.id}`}>
+              {project.name}
+            </a>
+          </h3>
+          <p className="muted">{customer(project.customerId).name}</p>
         </div>
         <div className="card-meta">
           <span className="due" title={`Due ${day(project.dueDate)}`}>
@@ -36,9 +30,7 @@ export function ProjectCard({ project }: { project: Project }) {
             <span className="visually-hidden">Due </span>
             {day(project.dueDate)}
           </span>
-          <span className="avatar" title={`Lead: ${project.lead}`} role="img" aria-label={`Lead: ${project.lead}`}>
-            {initials(project.lead)}
-          </span>
+          {lead && <Avatar name={lead.name} label={`Lead: ${lead.name}`} />}
         </div>
       </div>
       <div className={used > 100 ? "budget over" : "budget"}>

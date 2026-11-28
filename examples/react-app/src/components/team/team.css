@@ -1,0 +1,33 @@
+/* Deliberately plain: the team table uses .plain-table, close to the browser's own. */
+.member-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+a.member-cell:hover {
+  text-decoration: underline;
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.dot-active {
+  background: var(--paid);
+}
+
+.dot-away {
+  background: var(--gold);
+}
+
+.invite-row td {
+  font-style: italic;
+  color: var(--muted);
+}
