@@ -1,0 +1,124 @@
+// The frame of a run (T-012) in a real Chrome, with the fake agent: the
+// selected element carries a frame while the run works and after it, the
+// frame and its bar never move the app's elements, and the bar switches
+// the shown version and keeps a take.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ThreadState } from "@onsite/core";
+import type { Browser, Locator, Page } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type App, chrome, HOST, launch, route, startApp, watchPage } from "./harness.ts";
+
+const FILE = "src/pages/Customers.tsx";
+
+/** Every stamped element's box and the page's scroll size. */
+const measure = () => {
+  const els = [...document.querySelectorAll("[data-onsite-src]")].map((e) => {
+    const r = e.getBoundingClientRect();
+    return [e.getAttribute("data-onsite-src"), r.x, r.y, r.width, r.height];
+  });
+  const d = document.documentElement;
+  return { els, scroll: [d.scrollWidth, d.scrollHeight, d.clientWidth, scrollX, scrollY] };
+};
+
+describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
+  let app: App;
+  let browser: Browser;
+  let page: Page;
+
+  const o = (sel: string): Locator => page.locator(`${HOST} ${sel}`);
+  const h1 = (text: string) => page.waitForFunction((t) => document.querySelector("h1")?.textContent === t, text);
+  const disk = () => readFileSync(join(app.root, FILE), "utf8");
+  const state = () => route<ThreadState>(page, "GET", "state");
+  const seg = (name: string) => o(".framebar").getByRole("button", { name, exact: true });
+  /** The layout with the overlay on, and again with its host hidden: they must match. */
+  const sameLayout = async () => {
+    const on = await page.evaluate(measure);
+    const off = await page.evaluate((h) => {
+      const host = document.querySelector<HTMLElement>(h)!;
+      host.style.display = "none";
+      return new Promise<unknown>((ok) =>
+        requestAnimationFrame(() => {
+          const r = (window as unknown as { __measure: () => unknown }).__measure();
+          host.style.display = "block";
+          ok(r);
+        }),
+      );
+    }, HOST);
+    expect(on).toEqual(off);
+  };
+
+  beforeAll(async () => {
+    app = await startApp();
+    browser = await launch();
+    page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+    await watchPage(page);
+    await page.goto(`${app.url}/#/customers/new`);
+    await page.waitForSelector("input[name=company]");
+    await o("[data-dock]").waitFor();
+    await page.evaluate(`window.__measure = ${measure.toString()}`);
+    await page.evaluate(() => {
+      (window as unknown as { __changed: string[] }).__changed = [];
+    });
+  });
+  afterAll(async () => {
+    await browser?.close();
+    await app?.close();
+  });
+
+  it("frames the selection while the run works and after it, and never moves the app", async () => {
+    app.script({
+      steps: [
+        { text: "Two ideas for the heading." },
+        { wait: 900 },
+        { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Take one</h1>", take: 1 } },
+        { wait: 600 },
+        { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Take two</h1>", take: 2 } },
+        { wait: 300 },
+      ],
+      reply: "Take 1: a short heading\nTake 2: another short heading",
+    });
+    await page.click("h1", { modifiers: ["Alt"] });
+    await o("[data-panel]").waitFor();
+    await o('[aria-label="Takes to make"]').getByRole("button", { name: "2", exact: true }).click();
+    await o("textarea").fill("Two ideas for the heading");
+    await o("[data-send]").click();
+
+    // While the run works: a moving frame on the heading and a tag with the step.
+    await o(".box.frame.working").first().waitFor();
+    await o(".frametag").waitFor();
+    await sameLayout();
+
+    // After the run: a still frame and the bar, on Take 1.
+    await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+    await o(".framebar").waitFor();
+    await h1("Take one");
+    // React set attributes on the new form that the update rendered: from here on, only Onsite acts.
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      (window as unknown as { __changed: string[] }).__changed = [];
+    });
+    expect(await o(".box.frame.working").count()).toBe(0);
+    expect(await seg("Take 1").getAttribute("aria-pressed")).toBe("true");
+    await expect.poll(() => o(".box.frame.strong").count()).toBeGreaterThan(0);
+    // The bar sits inside the viewport.
+    const box = await o(".framebar").boundingBox();
+    expect(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280 && box.y + box.height <= 860).toBe(true);
+    await sameLayout();
+    expect(await page.evaluate(() => (window as unknown as { __changed: string[] }).__changed)).toEqual([]);
+  });
+
+  it("switches the version from the bar, follows the heading, and keeps a take", async () => {
+    await seg("Original").click();
+    await h1("New customer");
+    await seg("Take 2").click();
+    await h1("Take two");
+    // The frame finds the heading again after each update.
+    await expect.poll(() => o(".box.frame").count()).toBeGreaterThan(0);
+    await o(".framebar").getByRole("button", { name: "Keep", exact: true }).click();
+    await expect.poll(disk).toContain("<h1>Take two</h1>");
+    await expect.poll(() => o(".framebar").count()).toBe(0);
+    await expect.poll(() => o(".box.frame").count()).toBe(0);
+  });
+});
