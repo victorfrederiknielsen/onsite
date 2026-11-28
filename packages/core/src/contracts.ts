@@ -471,8 +471,13 @@ export interface ExportResponse {
   path?: string;
 }
 
+/** Where the overlay's dock sits, with its panel. The default is bottom-right. */
+export type DockAnchor = "top-left" | "top-center" | "top-right" | "bottom-left" | "bottom-center" | "bottom-right";
+
 export interface Prefs {
   scheme: SchemePref;
+  /** The dock's anchor. Missing means bottom-right. */
+  dock?: DockAnchor;
 }
 
 export type ErrorCode =
