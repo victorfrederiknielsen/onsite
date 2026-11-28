@@ -48,6 +48,7 @@ const ask: AgentAsk = {
   comments: [comment],
   rules: ["AGENTS.md", "src/CLAUDE.md", "../secret.md"],
   src: ["src", "lib"],
+  skills: [],
 };
 
 /** True when `s` occurs in `text` and each occurrence is inside a fence. */
@@ -157,7 +158,7 @@ describe("buildPrompt", () => {
 
   it("handles one take, no selection, no comments and no base", () => {
     const q = buildPrompt(
-      { run: "r2", message: "  ", count: 1, comments: [], rules: [], src: ["src"] },
+      { run: "r2", message: "  ", count: 1, comments: [], rules: [], src: ["src"], skills: [] },
       { ...context, selection: [] },
     );
     expect(q).toContain("The developer asks for a change in the running app:");

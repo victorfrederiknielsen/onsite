@@ -9,7 +9,7 @@ const context: PageContext = {
   selection: [],
   page: { route: "/", title: "t", viewport: { w: 1, h: 1 }, scheme: "light", outline: "", text: "", cut: false },
 };
-const ask: AgentAsk = { run: "r1", message: "m", count: 1, comments: [], rules: [], src: ["src"] };
+const ask: AgentAsk = { run: "r1", message: "m", count: 1, comments: [], rules: [], src: ["src"], skills: [] };
 const names = ["src_list", "src_read", "src_write", "src_edit"] as const;
 const allowed = names.map((n) => `mcp__onsite__${n}`);
 

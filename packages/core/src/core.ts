@@ -5,6 +5,7 @@
 
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { writeAtomic } from "./atomic.ts";
 import type {
@@ -22,6 +23,7 @@ import type {
   ExportRequest,
   ExportResponse,
   FileChange,
+  InfoResponse,
   LogPayloads,
   LogType,
   OnsiteCore,
@@ -31,6 +33,7 @@ import type {
   Take,
   TakeId,
   Tool,
+  Workspace,
 } from "./contracts.ts";
 import { MAX_TAKES, RUN_TIMEOUT_MS } from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
@@ -40,11 +43,24 @@ import { buildExport } from "./export/export.ts";
 import { Fold, parseStamp, STOPPED_REASON } from "./fold.ts";
 import { Log } from "./log.ts";
 import { readPrefs, writePrefs } from "./prefs.ts";
+import { deletePreset, listPresets, savePreset } from "./presets.ts";
 import { createScope } from "./scope.ts";
+import { discoverSkills, type FoundSkill, type SkillReader, skillReader } from "./skills.ts";
 import { readOpt, TakeWorkspace } from "./workspace.ts";
 
-/** createCore's options: the contract's, plus two for tests. */
+/** createCore's options: the contract's, plus the plugin's facts and some for tests. */
 export interface CreateCoreOptions extends CoreOptions {
+  /**
+   * Builds the agent's tools over one run's workspace. The core also passes
+   * the reader of the run's turned-on skills, for the skill_read tool.
+   */
+  makeTools: (ws: Workspace, skills?: SkillReader) => Tool[];
+  /** The @onsite/vite version, for info(). Default "0.0.0". */
+  version?: string;
+  /** The plugin's `model` option, for info(). The plugin also gives it to the agent itself. */
+  model?: string;
+  /** For tests: the developer's home folder, where ~/.claude/skills is. Default os.homedir(). */
+  home?: string;
   /** For tests: the longest a run takes, in milliseconds. Default RUN_TIMEOUT_MS. */
   runTimeoutMs?: number;
   /** For tests: how long an agent may take to end after a stop or a timeout before the core ends the run. Default 5000. */
@@ -112,6 +128,12 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   const logPath = opts.logPath ?? path.join(onsiteDir, "log.jsonl");
   const runTimeout = opts.runTimeoutMs ?? RUN_TIMEOUT_MS;
   const grace = opts.stopGraceMs ?? 5000;
+  const home = opts.home ?? homedir();
+
+  /** The skills of the project and of the developer, with their toggles from the prefs. */
+  async function findSkills(): Promise<FoundSkill[]> {
+    return discoverSkills({ root, home, prefs: (await readPrefs(onsiteDir)).skills });
+  }
 
   const opened = Log.open(logPath, now);
   const log = opened.log;
@@ -300,6 +322,9 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     let graceTimer: NodeJS.Timeout | undefined;
     try {
       const files = req.context.selection.map((s) => parseStamp(s.src).file).filter((f) => f !== "");
+      const prefs = await readPrefs(onsiteDir);
+      // A skills folder that cannot be read leaves the run without skills; it never fails the run.
+      const skills = (await findSkills().catch(() => [])).filter((s) => s.info.enabled);
       const ask: AgentAsk = {
         run: a.run,
         message: req.message.trim() === "" ? "Show me different takes on what I selected." : req.message,
@@ -307,10 +332,12 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         comments,
         rules: await scope.rulesFor(files),
         src: scope.src,
+        skills: skills.map((s) => s.info),
       };
+      if (prefs.model) ask.model = prefs.model;
       const baseNo = base ? fold.take(base.id)?.view.no : undefined;
       if (baseNo !== undefined) ask.baseNo = baseNo;
-      const tools: Tool[] = opts.makeTools(ws);
+      const tools: Tool[] = opts.makeTools(ws, skillReader(skills));
       timer = setTimeout(() => {
         a.timedOut = true;
         a.ctrl.abort();
@@ -599,7 +626,34 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     },
 
     setPrefs(p) {
-      return serial(() => writePrefs(onsiteDir, p));
+      // writePrefs merges p into the saved prefs: a field that p leaves out
+      // keeps its saved value. A toggle of a skill that does not exist drops.
+      return serial(async () => {
+        const found = await findSkills().catch(() => null);
+        return writePrefs(onsiteDir, p, found ? { skills: new Set(found.map((s) => s.info.id)) } : {});
+      });
+    },
+
+    async info(): Promise<InfoResponse> {
+      const pluginModel = opts.model ?? "";
+      const prefs = await readPrefs(onsiteDir);
+      return { version: opts.version ?? "0.0.0", src: [...scope.src], model: prefs.model || pluginModel, pluginModel };
+    },
+
+    async skills() {
+      return (await findSkills()).map((s) => s.info);
+    },
+
+    presets() {
+      return listPresets(onsiteDir);
+    },
+
+    savePreset(req) {
+      return serial(() => savePreset(onsiteDir, req));
+    },
+
+    deletePreset(id) {
+      return serial(() => deletePreset(onsiteDir, id));
     },
 
     on(listener) {

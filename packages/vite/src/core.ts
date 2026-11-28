@@ -2,6 +2,7 @@
 // agent and its file tools (T-002). Tests inject a core instead, through
 // the plugin's internal `core` option (plugin.ts, Internal).
 
+import { readFileSync } from "node:fs";
 import { createClaudeAgent, createTools } from "@onsite/agent";
 import { createCore, type OnsiteCore } from "@onsite/core";
 
@@ -15,8 +16,29 @@ export interface CoreInput {
   model?: string | undefined;
 }
 
+/**
+ * The @onsite/vite version. Both this file (src/core.ts) and the published
+ * bundle (dist/index.mjs) sit one folder below the package.json.
+ */
+export function pluginVersion(): string {
+  try {
+    const v = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version?: unknown })
+      .version;
+    return typeof v === "string" ? v : "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
 /** Makes the core of a dev server. The agent runs in the Vite root. */
 export function makeCore(o: CoreInput): Promise<OnsiteCore> {
   const agent = createClaudeAgent(o.model ? { model: o.model, cwd: o.root } : { cwd: o.root });
-  return createCore({ root: o.root, src: o.src, agent, makeTools: createTools });
+  return createCore({
+    root: o.root,
+    src: o.src,
+    agent,
+    makeTools: createTools,
+    version: pluginVersion(),
+    ...(o.model ? { model: o.model } : {}),
+  });
 }
