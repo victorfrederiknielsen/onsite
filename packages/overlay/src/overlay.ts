@@ -294,6 +294,8 @@ export class Overlay {
         if (!avoiding) this.anchor = dock;
       }
       this.render();
+      // The scheme follows the page under the dock, which may sit elsewhere now.
+      this.recheckScheme();
     } catch {
       // The defaults stay: auto, and the anchor this tab had.
     }
