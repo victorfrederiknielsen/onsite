@@ -110,22 +110,41 @@ describe("where the bar sits", () => {
     });
   });
 
-  it("sits below when there is no room above, and inside the top edge when there is none below", () => {
+  it("sits below when there is no room above", () => {
     expect(barSpot({ left: 100, top: 20, width: 200, height: 50 }, size, v)).toEqual({
       left: 100,
       top: 20 + 50 + BAR_GAP,
       side: "below",
     });
-    expect(barSpot({ left: 100, top: 10, width: 200, height: 780 }, size, v)).toEqual({
-      left: 100,
+  });
+
+  it("sits outside a full-height element's left or right side, lined up with its top", () => {
+    // A drawer on the right: the bar goes to its left, over the page behind it.
+    expect(barSpot({ left: 600, top: 10, width: 400, height: 780 }, size, v)).toEqual({
+      left: 600 - BAR_GAP - 300,
       top: 18,
+      side: "left",
+    });
+    // A sidebar on the left: the bar goes to its right.
+    expect(barSpot({ left: 0, top: 10, width: 200, height: 780 }, size, v)).toEqual({
+      left: 200 + BAR_GAP,
+      top: 18,
+      side: "right",
+    });
+  });
+
+  it("goes inside the bottom edge only when nothing else fits, never over the top", () => {
+    expect(barSpot({ left: 0, top: 10, width: 1000, height: 780 }, size, v)).toEqual({
+      left: BAR_GAP,
+      top: 10 + 780 - BAR_GAP - 34,
       side: "inside",
     });
   });
 
   it("stays inside the viewport", () => {
     const s = barSpot({ left: 900, top: -400, width: 300, height: 2000 }, size, v);
-    expect(s.left).toBe(v.w - size.w - BAR_GAP);
+    expect(s.left).toBeGreaterThanOrEqual(BAR_GAP);
+    expect(s.left + size.w).toBeLessThanOrEqual(v.w - BAR_GAP);
     expect(s.top).toBeGreaterThanOrEqual(BAR_GAP);
     expect(s.top + size.h).toBeLessThanOrEqual(v.h - BAR_GAP);
     expect(barSpot({ left: -50, top: 300, width: 100, height: 50 }, size, v).left).toBe(BAR_GAP);

@@ -196,23 +196,26 @@ export class PageLayer {
   }
 
   /**
-   * Draws the frame of each run: the elements the person selected and the
-   * elements its takes change. While the run works, the border moves and a
-   * tag names the step. After it, the elements of the shown take get a
-   * stronger outline, and the main element carries the bar or a small tag.
+   * Draws the frame of each run: only the elements the person selected, so
+   * the change inside them shows clean. The elements a take changed inside
+   * are not outlined; the hold-Alt view does that. An ask with no selection
+   * frames one element, the first one its takes change, to carry the bar.
+   * While the run works, the border moves and a tag names the step. After
+   * it, the main element carries the bar or a small tag.
    */
   private drawFrames(s: LayerState) {
     // One clock for every moving border, so a new draw does not restart it.
     const delay = `-${Math.round(performance.now() % MOTION.ants)}ms`;
     for (const f of s.frames) {
-      const m = runMarks(f.run, f.takes, s.frameMarks, s.shown);
-      const live = s.liveMarks.get(f.run);
-      if (live) addMarks(m.all, live);
       const selected = findMarked({ stamps: f.selected }, this.host);
-      const changed = findMarked(m.all, this.host);
-      const strong = new Set(f.running ? [] : findMarked(m.strong, this.host));
-      const els = [...new Set([...selected, ...changed])];
-      const main = selected[0] ?? changed[0];
+      let els = selected;
+      if (els.length === 0) {
+        const m = runMarks(f.run, f.takes, s.frameMarks, s.shown);
+        const live = s.liveMarks.get(f.run);
+        if (live) addMarks(m.all, live);
+        els = findMarked(m.all, this.host).slice(0, 1);
+      }
+      const main = els[0];
       if (!main) continue;
       let seen = this.seen.get(f.run);
       if (!seen) {
@@ -220,7 +223,7 @@ export class PageLayer {
         this.seen.set(f.run, seen);
       }
       for (const el of els) {
-        const cls = `box frame ${f.running ? "working" : "done"}${strong.has(el) ? " strong" : ""}${seen.has(el) ? "" : " fresh"}`;
+        const cls = `box frame ${f.running ? "working" : "done"}${seen.has(el) ? "" : " fresh"}`;
         const box = h("div", { class: cls, "data-frame": f.run });
         if (f.running) box.style.animationDelay = delay;
         seen.add(el);
@@ -567,7 +570,22 @@ export class PageLayer {
    */
   flash(marks: Marks): number {
     const still = reducedMotion();
-    const els = findMarked(marks, this.host).filter((el) => shows(el.getBoundingClientRect()) || !hasLayout());
+    const found = findMarked(marks, this.host).filter((el) => shows(el.getBoundingClientRect()) || !hasLayout());
+    // A write inside a frame does not outline the elements it changed: the
+    // frame pulses once, so the change inside it shows clean.
+    const framed = this.frames.flatMap((f) => f.els);
+    const pulse = new Set<Element>();
+    const els = found.filter((el) => {
+      const around = framed.find((fr) => fr === el || fr.contains(el) || el.contains(fr));
+      if (around) pulse.add(around);
+      return !around;
+    });
+    for (const fr of pulse) {
+      this.addTemp(
+        { el: fr, box: h("div", { class: "box framepulse", "data-pulse": "" }), pad: 4 },
+        still ? MOTION.stillFlash : MOTION.flash,
+      );
+    }
     els.forEach((el, i) => {
       const box = h(
         "div",
@@ -577,7 +595,7 @@ export class PageLayer {
       this.addTemp({ el, box, pad: 6 }, still ? MOTION.stillFlash : MOTION.flash);
     });
     this.position();
-    return els.length;
+    return els.length + pulse.size;
   }
 
   /** Hides the seam of a take switch: a short unblur over the switched elements. Nothing with reduced motion. */

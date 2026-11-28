@@ -527,7 +527,7 @@ describe("the frame of a run", () => {
     return s;
   };
 
-  it("frames the selection while the run works, with the step, and grows with each write", async () => {
+  it("frames only the selection while the run works, with the step; a write inside it pulses the frame, a write outside flashes", async () => {
     const s = emptyState();
     s.entries = [
       {
@@ -556,9 +556,22 @@ describe("the frame of a run", () => {
       marks: { stamps: [PAGE_STAMPS.title], selectors: [] },
     });
     hot.emit("vite:afterUpdate");
-    await until(() => framed("r7") === 2);
-    // The flash still plays.
+    // A write outside the frame flashes; the frame does not grow.
     await until(() => $$("[data-flash]").length === 1);
+    expect(framed("r7")).toBe(1);
+    // A write inside the frame: no outline on what changed, one pulse of the frame.
+    await sleep(800);
+    hot.emit("onsite:flash", {
+      take: "r7-1",
+      path: "x",
+      from: 3,
+      to: 4,
+      marks: { stamps: [PAGE_STAMPS.budget], selectors: [] },
+    });
+    hot.emit("vite:afterUpdate");
+    await until(() => $$("[data-pulse]").length === 1);
+    expect($$("[data-flash]")).toHaveLength(0);
+    expect(framed("r7")).toBe(1);
   });
 
   it("stays after the run with a bar, and goes when its takes are kept", async () => {
@@ -574,8 +587,9 @@ describe("the frame of a run", () => {
     expect($(".frametag")).toBeNull();
     expect($$(".framebar [data-take]").map((b) => b.textContent)).toEqual(["Original", "Take 1", "Take 2"]);
     expect(seg("Take 2")?.title).toBe("Take 2 · a ring with the amount left");
-    // The fake server's marks: the shown take's elements get the strong outline.
-    await until(() => $$(".box.frame.strong").length > 0);
+    // Only the selected element is framed, not the elements the takes changed (the fake server's marks).
+    await sleep(100);
+    expect(frames()).toHaveLength(1);
 
     // Switch, skip and keep from the bar.
     seg("Take 2")!.click();

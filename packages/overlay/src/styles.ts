@@ -419,8 +419,11 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
     linear-gradient(0deg, var(--os-mark) 60%, transparent 0) 0 0 / 1.5px 10px repeat-y,
     linear-gradient(0deg, var(--os-mark) 60%, transparent 0) 100% 0 / 1.5px 10px repeat-y;
   animation: os-ants ${MOTION.ants}ms linear infinite; }
-.frame.done { box-shadow: inset 0 0 0 1.5px var(--os-mark); opacity: .5; }
-.frame.done.strong { box-shadow: inset 0 0 0 2px var(--os-mark); opacity: 1; }
+.frame.done { box-shadow: inset 0 0 0 1.5px var(--os-mark); }
+/* A write inside a frame: the frame glows once, with no tint over the change. */
+.framepulse { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--os-mark), 0 0 14px 2px var(--os-mark-tint);
+  animation: os-framepulse ${MOTION.flash}ms ${EASE} forwards; }
+@keyframes os-framepulse { from { opacity: 1; } to { opacity: 0; } }
 .frametag { position: fixed; display: inline-flex; align-items: center; gap: 6px; height: 24px; max-width: 320px; padding: 0 8px; border-radius: 5px;
   background: var(--os-mark); color: var(--os-on-mark); font: 600 11px/1 ${MONO}; white-space: nowrap; pointer-events: none;
   animation: os-in ${MOTION.alt}ms ${EASE}; }
@@ -463,7 +466,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 
 @media (prefers-reduced-motion: reduce) {
   .panel.opening, .in, .menu, .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap, .tip, .snaphint,
-  .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .smenu.opening { animation: none; }
+  .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .framepulse, .smenu.opening { animation: none; }
   .switch, .switch .knob { transition: none; }
   /* No fade, but the menu button still stays a moment so the pointer can reach it. */
   .dockmore { transition: visibility 0s linear 400ms; }

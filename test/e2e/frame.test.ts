@@ -101,7 +101,8 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     });
     expect(await o(".box.frame.working").count()).toBe(0);
     expect(await seg("Take 1").getAttribute("aria-pressed")).toBe("true");
-    await expect.poll(() => o(".box.frame.strong").count()).toBeGreaterThan(0);
+    // Only the selected heading is framed: the elements the take changed inside it are not outlined.
+    expect(await o(".box.frame").count()).toBe(1);
     // The bar sits inside the viewport.
     const box = await o(".framebar").boundingBox();
     expect(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280 && box.y + box.height <= 860).toBe(true);

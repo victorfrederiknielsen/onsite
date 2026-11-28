@@ -104,22 +104,29 @@ export function barRun(frames: FrameRun[], chosen: RunId | "" | undefined): RunI
 export const BAR_GAP = 8;
 
 /**
- * Where the bar or the tag sits for an element's box: above it when there
- * is room, else below it, else inside its top edge. Its left edge lines up
- * with the element's, and it stays inside the viewport.
+ * Where the bar or the tag sits for an element's box, so it never covers
+ * the element's content: above it when there is room, else below it, else
+ * outside its left or right side, lined up with its top. Only when none
+ * fits does it go inside, at the bottom edge: the top of a drawer or card
+ * holds its title and close button. It stays inside the viewport.
  */
 export function barSpot(
   el: Box,
   size: { w: number; h: number },
   v: Viewport,
-): { left: number; top: number; side: "above" | "below" | "inside" } {
+): { left: number; top: number; side: "above" | "below" | "left" | "right" | "inside" } {
   const g = BAR_GAP;
   const left = Math.max(g, Math.min(el.left, v.w - size.w - g));
   const above = el.top - g - size.h;
   if (above >= g) return { left, top: above, side: "above" };
   const below = el.top + el.height + g;
   if (below + size.h <= v.h - g) return { left, top: below, side: "below" };
-  const inside = Math.max(g, Math.min(el.top + g, v.h - size.h - g));
+  const top = Math.max(g, Math.min(el.top + g, v.h - size.h - g));
+  const outLeft = el.left - g - size.w;
+  if (outLeft >= g) return { left: outLeft, top, side: "left" };
+  const outRight = el.left + el.width + g;
+  if (outRight + size.w <= v.w - g) return { left: outRight, top, side: "right" };
+  const inside = Math.max(g, Math.min(el.top + el.height - g - size.h, v.h - size.h - g));
   return { left, top: inside, side: "inside" };
 }
 
