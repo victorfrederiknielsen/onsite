@@ -37,6 +37,18 @@ describe("FakeOnsite", () => {
     await fake.routes["POST undo"]({ change: kept.change });
     expect(fake.state.takes[0]?.state).toBe("open");
   });
+  it("keeps the dock anchor in prefs, as the core does", async () => {
+    const { fake } = make();
+    expect(await fake.routes["POST prefs"]({ scheme: "dark", dock: "top-center" })).toEqual({
+      scheme: "dark",
+      dock: "top-center",
+    });
+    expect(await fake.routes["POST prefs"]({ scheme: "light" })).toEqual({ scheme: "light", dock: "top-center" });
+    expect(await fake.routes["POST prefs"]({ scheme: "light", dock: "nowhere" as never })).toEqual({
+      scheme: "light",
+      dock: "bottom-right",
+    });
+  });
   it("stops a run and says so", async () => {
     const { fake } = make();
     const { run } = await fake.routes["POST ask"]({ message: "x", context });
