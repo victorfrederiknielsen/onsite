@@ -1,0 +1,648 @@
+// The core: the Onsite server's brain in the dev server's process. It
+// holds the log and its fold, runs the agent, and keeps, skips and undoes
+// takes. Port of Loupe's internal/inapp/service.go and the behaviour of
+// internal/api/inapp.go.
+
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { writeAtomic } from "./atomic.ts";
+import type {
+  AgentAsk,
+  AgentResult,
+  AskRequest,
+  AskResponse,
+  ChangeResponse,
+  CommentResponse,
+  CommentView,
+  CoreEvent,
+  CoreOptions,
+  DiffQuery,
+  DiffResponse,
+  ExportRequest,
+  ExportResponse,
+  FileChange,
+  LogPayloads,
+  LogType,
+  OnsiteCore,
+  PageContext,
+  ResolveRequest,
+  RunId,
+  Take,
+  TakeId,
+  Tool,
+} from "./contracts.ts";
+import { MAX_TAKES, RUN_TIMEOUT_MS } from "./contracts.ts";
+import { OnsiteError } from "./errors.ts";
+import { buildChanges, buildDiff } from "./export/changes.ts";
+import { fileStat } from "./export/diff.ts";
+import { buildExport } from "./export/export.ts";
+import { Fold, parseStamp, STOPPED_REASON } from "./fold.ts";
+import { Log } from "./log.ts";
+import { readPrefs, writePrefs } from "./prefs.ts";
+import { createScope } from "./scope.ts";
+import { readOpt, TakeWorkspace } from "./workspace.ts";
+
+/** createCore's options: the contract's, plus two for tests. */
+export interface CreateCoreOptions extends CoreOptions {
+  /** For tests: the longest a run takes, in milliseconds. Default RUN_TIMEOUT_MS. */
+  runTimeoutMs?: number;
+  /** For tests: how long an agent may take to end after a stop or a timeout before the core ends the run. Default 5000. */
+  stopGraceMs?: number;
+}
+
+/** The longest message of an ask, in characters. */
+const MAX_MESSAGE = 4000;
+/** The most selected elements of an ask. */
+const MAX_SELECTION = 12;
+/** The longest comment, in characters. */
+const MAX_COMMENT = 4000;
+/** The shortest time between two text events of a run, in milliseconds. */
+const TEXT_EVERY_MS = 50;
+
+type ShownReason = Extract<CoreEvent, { type: "shown" }>["reason"];
+
+/** The run that works now. */
+interface Active {
+  run: RunId;
+  ctrl: AbortController;
+  ws?: TakeWorkspace;
+  /** The person pressed Stop. */
+  stopped: boolean;
+  timedOut: boolean;
+  /** The person showed a take (or the original) since the ask. */
+  personShowed: boolean;
+  /** The core showed this run's take 1 after its first write. */
+  autoShown: boolean;
+  /** The reply so far. */
+  live: string;
+  /** When the last text event went out, and the timer of the next one. */
+  textAt: number;
+  textTimer?: NodeJS.Timeout;
+  ended: boolean;
+  done: Promise<void>;
+}
+
+function bad(message: string): never {
+  throw new OnsiteError("bad_request", message);
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function checkContext(v: unknown, what: string): PageContext {
+  if (!isObject(v) || !Array.isArray(v.selection) || !isObject(v.page)) bad(`${what} needs a page context`);
+  if (v.selection.length > MAX_SELECTION) bad(`select at most ${MAX_SELECTION} elements`);
+  for (const s of v.selection)
+    if (!isObject(s) || typeof s.src !== "string") bad("each selected element needs its src");
+  return v as unknown as PageContext;
+}
+
+/**
+ * Makes the core of one app. It opens and folds the log, and recovers
+ * what a crash left: a run with no outcome fails, and a keep or an undo
+ * with no end is finished from the log.
+ */
+export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
+  const now = opts.now ?? (() => new Date());
+  const scope = createScope(opts.root, opts.src ?? ["src"]);
+  const root = scope.root;
+  const onsiteDir = path.join(root, ".onsite");
+  const logPath = opts.logPath ?? path.join(onsiteDir, "log.jsonl");
+  const runTimeout = opts.runTimeoutMs ?? RUN_TIMEOUT_MS;
+  const grace = opts.stopGraceMs ?? 5000;
+
+  const opened = Log.open(logPath, now);
+  const log = opened.log;
+  if (opened.fresh) ensureGitignore(root);
+  const fold = new Fold(opened.events);
+  const listeners = new Set<(e: CoreEvent) => void>();
+  let lastShown = fold.shown();
+  let active: Active | undefined;
+  let closed = false;
+  let queue: Promise<unknown> = Promise.resolve();
+  let shownCache: { seq: number; files: ReadonlyMap<string, string> } | undefined;
+
+  function emit(e: CoreEvent): void {
+    for (const l of [...listeners]) {
+      try {
+        l(e);
+      } catch (err) {
+        console.error("Onsite: a core listener failed:", err);
+      }
+    }
+  }
+
+  function state() {
+    return fold.state(active && !active.ended ? { run: active.run, text: active.live } : undefined);
+  }
+
+  /** Logs one event, folds it, and tells the listeners: state, then shown when the shown take changed. */
+  function append<T extends LogType>(type: T, payload: LogPayloads[T], reason: ShownReason = "show"): void {
+    fold.apply(log.append(type, payload));
+    emit({ type: "state", state: state() });
+    const shown = fold.shown();
+    if (shown !== lastShown) {
+      const prev = lastShown;
+      lastShown = shown;
+      emit({ type: "shown", take: shown, prev, reason });
+    }
+  }
+
+  /** Runs fn after every earlier call of serial has ended. */
+  function serial<T>(fn: () => Promise<T>): Promise<T> {
+    const next = queue.then(() => {
+      if (closed) throw new OnsiteError("internal", "Onsite has closed");
+      return fn();
+    });
+    queue = next.catch(() => {});
+    return next;
+  }
+
+  function newId(prefix: string): string {
+    for (;;) {
+      const id = prefix + randomBytes(4).toString("hex");
+      if (!fold.ask(id) && !fold.change(id) && !fold.commentView(id) && !fold.unfinished().some((c) => c.id === id)) {
+        return id;
+      }
+    }
+  }
+
+  /**
+   * Finishes each keep or undo that started and did not end, from the log:
+   * a file that is as before gets its new contents; a file changed by hand
+   * meanwhile is left as it is and named in the note. A disk error leaves
+   * the change unfinished for the next request.
+   */
+  async function settle(): Promise<void> {
+    for (const c of fold.unfinished()) {
+      const moved: string[] = [];
+      for (const f of c.files) {
+        let abs: string;
+        let cur: string | null;
+        try {
+          abs = scope.writable(f.path);
+          cur = await readOpt(abs);
+        } catch {
+          moved.push(f.path);
+          continue;
+        }
+        if (cur === f.after) continue;
+        if (cur === f.before) {
+          try {
+            await writeAtomic(abs, f.after);
+          } catch (e) {
+            throw new OnsiteError(
+              "internal",
+              `Onsite could not finish a ${c.kind}: ${f.path}: ${(e as Error).message}. It tries again on the next request.`,
+            );
+          }
+        } else {
+          moved.push(f.path);
+        }
+      }
+      const done: LogPayloads["changed"] = { id: c.id };
+      if (moved.length > 0) {
+        done.note = `Onsite finished this ${c.kind} after an interruption, except ${moved.join(", ")}: changed by hand meanwhile, so left as it is.`;
+      }
+      append("changed", done, c.kind);
+    }
+  }
+
+  // Recovery at start. No listener exists yet.
+  for (const run of fold.open()) append("failed", { id: run, reason: STOPPED_REASON });
+  await settle();
+  lastShown = fold.shown();
+
+  function openTake(id: unknown): Take {
+    if (typeof id !== "string" || id === "") bad("name a take");
+    const t = fold.take(id);
+    if (!t) throw new OnsiteError("not_found", `no take with the id ${id}`);
+    if (t.state !== "open") throw new OnsiteError("not_open", `this take is ${t.state}`);
+    return t.take;
+  }
+
+  function notBusy(): void {
+    if (active) throw new OnsiteError("busy", "a run is working; wait for it or stop it");
+  }
+
+  /** Writes a planned change, write-ahead: changing, then each file, then changed. */
+  async function apply(p: LogPayloads["changing"], beforeWrites?: () => void): Promise<ChangeResponse> {
+    append("changing", p);
+    beforeWrites?.();
+    for (const f of p.files) {
+      try {
+        await writeAtomic(scope.writable(f.path), f.after);
+      } catch (e) {
+        throw new OnsiteError(
+          "internal",
+          `Onsite could not write ${f.path}: ${(e as Error).message}. It finishes the ${p.kind} on the next request.`,
+        );
+      }
+    }
+    append("changed", { id: p.id }, p.kind);
+    return { change: p.id, files: p.files.map(fileStat) };
+  }
+
+  // ─── Runs ───────────────────────────────────────────────────────────
+
+  function startRun(
+    run: RunId,
+    req: AskRequest,
+    count: number,
+    base: Take | undefined,
+    comments: CommentView[],
+  ): Active {
+    const a: Active = {
+      run,
+      ctrl: new AbortController(),
+      stopped: false,
+      timedOut: false,
+      personShowed: false,
+      autoShown: false,
+      live: "",
+      textAt: 0,
+      ended: false,
+      done: Promise.resolve(),
+    };
+    a.done = work(a, req, count, base, comments).catch((err) => {
+      console.error("Onsite: a run failed in the core:", err);
+    });
+    return a;
+  }
+
+  async function work(a: Active, req: AskRequest, count: number, base: Take | undefined, comments: CommentView[]) {
+    const ws = new TakeWorkspace({
+      scope,
+      run: a.run,
+      count,
+      ...(base ? { base } : {}),
+      record: (p) => {
+        if (a.ended) throw new OnsiteError("not_running", "this run has ended");
+        append("wrote", p);
+        emit({ type: "wrote", take: p.take, path: p.path, from: p.from, to: p.to });
+        // The first write into take 1 shows it, so each next write lands in
+        // the page as it happens; not when the person showed a take meanwhile.
+        if (p.n === 1 && !a.autoShown && !a.personShowed) {
+          a.autoShown = true;
+          append("shown", { take: p.take }, "run");
+        }
+      },
+      step: (p) => {
+        if (!a.ended) append("step", p);
+      },
+    });
+    a.ws = ws;
+
+    let outcome: { res?: AgentResult; err?: unknown; late?: boolean };
+    let timer: NodeJS.Timeout | undefined;
+    let graceTimer: NodeJS.Timeout | undefined;
+    try {
+      const files = req.context.selection.map((s) => parseStamp(s.src).file).filter((f) => f !== "");
+      const ask: AgentAsk = {
+        run: a.run,
+        message: req.message.trim() === "" ? "Show me different takes on what I selected." : req.message,
+        count,
+        comments,
+        rules: await scope.rulesFor(files),
+        src: scope.src,
+      };
+      const baseNo = base ? fold.take(base.id)?.view.no : undefined;
+      if (baseNo !== undefined) ask.baseNo = baseNo;
+      const tools: Tool[] = opts.makeTools(ws);
+      timer = setTimeout(() => {
+        a.timedOut = true;
+        a.ctrl.abort();
+      }, runTimeout);
+      // The agent sends the reply so far on every token. The core holds the
+      // newest text and sends it at most once per TEXT_EVERY_MS.
+      const sendText = () => {
+        a.textTimer = undefined;
+        if (a.ended) return;
+        a.textAt = Date.now();
+        emit({ type: "text", run: a.run, text: a.live });
+      };
+      const onEvent = (e: { type: "text"; text: string }) => {
+        if (a.ended || e.type !== "text") return;
+        a.live = e.text;
+        const wait = a.textAt + TEXT_EVERY_MS - Date.now();
+        if (wait <= 0) sendText();
+        else a.textTimer ??= setTimeout(sendText, wait);
+      };
+      // After a stop or a timeout, the agent gets a short time to end; then
+      // the core ends the run itself.
+      const late = new Promise<{ late: true }>((resolve) => {
+        const arm = () => {
+          graceTimer = setTimeout(() => resolve({ late: true }), grace);
+        };
+        if (a.ctrl.signal.aborted) arm();
+        else a.ctrl.signal.addEventListener("abort", arm, { once: true });
+      });
+      outcome = await Promise.race([
+        opts.agent.run(ask, req.context, tools, onEvent, a.ctrl.signal).then(
+          (res) => ({ res }),
+          (err: unknown) => ({ err }),
+        ),
+        late,
+      ]);
+    } catch (err) {
+      outcome = { err };
+    } finally {
+      clearTimeout(timer);
+      clearTimeout(graceTimer);
+    }
+    finish(a, outcome);
+  }
+
+  function finish(a: Active, o: { res?: AgentResult; err?: unknown; late?: boolean }): void {
+    a.ended = true;
+    clearTimeout(a.textTimer);
+    a.ws?.close();
+    const takes = a.ws?.takes() ?? [];
+    const ids = takes.map((t) => t.id);
+    if (active === a) active = undefined;
+    if (closed) return;
+    const usage = o.res?.usage;
+    if (a.timedOut) {
+      append("failed", { id: a.run, reason: `The run took longer than ${Math.round(runTimeout / 60000)} minutes.` });
+      showOriginalAfterFailure(ids);
+    } else if (a.stopped || o.res?.stopped) {
+      const p: LogPayloads["took"] = { id: a.run, reply: (o.res?.reply ?? "").trim(), takeIds: ids, stopped: true };
+      if (usage) p.usage = usage;
+      append("took", p);
+      showFirstTake(a, ids);
+    } else if (o.err !== undefined || !o.res) {
+      const reason = o.err instanceof Error ? o.err.message : String(o.err ?? "the agent ended without a reply");
+      append("failed", { id: a.run, reason: reason || "the agent failed" });
+      showOriginalAfterFailure(ids);
+    } else {
+      const p: LogPayloads["took"] = { id: a.run, reply: o.res.reply.trim(), takeIds: ids };
+      if (usage) p.usage = usage;
+      append("took", p);
+      showFirstTake(a, ids);
+    }
+  }
+
+  /** When take 1 got no write, the run's end shows its first take. */
+  function showFirstTake(a: Active, ids: TakeId[]): void {
+    if (a.autoShown || a.personShowed || ids.length === 0) return;
+    if (fold.take(ids[0]!)?.state !== "open") return;
+    append("shown", { take: ids[0]! }, "run");
+  }
+
+  /** A run that fails after its first write shows the original again; its takes stay open. */
+  function showOriginalAfterFailure(ids: TakeId[]): void {
+    const shown = fold.shown();
+    if (shown !== "" && ids.includes(shown)) append("shown", { take: "" }, "run");
+  }
+
+  // ─── The core ───────────────────────────────────────────────────────
+
+  const core: OnsiteCore = {
+    scope,
+
+    state,
+
+    async ask(req) {
+      if (!isObject(req)) bad("an ask needs a body");
+      const count = req.count ?? 1;
+      if (!Number.isInteger(count) || count < 1 || count > MAX_TAKES) bad(`count must be 1 to ${MAX_TAKES}`);
+      if (typeof req.message !== "string" || req.message.length > MAX_MESSAGE) {
+        bad(`a message of at most ${MAX_MESSAGE} characters`);
+      }
+      if (count === 1 && req.message.trim() === "") bad("an ask of one take needs a message");
+      const context = checkContext(req.context, "an ask");
+      if (
+        req.comments !== undefined &&
+        (!Array.isArray(req.comments) || req.comments.some((c) => typeof c !== "string"))
+      ) {
+        bad("comments must be a list of comment IDs");
+      }
+      if (req.base !== undefined && typeof req.base !== "string") bad("base must be a take ID");
+      return serial(async (): Promise<AskResponse> => {
+        await settle();
+        notBusy();
+        const baseId = req.base || fold.shown() || undefined;
+        let base: Take | undefined;
+        if (baseId) {
+          const t = fold.take(baseId);
+          if (!t) throw new OnsiteError("not_found", `no take with the id ${baseId}`);
+          base = t.take;
+        }
+        const comments: CommentView[] = [];
+        for (const id of req.comments ?? []) {
+          const c = fold.commentView(id);
+          if (!c) throw new OnsiteError("not_found", `no comment with the id ${id}`);
+          comments.push(c);
+        }
+        const run = newId("r");
+        const p: LogPayloads["asked"] = {
+          id: run,
+          kind: count > 1 ? "takes" : "ask",
+          message: req.message,
+          count,
+          context,
+        };
+        if (baseId) p.base = baseId;
+        if (comments.length > 0) p.comments = comments.map((c) => c.id);
+        append("asked", p);
+        active = startRun(run, { ...req, context }, count, base, comments);
+        return { run };
+      });
+    },
+
+    async stop(run) {
+      if (!active || active.run !== run || active.ended)
+        throw new OnsiteError("not_running", "this run is not working");
+      active.stopped = true;
+      active.ctrl.abort();
+    },
+
+    async show(take) {
+      if (typeof take !== "string") bad('name a take, or "" for the original');
+      return serial(async () => {
+        await settle();
+        if (take !== "") openTake(take);
+        if (active) active.personShowed = true;
+        if (fold.shown() === take) return;
+        append("shown", { take }, "show");
+      });
+    },
+
+    async keep(take) {
+      return serial(async () => {
+        await settle();
+        notBusy();
+        const t = openTake(take);
+        const plan: FileChange[] = [];
+        for (const f of t.files) {
+          const cur = await readOpt(scope.writable(f.path));
+          if (cur !== f.before) {
+            throw new OnsiteError("moved", `${f.path} changed on disk after this take was made`);
+          }
+          if (cur !== f.after) plan.push({ path: f.path, before: cur, after: f.after });
+        }
+        const aside = fold
+          .takeViews()
+          .filter((v) => v.state === "open" && v.id !== t.id)
+          .map((v) => v.id);
+        const p: LogPayloads["changing"] = { id: newId("c"), kind: "keep", files: plan, takeId: t.id };
+        if (aside.length > 0) p.aside = aside;
+        return apply(p, () => {
+          // Stop serving the take before any file lands. When the page
+          // shows another take, that is a plain switch to the original.
+          const shown = fold.shown();
+          if (shown !== "") append("shown", { take: "" }, shown === t.id ? "keep" : "show");
+        });
+      });
+    },
+
+    async skip(take) {
+      return serial(async () => {
+        await settle();
+        notBusy();
+        const t = openTake(take);
+        return apply({ id: newId("c"), kind: "skip", files: [], takeId: t.id });
+      });
+    },
+
+    async undo(change) {
+      return serial(async () => {
+        await settle();
+        notBusy();
+        if (typeof change !== "string" || change === "") bad("name a change");
+        const c = fold.change(change);
+        if (!c) throw new OnsiteError("not_found", `no change with the id ${change}`);
+        if (c.change.kind === "undo") bad("an undo cannot be undone; keep the take again");
+        if (c.undone || fold.newestUndoable() !== change) {
+          throw new OnsiteError("not_newest", "only the newest keep or skip can be undone");
+        }
+        const plan: FileChange[] = [];
+        for (const f of c.change.files) {
+          const cur = await readOpt(scope.writable(f.path));
+          if (cur !== f.after) throw new OnsiteError("moved", `${f.path} changed on disk after this ${c.change.kind}`);
+          plan.push({ path: f.path, before: cur, after: f.before });
+        }
+        const p: LogPayloads["changing"] = { id: newId("c"), kind: "undo", files: plan, undoes: change };
+        if (c.change.takeId) p.takeId = c.change.takeId;
+        return apply(p);
+      });
+    },
+
+    async comment(req) {
+      if (!isObject(req) || typeof req.text !== "string" || req.text.trim() === "" || req.text.length > MAX_COMMENT) {
+        bad(`a comment needs a text of 1 to ${MAX_COMMENT} characters`);
+      }
+      if (!isObject(req.stamp) || typeof req.stamp.src !== "string") bad("a comment needs the element's stamp");
+      const context = req.context === undefined ? undefined : checkContext(req.context, "a comment");
+      return serial(async (): Promise<CommentResponse> => {
+        await settle();
+        const id = newId("m");
+        const stamp = { src: req.stamp.src, ...(typeof req.stamp.comp === "string" ? { comp: req.stamp.comp } : {}) };
+        const p: LogPayloads["comment"] = { id, text: req.text, stamp, take: fold.shown() };
+        if (context) p.context = context;
+        append("comment", p);
+        return { id };
+      });
+    },
+
+    async resolve(req: ResolveRequest) {
+      if (!isObject(req) || typeof req.id !== "string" || typeof req.resolved !== "boolean") {
+        bad("resolve needs a comment ID and resolved");
+      }
+      return serial(async () => {
+        await settle();
+        if (!fold.commentView(req.id)) throw new OnsiteError("not_found", `no comment with the id ${req.id}`);
+        append("resolved", { id: req.id, resolved: req.resolved });
+      });
+    },
+
+    take(id) {
+      return fold.take(id)?.take;
+    },
+
+    shownFiles() {
+      if (shownCache?.seq === fold.seq) return shownCache.files;
+      const files = new Map<string, string>();
+      const shown = fold.shown();
+      if (shown !== "") {
+        for (const f of fold.take(shown)?.take.files ?? []) if (f.after !== null) files.set(f.path, f.after);
+      }
+      shownCache = { seq: fold.seq, files };
+      return files;
+    },
+
+    changes() {
+      return serial(async () => {
+        await settle();
+        return buildChanges(fold, scope);
+      });
+    },
+
+    diff(q: DiffQuery): Promise<DiffResponse> {
+      return serial(async () => {
+        await settle();
+        return buildDiff(fold, scope, q);
+      });
+    },
+
+    export(req: ExportRequest): Promise<ExportResponse> {
+      return serial(async () => {
+        await settle();
+        return buildExport(fold, scope, req, now());
+      });
+    },
+
+    prefs() {
+      return readPrefs(onsiteDir);
+    },
+
+    setPrefs(p) {
+      return serial(() => writePrefs(onsiteDir, p));
+    },
+
+    on(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    async close() {
+      if (closed) return;
+      const a = active;
+      if (a && !a.ended) {
+        a.stopped = true;
+        a.ctrl.abort();
+        await a.done;
+      }
+      await queue;
+      closed = true;
+      listeners.clear();
+      log.close();
+    },
+  };
+  return core;
+}
+
+/** The lines of a .gitignore that already ignore the .onsite folder. */
+const IGNORES = new Set([".onsite", ".onsite/", "/.onsite", "/.onsite/", ".onsite/*", "**/.onsite", "**/.onsite/"]);
+
+/**
+ * On first run: adds .onsite/ to the root's .gitignore when it has one
+ * that lacks the line; else tells the person in one console line.
+ */
+export function ensureGitignore(root: string): void {
+  const file = path.join(root, ".gitignore");
+  if (!existsSync(file)) {
+    console.info("Onsite: add .onsite/ to your .gitignore. It holds Onsite's log and exports.");
+    return;
+  }
+  try {
+    const text = readFileSync(file, "utf8");
+    if (text.split(/\r?\n/).some((l) => IGNORES.has(l.trim()))) return;
+    const sep = text === "" || text.endsWith("\n") ? "" : "\n";
+    writeFileSync(file, `${text}${sep}.onsite/\n`);
+  } catch {
+    console.info("Onsite: add .onsite/ to your .gitignore. It holds Onsite's log and exports.");
+  }
+}

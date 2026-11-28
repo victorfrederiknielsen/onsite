@@ -1,0 +1,307 @@
+// The real agent: one Claude Agent SDK query per run, with Onsite's four
+// file tools served in process. All use of the SDK is in this file.
+//
+// Lockdown: the session gets no built-in tool, no other MCP server, no
+// settings, hooks, plugins or skills from the developer's machine, and it
+// fails at once when its init names any other tool. The SDK uses the
+// developer's own Claude login or ANTHROPIC_API_KEY.
+
+import {
+  createSdkMcpServer,
+  type Options,
+  type SDKMessage,
+  type SDKResultMessage,
+  type SdkMcpToolDefinition,
+  query as sdkQuery,
+} from "@anthropic-ai/claude-agent-sdk";
+import {
+  type Agent,
+  type AgentAsk,
+  type AgentEvent,
+  type AgentResult,
+  MAX_CALLS,
+  type PageContext,
+  RUN_TIMEOUT_MS,
+  type Tool,
+  type Usage,
+} from "@onsite/core";
+import { z } from "zod";
+import { buildPrompt, buildSystemPrompt } from "./prompt.ts";
+
+/** The name of the in-process MCP server. The model sees each tool as `mcp__onsite__<name>`. */
+export const SERVER_NAME = "onsite";
+
+/** The most turns one run takes. MAX_CALLS is the limit that holds first; this one ends a run that keeps going after it. */
+export const MAX_TURNS = MAX_CALLS + 5;
+
+/** The SDK's `query`, or a stand-in for tests. */
+export type QueryFn = (params: { prompt: string; options: Options }) => AsyncIterable<SDKMessage>;
+
+export interface ClaudeAgentOptions {
+  /** The model, such as "claude-opus-5-5". Default: the Agent SDK's default. */
+  model?: string;
+  /** The folder that the SDK runs in. Default: process.cwd(). */
+  cwd?: string;
+  /** The longest a run takes, in milliseconds. Default RUN_TIMEOUT_MS. */
+  timeoutMs?: number;
+  /** For tests: a stand-in for the SDK's `query`. */
+  query?: QueryFn;
+}
+
+/** The SDK tool name of an Onsite tool. */
+export const sdkToolName = (name: string) => `mcp__${SERVER_NAME}__${name}`;
+
+/** Returns the real agent. Each run is one SDK query. */
+export function createClaudeAgent(opts: ClaudeAgentOptions = {}): Agent {
+  return {
+    run: (ask, context, tools, onEvent, signal) => runQuery(opts, ask, context, tools, onEvent, signal),
+  };
+}
+
+const STOPPED = Symbol("stopped");
+
+async function runQuery(
+  opts: ClaudeAgentOptions,
+  ask: AgentAsk,
+  context: PageContext,
+  tools: Tool[],
+  onEvent: (e: AgentEvent) => void,
+  signal: AbortSignal,
+): Promise<AgentResult> {
+  const started = Date.now();
+  const reply = new Reply();
+  const elapsed = (): Usage => ({ costUSD: 0, turns: reply.turns, durationMs: Date.now() - started });
+  if (signal.aborted) return { reply: "", usage: elapsed(), stopped: true };
+
+  // One controller ends the query on Stop and on the timeout.
+  const ac = new AbortController();
+  const stop = () => ac.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ac.abort();
+  }, opts.timeoutMs ?? RUN_TIMEOUT_MS);
+  const ended = new Promise<typeof STOPPED>((resolve) => {
+    if (ac.signal.aborted) resolve(STOPPED);
+    ac.signal.addEventListener("abort", () => resolve(STOPPED), { once: true });
+  });
+
+  const allowed = tools.map((t) => sdkToolName(t.name));
+  const options = sdkOptions(opts, ask, serveTools(tools, ac.signal), allowed, ac);
+  const q = (opts.query ?? (sdkQuery as QueryFn))({ prompt: buildPrompt(ask, context), options });
+  const it = q[Symbol.asyncIterator]();
+
+  let result: SDKResultMessage | undefined;
+  let failure: Error | undefined;
+  let accountError: string | undefined;
+  let last = "";
+  try {
+    for (;;) {
+      const next = it.next();
+      next.catch(() => {}); // A rejection after Stop must not go unhandled.
+      const m = await Promise.race([next, ended]);
+      if (m === STOPPED || m.done) break;
+      const msg = m.value;
+      if (msg.type === "system" && msg.subtype === "init") {
+        const extra = [
+          ...msg.tools.filter((t) => !allowed.includes(t)),
+          ...msg.mcp_servers.filter((s) => s.name !== SERVER_NAME).map((s) => `MCP server ${s.name}`),
+        ];
+        if (extra.length > 0) {
+          failure = new Error(`The agent session offered tools that Onsite does not allow: ${extra.join(", ")}.`);
+          break;
+        }
+      } else if (msg.type === "stream_event" && msg.parent_tool_use_id === null) {
+        reply.stream(msg.event);
+      } else if (msg.type === "assistant" && msg.parent_tool_use_id === null) {
+        if (msg.error) accountError = msg.error;
+        reply.assistant(msg.message);
+      } else if (msg.type === "result") {
+        result = msg;
+        break;
+      }
+      const text = reply.text();
+      if (text !== last) {
+        last = text;
+        onEvent({ type: "text", text });
+      }
+    }
+  } catch (e) {
+    failure = e instanceof Error ? e : new Error(String(e));
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+    if (!result || failure) ac.abort();
+    void it.return?.()?.catch(() => {});
+    (q as { close?: () => void }).close?.();
+  }
+
+  const text = reply.text();
+  if (signal.aborted) return { reply: text, usage: result ? usageOf(result) : elapsed(), stopped: true };
+  if (timedOut)
+    throw new Error(`The run took longer than ${Math.round((opts.timeoutMs ?? RUN_TIMEOUT_MS) / 1000)} seconds.`);
+  if (failure) throw failure;
+  if (!result) throw new Error("The agent session ended without a result.");
+  if (result.subtype === "error_max_turns") {
+    const note = `The run reached its limit of ${MAX_TURNS} turns, so the takes may be unfinished.`;
+    return { reply: text ? `${text}\n\n${note}` : note, usage: usageOf(result) };
+  }
+  if (result.subtype !== "success" || result.is_error) {
+    const detail = result.subtype === "success" ? result.result : result.errors.join("; ") || result.subtype;
+    throw new Error(failureText(accountError, detail));
+  }
+  return { reply: text || result.result.trim(), usage: usageOf(result) };
+}
+
+/** The SDK options of one run: Onsite's tools and nothing else. */
+function sdkOptions(
+  opts: ClaudeAgentOptions,
+  ask: AgentAsk,
+  tools: SdkMcpToolDefinition[],
+  allowed: string[],
+  ac: AbortController,
+): Options {
+  return {
+    abortController: ac,
+    cwd: opts.cwd ?? process.cwd(),
+    ...(opts.model ? { model: opts.model } : {}),
+    systemPrompt: buildSystemPrompt(ask),
+    // No built-in tool: no shell, no web, no file tools of the SDK.
+    tools: [],
+    // Onsite's tools run without a prompt. "dontAsk" denies every other tool.
+    allowedTools: allowed,
+    permissionMode: "dontAsk",
+    mcpServers: { [SERVER_NAME]: createSdkMcpServer({ name: SERVER_NAME, version: "0.0.0", tools, alwaysLoad: true }) },
+    strictMcpConfig: true,
+    // No settings, hooks, CLAUDE.md, plugins, skills or agents from the developer's machine.
+    settingSources: [],
+    plugins: [],
+    skills: [],
+    agents: {},
+    hooks: {},
+    includePartialMessages: true,
+    persistSession: false,
+    // The prompt holds text the developer did not type: no @file expansion, no slash commands.
+    verbatimPrompts: true,
+    maxTurns: MAX_TURNS,
+    env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "onsite/0.0.0" },
+  };
+}
+
+/**
+ * Wraps Onsite's tools as SDK tools. Calls run one at a time, so writes
+ * never race. After MAX_CALLS calls, or after Stop, a call answers an error.
+ */
+function serveTools(tools: Tool[], signal: AbortSignal): SdkMcpToolDefinition[] {
+  let calls = 0;
+  let queue: Promise<unknown> = Promise.resolve();
+  const one = async (t: Tool, args: unknown) => {
+    if (signal.aborted) return result({ text: "The run was stopped. Do not call more tools.", isError: true });
+    calls++;
+    if (calls > MAX_CALLS) {
+      return result({ text: `This run has used its ${MAX_CALLS} tool calls. Stop and reply.`, isError: true });
+    }
+    try {
+      return result(await t.call(args, signal));
+    } catch (e) {
+      return result({ text: `The tool failed: ${e instanceof Error ? e.message : String(e)}`, isError: true });
+    }
+  };
+  return tools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    // The SDK takes a Zod schema; Onsite's tools carry JSON Schema.
+    inputSchema: z.fromJSONSchema(t.inputSchema as Parameters<typeof z.fromJSONSchema>[0]) as never,
+    handler: (args: unknown) => {
+      const run = queue.then(() => one(t, args));
+      queue = run;
+      return run;
+    },
+  }));
+}
+
+function result(r: { text: string; isError?: boolean }) {
+  return { content: [{ type: "text" as const, text: r.text }], ...(r.isError ? { isError: true } : {}) };
+}
+
+function usageOf(r: SDKResultMessage): Usage {
+  let input = 0;
+  let output = 0;
+  for (const m of Object.values(r.modelUsage ?? {})) {
+    input += m.inputTokens + m.cacheReadInputTokens + m.cacheCreationInputTokens;
+    output += m.outputTokens;
+  }
+  return {
+    costUSD: r.total_cost_usd,
+    inputTokens: input,
+    outputTokens: output,
+    turns: r.num_turns,
+    durationMs: r.duration_ms,
+  };
+}
+
+function failureText(accountError: string | undefined, detail: string): string {
+  switch (accountError) {
+    case "authentication_failed":
+      return "Claude is not logged in. Run `claude` and log in, or set ANTHROPIC_API_KEY.";
+    case "billing_error":
+      return `The Claude account has a billing problem: ${detail}`;
+    case "rate_limit":
+      return `The Claude account hit a rate limit. Try again later. ${detail}`;
+    default:
+      return `The agent failed: ${detail}`;
+  }
+}
+
+type StreamEvent = Extract<SDKMessage, { type: "stream_event" }>["event"];
+type Message = Extract<SDKMessage, { type: "assistant" }>["message"];
+
+/**
+ * The reply so far: every text block of the agent's top-level messages, in
+ * order. Partial messages fill it as the text streams. A whole assistant
+ * message adds its text only when its stream was not seen.
+ */
+class Reply {
+  private readonly parts: string[] = [];
+  private readonly streamed = new Set<string>();
+  private readonly seen = new Set<string>();
+  private current: number | undefined;
+
+  /** The number of model turns seen. */
+  get turns(): number {
+    return this.seen.size;
+  }
+
+  stream(e: StreamEvent): void {
+    switch (e.type) {
+      case "message_start":
+        this.streamed.add(e.message.id);
+        this.seen.add(e.message.id);
+        this.current = undefined;
+        return;
+      case "content_block_start":
+        this.current = e.content_block.type === "text" ? this.parts.push(e.content_block.text) - 1 : undefined;
+        return;
+      case "content_block_delta":
+        if (e.delta.type === "text_delta" && this.current !== undefined) this.parts[this.current] += e.delta.text;
+        return;
+      case "content_block_stop":
+        this.current = undefined;
+        return;
+    }
+  }
+
+  assistant(m: Message): void {
+    this.seen.add(m.id);
+    if (this.streamed.has(m.id)) return;
+    for (const b of m.content) if (b.type === "text") this.parts.push(b.text);
+  }
+
+  text(): string {
+    return this.parts
+      .map((p) => p.trim())
+      .filter((p) => p !== "")
+      .join("\n\n");
+  }
+}

@@ -1,0 +1,229 @@
+import { describe, expect, it } from "vitest";
+import type { LogEvent, LogPayloads, LogType } from "./contracts.ts";
+import { Fold, labels, parseStamp } from "./fold.ts";
+import { ORIG, pageContext } from "./testkit.ts";
+
+/** An event log in memory. */
+class TLog {
+  events: LogEvent[] = [];
+  add<T extends LogType>(type: T, payload: LogPayloads[T]): this {
+    this.events.push({ seq: this.events.length + 1, at: "2026-11-28T12:00:00.000Z", type, payload } as LogEvent);
+    return this;
+  }
+  fold(): Fold {
+    return new Fold(this.events);
+  }
+}
+
+const ctx = pageContext();
+const asked = (id: string, count = 1, base?: string): LogPayloads["asked"] => ({
+  id,
+  kind: count > 1 ? "takes" : "ask",
+  message: `message ${id}`,
+  count,
+  context: ctx,
+  ...(base ? { base } : {}),
+});
+const wrote = (run: string, n: number, content: string, path = "src/App.tsx", before: string | null = ORIG) => ({
+  run,
+  take: `${run}-${n}`,
+  n,
+  path,
+  before,
+  content,
+  from: 1,
+  to: 1,
+});
+
+describe("fold", () => {
+  // Loupe's TestFoldTakeStates.
+  it("folds take states: skip, keep, aside, undo, and the shown take only when open", () => {
+    const l = new TLog().add("asked", asked("q1", 3));
+    ["a", "b", "c"].forEach((s, i) => {
+      l.add("wrote", wrote("q1", i + 1, s));
+    });
+    l.add("took", { id: "q1", reply: "Take 1: A\n**Take 2:** B\nTake 3 — C", takeIds: ["q1-1", "q1-2", "q1-3"] });
+    l.add("shown", { take: "q1-2" });
+    l.add("changing", { id: "s1", kind: "skip", takeId: "q1-1", files: [] });
+    l.add("changed", { id: "s1" });
+    l.add("changing", {
+      id: "k1",
+      kind: "keep",
+      takeId: "q1-2",
+      aside: ["q1-3"],
+      files: [{ path: "src/App.tsx", before: ORIG, after: "b" }],
+    });
+    let f = l.fold();
+    let s = f.state();
+    expect(s.takes.map((t) => t.label)).toEqual(["A", "B", "C"]);
+    // A keep that has not ended counts for nothing.
+    expect(s.takes.map((t) => t.state)).toEqual(["skipped", "open", "open"]);
+    expect(s.shown).toBe("q1-2");
+    expect(f.unfinished().map((c) => c.id)).toEqual(["k1"]);
+
+    l.add("changed", { id: "k1" });
+    s = l.fold().state();
+    expect(s.takes.map((t) => t.state)).toEqual(["skipped", "kept", "aside"]);
+    expect(s.shown).toBe("");
+
+    l.add("changing", { id: "u1", kind: "undo", undoes: "k1", takeId: "q1-2", files: [] });
+    l.add("changed", { id: "u1" });
+    f = l.fold();
+    s = f.state();
+    expect(s.takes.map((t) => t.state)).toEqual(["skipped", "open", "open"]);
+    // The page shows the code that the undo put back, not the take again.
+    expect(s.shown).toBe("");
+    expect(f.change("k1")?.undone).toBe(true);
+    expect(s.entries.find((e) => e.id === "k1")?.undone).toBe(true);
+    expect(s.entries.find((e) => e.id === "u1")).toMatchObject({ kind: "undo", undoes: "k1", take: 2 });
+    expect(f.newestUndoable()).toBe("s1");
+
+    // A second run's reply numbers its takes as the switcher does.
+    l.add("asked", asked("q2", 2));
+    ["d", "e"].forEach((c, i) => {
+      l.add("wrote", wrote("q2", i + 1, c));
+    });
+    l.add("took", { id: "q2", reply: "Take 1: D\nTake 2: E", takeIds: ["q2-1", "q2-2"] });
+    s = l.fold().state();
+    expect(s.entries[s.entries.length - 1]!.text).toBe("Take 4: D\nTake 5: E");
+    expect(s.takes[3]).toMatchObject({ no: 4, label: "D", of: "q2" });
+    expect(s.entries[s.entries.length - 1]!.takes).toEqual([4, 5]);
+  });
+
+  // Loupe's TestFoldNamesTheRunningRun.
+  it("names the running run, and puts steps on the person's entry", () => {
+    const l = new TLog().add("asked", asked("q1"));
+    l.add("step", { run: "q1", tool: "src_list", path: "src" });
+    let s = l.fold().state({ run: "q1", text: "so far" });
+    expect(s.running).toBe("q1");
+    expect(s.live).toEqual({ run: "q1", text: "so far" });
+    expect(s.entries[0]!.steps).toEqual([{ tool: "src_list", path: "src" }]);
+    l.add("took", { id: "q1", reply: "", takeIds: [], stopped: true });
+    s = l.fold().state({ run: "q1", text: "so far" });
+    expect(s.running).toBe("");
+    expect(s.live).toBeUndefined();
+    expect(s.entries[1]).toMatchObject({ who: "agent", text: "Stopped before any change.", stopped: true });
+  });
+
+  // From Loupe's TestStopKeepsTheWrittenFilesInTheTake: the fold's part.
+  it("marks a stopped run's take and its steps", () => {
+    const l = new TLog().add("asked", asked("q1"));
+    l.add("step", { run: "q1", tool: "src_read", path: "src/App.tsx" });
+    l.add("wrote", wrote("q1", 1, 'export const App = () => <h1 className="big">Hi</h1>;\n'));
+    l.add("took", { id: "q1", reply: "", takeIds: ["q1-1"], stopped: true });
+    const f = l.fold();
+    const s = f.state();
+    expect(s.entries[0]!.steps).toEqual([
+      { tool: "src_read", path: "src/App.tsx" },
+      { tool: "src_write", path: "src/App.tsx", take: 1, from: 1, to: 1 },
+    ]);
+    expect(s.entries[1]).toMatchObject({
+      text: "Stopped. The take keeps what was written.",
+      stopped: true,
+      takes: [1],
+    });
+    expect(s.entries[1]!.files).toEqual([{ path: "src/App.tsx", status: "changed", added: 1, removed: 1 }]);
+    expect(s.takes[0]).toMatchObject({ state: "open", stopped: true });
+    expect(s.seq).toBe(4);
+    expect(f.take("q1-1")?.take.files).toHaveLength(1);
+  });
+
+  // From Loupe's TestRunStartsFromTheBaseTake: the fold's part.
+  it("starts a take from its run's base take", () => {
+    const one = "export const App = () => <h2>One</h2>;\n";
+    const l = new TLog().add("asked", asked("q1"));
+    l.add("wrote", wrote("q1", 1, one));
+    l.add("wrote", wrote("q1", 1, "export const Note = 1;\n", "src/Note.tsx", null));
+    l.add("took", { id: "q1", reply: "one", takeIds: ["q1-1"] });
+    l.add("asked", asked("q2", 1, "q1-1"));
+    l.add("wrote", wrote("q2", 1, "export const App = () => <h2>One, bigger</h2>;\n", "src/App.tsx", one));
+    const t = l.fold().take("q2-1")!.take;
+    expect(t.base).toBe("q1-1");
+    expect(t.files.map((f) => [f.path, f.before, f.after])).toEqual([
+      ["src/App.tsx", ORIG, "export const App = () => <h2>One, bigger</h2>;\n"],
+      ["src/Note.tsx", null, "export const Note = 1;\n"],
+    ]);
+    // A file written back to its disk version drops out of the take.
+    l.add("wrote", wrote("q2", 1, ORIG));
+    expect(
+      l
+        .fold()
+        .take("q2-1")!
+        .take.files.map((f) => f.path),
+    ).toEqual(["src/Note.tsx"]);
+  });
+
+  it("ends a failed run with an error entry and keeps its takes open", () => {
+    const l = new TLog().add("asked", asked("q1"));
+    l.add("wrote", wrote("q1", 1, "x"));
+    l.add("failed", { id: "q1", reason: "model error" });
+    const s = l.fold().state();
+    expect(s.running).toBe("");
+    expect(s.entries[1]).toMatchObject({ who: "error", text: "model error" });
+    expect(s.takes[0]!.state).toBe("open");
+  });
+
+  it("folds comments and their resolution", () => {
+    const l = new TLog().add("asked", asked("q1"));
+    l.add("wrote", wrote("q1", 1, "x"));
+    l.add("comment", {
+      id: "m1",
+      text: "Too loud",
+      stamp: { src: "src/App.tsx:1:27", comp: "App" },
+      take: "q1-1",
+      context: ctx,
+    });
+    l.add("comment", { id: "m2", text: "Fine", stamp: { src: "src/components/Card.tsx:12:5" }, take: "" });
+    l.add("resolved", { id: "m2", resolved: true });
+    const s = l.fold().state();
+    expect(s.comments).toEqual([
+      {
+        id: "m1",
+        at: "2026-11-28T12:00:00.000Z",
+        text: "Too loud",
+        stamp: { src: "src/App.tsx:1:27", comp: "App" },
+        file: "src/App.tsx",
+        line: 1,
+        take: "q1-1",
+        takeNo: 1,
+        resolved: false,
+      },
+      {
+        id: "m2",
+        at: "2026-11-28T12:00:00.000Z",
+        text: "Fine",
+        stamp: { src: "src/components/Card.tsx:12:5" },
+        file: "src/components/Card.tsx",
+        line: 12,
+        take: "",
+        resolved: true,
+      },
+    ]);
+    l.add("resolved", { id: "m2", resolved: false });
+    expect(l.fold().state().comments[1]!.resolved).toBe(false);
+  });
+
+  it("puts a change's note in its entry", () => {
+    const l = new TLog().add("asked", asked("q1"));
+    l.add("wrote", wrote("q1", 1, "x"));
+    l.add("took", { id: "q1", reply: "", takeIds: ["q1-1"] });
+    l.add("changing", {
+      id: "k1",
+      kind: "keep",
+      takeId: "q1-1",
+      files: [{ path: "src/App.tsx", before: ORIG, after: "x" }],
+    });
+    l.add("changed", { id: "k1", note: "left src/App.tsx" });
+    const s = l.fold().state();
+    expect(s.entries[2]).toMatchObject({ kind: "keep", take: 1, text: "left src/App.tsx" });
+  });
+
+  it("reads labels and stamps", () => {
+    expect([...labels("Take 1: a ring\n**Take 2.** **a bar**\nnot a take")]).toEqual([
+      [1, "a ring"],
+      [2, "a bar"],
+    ]);
+    expect(parseStamp("src/a:b.tsx:12:5")).toEqual({ file: "src/a:b.tsx", line: 12 });
+    expect(parseStamp("nope")).toEqual({ file: "", line: 0 });
+  });
+});
