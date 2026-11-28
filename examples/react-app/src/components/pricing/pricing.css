@@ -1,0 +1,178 @@
+.pricing-head {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 8px 0 28px;
+}
+
+.pricing-head p {
+  margin: 0;
+}
+
+.billing-switch {
+  display: inline-flex;
+  padding: 4px;
+  margin: 8px 0 0;
+  min-inline-size: 0;
+  border-radius: 999px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+
+.billing-switch button,
+.billing-switch button:hover {
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+  transform: none;
+  padding: 7px 18px;
+}
+
+.billing-switch button[aria-pressed="true"] {
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+
+.save {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--paid);
+}
+
+.plans {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 36px;
+  align-items: stretch;
+}
+
+.plan {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.plan.popular {
+  border: 2px solid var(--accent);
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.plan-flag {
+  position: absolute;
+  top: -12px;
+  left: 24px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.plan h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.plan p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.plan-price {
+  margin-top: 10px !important;
+}
+
+.plan-price strong {
+  font-size: 34px;
+  letter-spacing: -0.03em;
+}
+
+.plan button {
+  margin: 12px 0;
+}
+
+.plan-features {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.plan-features li::before {
+  content: "✓";
+  color: var(--paid);
+  font-weight: 800;
+  margin-right: 8px;
+}
+
+.compare {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  margin-bottom: 36px;
+}
+
+.compare th,
+.compare td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+}
+
+.compare th:first-child {
+  text-align: left;
+  font-weight: 500;
+}
+
+.compare thead th {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.compare .yes {
+  color: var(--paid);
+  font-weight: 800;
+}
+
+.compare .no {
+  color: var(--muted);
+}
+
+.faq {
+  max-width: 720px;
+}
+
+.faq details {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+
+.faq summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.faq details p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+@media (max-width: 860px) {
+  .plans {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

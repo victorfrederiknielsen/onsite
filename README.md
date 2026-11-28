@@ -214,6 +214,8 @@ Your code and page content go to Claude through your own account when you ask fo
 
 See [`AGENTS.md`](AGENTS.md) for how the repository works, and [`docs/adr/`](docs/adr/) for the design decisions. Run `npm ci`, then `npm run check` before every commit. `npm run dev` starts the example app with Onsite.
 
+The example app is a playground: `npm run reset`, or **Reset playground** in its sidebar, puts it back to the version in git (see [`examples/react-app/README.md`](examples/react-app/README.md)).
+
 ## License
 
 [MIT](LICENSE)

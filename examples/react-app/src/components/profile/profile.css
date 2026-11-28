@@ -1,0 +1,141 @@
+.profile-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.profile-id {
+  min-width: 0;
+}
+
+.profile-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.profile-id h1 {
+  overflow-wrap: anywhere;
+}
+
+.profile-id p {
+  margin: 4px 0 0;
+}
+
+.profile-actions {
+  margin-left: auto;
+}
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 18px;
+  align-items: start;
+}
+
+.profile-main,
+.profile-side {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.profile-main .stats {
+  margin-bottom: 0;
+}
+
+.note p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.related ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.related li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.timeline section + section {
+  margin-top: 8px;
+}
+
+.timeline-day {
+  margin: 0 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.timeline ol {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  border-left: 2px solid var(--line);
+  margin-left: 6px;
+}
+
+.timeline li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  padding: 6px 0 10px 18px;
+  font-size: 14px;
+}
+
+.tl-dot {
+  position: absolute;
+  left: -7px;
+  top: 10px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 2px solid var(--accent);
+}
+
+.tl-payment .tl-dot {
+  background: var(--paid);
+  border-color: var(--paid);
+}
+
+.tl-overdue .tl-dot,
+.tl-reminder .tl-dot {
+  border-color: var(--overdue);
+}
+
+.tl-body {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.timeline time {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+@media (max-width: 960px) {
+  .profile-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .profile-actions {
+    margin-left: 0;
+  }
+}

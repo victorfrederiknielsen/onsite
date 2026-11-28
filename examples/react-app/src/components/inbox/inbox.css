@@ -1,0 +1,214 @@
+.inbox {
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  min-height: 560px;
+  overflow: hidden;
+}
+
+.inbox-list {
+  border-right: 1px solid var(--line);
+  min-width: 0;
+}
+
+.inbox-filters {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.list-empty {
+  padding: 20px;
+}
+
+.message-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.message-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.message-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px 28px 12px 14px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.message-row:hover {
+  background: var(--soft);
+}
+
+.message-row[aria-current] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.message-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.message-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.message-top time {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.message-from,
+.message-subject,
+.message-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-preview {
+  color: var(--muted);
+}
+
+.unread .message-from,
+.unread .message-subject {
+  font-weight: 700;
+}
+
+.unread-dot {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+:root[data-theme="dark"] .unread-dot {
+  background: var(--link);
+}
+
+.inbox-detail {
+  min-width: 0;
+  padding: 24px 28px;
+}
+
+.inbox-detail .empty {
+  border: 0;
+  height: 100%;
+  align-content: center;
+}
+
+.back-link {
+  display: none;
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+
+.message-head-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.message-head h2 {
+  font-size: 20px;
+  margin: 12px 0;
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--soft);
+  color: var(--muted);
+}
+
+.label-billing {
+  color: var(--due);
+  background: color-mix(in srgb, var(--due) 14%, transparent);
+}
+
+.message-sender {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.message-body {
+  padding: 18px 0;
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-line;
+  max-width: 640px;
+}
+
+.related-card {
+  display: inline-grid;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-decoration: none;
+  font-weight: 600;
+  margin-bottom: 18px;
+}
+
+.reply {
+  display: grid;
+  gap: 8px;
+  max-width: 640px;
+}
+
+.reply-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* A phone shows the list or the message, not both. */
+@media (max-width: 860px) {
+  .inbox {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inbox-list {
+    border-right: 0;
+  }
+
+  .inbox .inbox-detail {
+    display: none;
+  }
+
+  .inbox.has-selection .inbox-list {
+    display: none;
+  }
+
+  .inbox.has-selection .inbox-detail {
+    display: block;
+    padding: 16px;
+  }
+
+  .back-link {
+    display: inline-block;
+  }
+}

@@ -1,10 +1,11 @@
 import { InvoiceTable } from "../components/InvoiceTable";
-import { invoices, money } from "../data";
+import { InvoiceFilters, matchesStatus, type StatusFilter } from "../components/invoices/InvoiceFilters";
+import { balanceOf, findCustomer, invoices, money, sum } from "../data";
+import type { PageProps } from "../router";
 
-export function Invoices() {
-  const open = invoices.filter((i) => i.status === "due" || i.status === "overdue");
-  const overdue = invoices.filter((i) => i.status === "overdue");
-  const sum = (xs: typeof invoices) => xs.reduce((n, i) => n + i.amount, 0);
+export function Invoices({ route }: PageProps) {
+  const status = (route.query.get("status") ?? "all") as StatusFilter;
+  const client = findCustomer(route.query.get("customer") ?? "");
   return (
     <>
       <header className="page-head">
@@ -14,18 +15,21 @@ export function Invoices() {
       <section className="stats">
         <div className="stat">
           <span className="muted">Outstanding</span>
-          <strong>{money(sum(open))}</strong>
+          <strong>{money(sum(invoices.filter((i) => matchesStatus(i, "open")).map(balanceOf)))}</strong>
         </div>
         <div className="stat">
           <span className="muted">Overdue</span>
-          <strong>{money(sum(overdue))}</strong>
+          <strong>{money(sum(invoices.filter((i) => i.status === "overdue").map(balanceOf)))}</strong>
         </div>
         <div className="stat">
           <span className="muted">Invoices this quarter</span>
-          <strong>{invoices.length}</strong>
+          <strong>{invoices.filter((i) => i.issued >= "2026-10-01").length}</strong>
         </div>
       </section>
-      <InvoiceTable rows={invoices} />
+      <InvoiceFilters route={route} status={status} client={client} />
+      <InvoiceTable
+        rows={invoices.filter((i) => matchesStatus(i, status) && (!client || i.customerId === client.id)).reverse()}
+      />
     </>
   );
 }

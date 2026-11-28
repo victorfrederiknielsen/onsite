@@ -4,7 +4,8 @@
   "type": "module",
   "description": "Ledgerly: the example app for Onsite. Made-up data. Run npm run dev from the repository root.",
   "scripts": {
-    "dev": "vite"
+    "dev": "vite",
+    "reset": "node scripts/reset.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

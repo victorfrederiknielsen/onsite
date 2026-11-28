@@ -1,0 +1,149 @@
+.late {
+  color: var(--overdue);
+  font-weight: 600;
+}
+
+.invoice-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 18px;
+  align-items: start;
+  margin-top: 16px;
+}
+
+.invoice-paper {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 28px;
+  min-width: 0;
+}
+
+.invoice-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+
+.bill-to {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+
+.bill-name {
+  font-size: 17px;
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.invoice-dates {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 6px 20px;
+  font-size: 14px;
+}
+
+.invoice-dates div {
+  display: contents;
+}
+
+.invoice-dates dt {
+  color: var(--muted);
+}
+
+.invoice-dates dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+
+.lines {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  min-width: 420px;
+}
+
+.lines th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 8px 0;
+  border-bottom: 2px solid var(--ink);
+}
+
+.lines td {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.lines th + th,
+.lines td + td {
+  padding-left: 16px;
+}
+
+.lines tfoot td {
+  border: 0;
+  padding: 6px 0;
+  text-align: right;
+  color: var(--muted);
+}
+
+.lines tfoot td.num {
+  color: var(--ink);
+}
+
+.lines .balance-row td {
+  padding-top: 12px;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.invoice-side {
+  display: grid;
+  gap: 18px;
+}
+
+.payments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.payments li {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.pay-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--paid);
+}
+
+@media (max-width: 960px) {
+  .invoice-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
+  .invoice-paper {
+    padding: 18px;
+  }
+}
