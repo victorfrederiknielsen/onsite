@@ -4,7 +4,57 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { PageContext } from "./contracts.ts";
+import type { PageContext, Tool, ToolResult, Workspace } from "./contracts.ts";
+import { OnsiteError } from "./errors.ts";
+import { fence } from "./fence.ts";
+
+/**
+ * A small tool set over a workspace, as the agent package's createTools
+ * makes it: refusals are results, never throws.
+ */
+export function testTools(ws: Workspace): Tool[] {
+  const wrap =
+    (fn: (a: Record<string, unknown>) => Promise<string>) =>
+    async (input: unknown): Promise<ToolResult> => {
+      try {
+        return { text: await fn((input ?? {}) as Record<string, unknown>) };
+      } catch (e) {
+        if (e instanceof OnsiteError)
+          return { text: JSON.stringify({ error: e.message, code: e.code }), isError: true };
+        throw e;
+      }
+    };
+  const take = (a: Record<string, unknown>) => (typeof a.take === "number" ? a.take : undefined);
+  const schema = { type: "object" };
+  return [
+    {
+      name: "src_list",
+      description: "list",
+      inputSchema: schema,
+      call: wrap(async (a) => JSON.stringify({ files: await ws.list(String(a.dir ?? "")) })),
+    },
+    {
+      name: "src_read",
+      description: "read",
+      inputSchema: schema,
+      call: wrap(async (a) => fence("file", String(a.path), await ws.read(String(a.path), take(a)))),
+    },
+    {
+      name: "src_write",
+      description: "write",
+      inputSchema: schema,
+      call: wrap(async (a) => JSON.stringify(await ws.write(String(a.path), String(a.content), take(a) as number))),
+    },
+    {
+      name: "src_edit",
+      description: "edit",
+      inputSchema: schema,
+      call: wrap(async (a) =>
+        JSON.stringify(await ws.edit(String(a.path), String(a.old), String(a.new), take(a) as number)),
+      ),
+    },
+  ];
+}
 
 /** The first contents of src/App.tsx in a test app. */
 export const ORIG = "export const App = () => <h1>Hi</h1>;\n";
