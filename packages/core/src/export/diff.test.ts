@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addedLines, changedLines, countLines, diffLines, fileStat, splitLines, unifiedDiff } from "./diff.ts";
+import { changedLines, countLines, diffLines, fileStat, splitLines, unifiedDiff } from "./diff.ts";
 
 /** Applies a diff to a, to check that it gives b. */
 function apply(a: string[], edits: ReturnType<typeof diffLines>): string[] {
@@ -64,10 +64,6 @@ describe("counts and lines", () => {
     expect(changedLines("a\nb\nc\n", "a\nB\nc\n")).toEqual({ from: 2, to: 2 });
     expect(changedLines("a\nb\nc\n", "a\nc\n")).toEqual({ from: 2, to: 1 });
     expect(changedLines("", "x\ny\n")).toEqual({ from: 1, to: 2 });
-  });
-
-  it("finds the added lines of the new file", () => {
-    expect(addedLines("a\nb\nc\n", "a\nX\nb\nc\nY\n")).toEqual([2, 5]);
   });
 });
 

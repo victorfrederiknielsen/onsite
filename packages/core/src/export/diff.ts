@@ -117,18 +117,6 @@ export function changedLines(before: string, after: string): LineRange {
   return { from: head + 1, to: b.length - tail };
 }
 
-/** The lines of after (from 1) that the diff from before adds. */
-export function addedLines(before: string | null, after: string | null): number[] {
-  const out: number[] = [];
-  let line = 0;
-  for (const e of diffLines(splitLines(before), splitLines(after))) {
-    if (e.op === "-") continue;
-    line++;
-    if (e.op === "+") out.push(line);
-  }
-  return out;
-}
-
 /** A unified diff of one file, with 3 lines of context, and its counts. Empty when the files are the same. */
 export function unifiedDiff(
   path: string,

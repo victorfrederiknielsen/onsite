@@ -254,14 +254,20 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
         facts.push(`It starts from ${no !== undefined ? `Take ${no}` : "an earlier take"}, and holds its changes too.`);
       }
       md.push(facts.join(" "), "");
-      const reply = fold.reply(view.of)?.reply ?? "";
-      const label = view.label ? `concept: ${view.label}\n` : "";
-      if (reply || label)
-        md.push("The drafting agent's summary:", "", block("reply", take.id, `${label}${reply}`, "text"), "");
+      // A run of one take replies with a summary; a run of several takes
+      // replies with one concept line per take, which is the take's label.
+      const took = fold.reply(view.of);
+      const summary = view.label ?? ((took?.takeIds.length ?? 0) > 1 ? "" : (took?.reply ?? ""));
+      if (summary) md.push("The drafting agent's summary:", "", block("reply", take.id, summary, "text"), "");
       md.push("Its files, each with its diff against the disk version that the take started from:", "");
       for (const f of take.files) {
         const d = unifiedDiff(f.path, f.before, f.after);
-        md.push(`#### ${code(f.path)} (+${d.added} -${d.removed})`, "", block("diff", f.path, d.diff, "diff"), "");
+        md.push(
+          `#### ${code(f.path)} (+${d.added} -${d.removed})`,
+          "",
+          block("diff", f.path, d.diff.trimEnd(), "diff"),
+          "",
+        );
       }
     }
   }
