@@ -1,5 +1,4 @@
 ---
-
 id: T-003
 title: The Vite plugin stamps, serves takes by HMR, hosts the routes and the stream, and the example app runs it in real Chrome tests
 status: next

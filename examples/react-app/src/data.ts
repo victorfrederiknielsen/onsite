@@ -148,4 +148,4 @@ export const projects: Project[] = [
 export const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 export const day = (iso: string) =>
-  new Date(iso + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  new Date(`${iso}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });

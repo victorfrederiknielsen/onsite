@@ -1,5 +1,4 @@
 ---
-
 id: T-NNN
 title: <What is true when it is done>
 status: backlog | next | doing | done

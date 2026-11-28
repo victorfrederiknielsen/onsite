@@ -1,5 +1,4 @@
 ---
-
 id: T-004
 title: The overlay is built from the design canvas with Graphite tokens, and reads the page snapshot and the props it sends
 status: next

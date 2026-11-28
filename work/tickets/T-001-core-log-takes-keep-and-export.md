@@ -1,5 +1,4 @@
 ---
-
 id: T-001
 title: The core holds the log, takes, keep, skip, undo and recovery, and builds the changes view and the export
 status: next

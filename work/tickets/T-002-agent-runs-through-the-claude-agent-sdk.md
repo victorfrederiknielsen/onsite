@@ -1,5 +1,4 @@
 ---
-
 id: T-002
 title: The agent runs through the Claude Agent SDK with four in-process file tools, streaming text, Stop and the person's taste
 status: next

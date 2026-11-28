@@ -1,5 +1,4 @@
 ---
-
 id: T-005
 title: The overlay, the plugin, the core and the agent work together on the example app, with the fake agent and one real run
 status: backlog
