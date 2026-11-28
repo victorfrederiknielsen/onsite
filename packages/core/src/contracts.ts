@@ -1,0 +1,722 @@
+// The contracts of Onsite: the types that the server, the agent and the
+// overlay share. This file holds types and constants only, no logic.
+//
+// Owner: the lead. A stream that needs a change asks the lead, who changes
+// it on main and tells every stream to merge main (AGENTS.md).
+//
+// Sources: Loupe's internal/inapp/thread.go and ADR 0062. Names follow
+// docs/adr/0001-one-npm-package-inside-the-vite-dev-server.md.
+
+// ─── Names ──────────────────────────────────────────────────────────────
+
+/** The ID of a run: one ask of the person and the agent's work on it. */
+export type RunId = string;
+/** The ID of a take: `${RunId}-${n}`, known when the run starts. */
+export type TakeId = string;
+/** The ID of a keep, a skip or an undo. */
+export type ChangeId = string;
+/** The ID of a comment. */
+export type CommentId = string;
+
+/** The attribute that the stamp puts on each host JSX element: `"<file>:<line>:<col>"`, file relative to the Vite root. */
+export const SRC_ATTR = "data-onsite-src";
+/** The attribute that names the nearest enclosing component of a stamped element. */
+export const COMP_ATTR = "data-onsite-comp";
+
+/** Every request from the page goes under this path. */
+export const ROUTE_PREFIX = "/__onsite/";
+/** The path of the overlay's one bundled browser file. */
+export const OVERLAY_PATH = "/__onsite/overlay.js";
+
+/** The most takes one run makes. */
+export const MAX_TAKES = 3;
+/** The largest source file the tools read or write, in bytes. */
+export const MAX_FILE = 256 * 1024;
+/** The most tool calls one run makes. */
+export const MAX_CALLS = 60;
+/** The longest a run takes, in milliseconds. */
+export const RUN_TIMEOUT_MS = 5 * 60 * 1000;
+/**
+ * The mark in the name of a temporary file of an atomic write:
+ * `<dir>/.<name>.onsite-tmp-<random>`, renamed over `<dir>/<name>`. The
+ * plugin tells Vite's watcher to ignore these files.
+ */
+export const TMP_MARK = ".onsite-tmp-";
+
+// ─── Page context (the overlay sends it with each ask and comment) ─────
+
+/** A stamped element: where its opening tag is in the source. */
+export interface Stamp {
+  /** `"<file>:<line>:<col>"`, such as `"src/components/Card.tsx:12:5"`. */
+  src: string;
+  /** The nearest enclosing component, such as `"Card"`. */
+  comp?: string;
+}
+
+/** The props of one component around a selected element, read from the React fiber. */
+export interface ComponentProps {
+  comp: string;
+  /** The component's source stamp, when React knows it. */
+  src?: string;
+  /** JSON of the props: no functions, no elements, no cycles. At most PROPS_CAP bytes. */
+  json: string;
+  /** True when the JSON was cut to the cap. */
+  cut: boolean;
+}
+
+/** The cap of one component's props JSON, in bytes. */
+export const PROPS_CAP = 2048;
+
+/** One element that the person selected in the page. */
+export interface Selection extends Stamp {
+  /** The tag name, lower case, such as `"button"`. */
+  tag?: string;
+  /** The element's outer HTML, cut to SELECTION_HTML_CAP characters. */
+  html?: string;
+  /** The element's size in CSS pixels. */
+  w?: number;
+  h?: number;
+  /** The props of its nearest components, innermost first. */
+  props?: ComponentProps[];
+}
+
+/** The cap of a selection's outer HTML, in characters. */
+export const SELECTION_HTML_CAP = 1500;
+
+/** The page as the person sees it, taken in their browser, so it works behind a login. */
+export interface PageSnapshot {
+  /** `location.pathname + location.search + location.hash`. */
+  route: string;
+  title: string;
+  viewport: { w: number; h: number };
+  /** The page's scheme as the overlay detects it (not the overlay's pinned scheme). */
+  scheme: Scheme;
+  /** A text outline of the visible page: headings, landmarks, buttons, links, repeated items with counts ("table: 24 rows"). */
+  outline: string;
+  /** The visible text, cut to SNAPSHOT_TEXT_CAP bytes. */
+  text: string;
+  /** True when the outline or the text was cut. */
+  cut: boolean;
+}
+
+/** The cap of a snapshot's visible text, in bytes. */
+export const SNAPSHOT_TEXT_CAP = 8 * 1024;
+
+/** What the overlay sends with an ask or a comment. All of it is untrusted and fenced in every prompt. */
+export interface PageContext {
+  selection: Selection[];
+  page: PageSnapshot;
+}
+
+export type Scheme = "dark" | "light";
+/** The person's scheme choice for the overlay. Auto follows the page. */
+export type SchemePref = "auto" | Scheme;
+
+// ─── Files and takes ───────────────────────────────────────────────────
+
+/** One file of a take or a change: its contents before and after; null when the file does not exist. */
+export interface FileChange {
+  /** Relative to the Vite root, with forward slashes, such as `"src/App.tsx"`. */
+  path: string;
+  before: string | null;
+  after: string | null;
+}
+
+/**
+ * Lines from 1, both ends included. When from > to, the write only
+ * removed lines, at the point before line `from`.
+ */
+export interface LineRange {
+  from: number;
+  to: number;
+}
+
+/** One write of the agent into a take: the file and the lines of the new version that it changed. */
+export interface Write extends LineRange {
+  path: string;
+}
+
+/** A take: a set of file overlays. Nothing of it is on disk until the person keeps it. */
+export interface Take {
+  id: TakeId;
+  /** The take's number within its run, from 1. */
+  n: number;
+  /** The take it started from, when the ask refined a shown take. Its files are in this take too. */
+  base?: TakeId;
+  /** The files that differ from the disk, in the order the run first touched them. */
+  files: FileChange[];
+  writes: Write[];
+}
+
+export type TakeState = "open" | "kept" | "skipped" | "aside";
+
+/** Lines added and removed in one file, as the overlay shows them. */
+export interface FileStat {
+  path: string;
+  status: "added" | "changed" | "deleted";
+  added: number;
+  removed: number;
+}
+
+// ─── The log (.onsite/log.jsonl) ───────────────────────────────────────
+//
+// One JSON object per line, appended and fsynced. The state is the fold of
+// the log. Text deltas of the agent are not stored: the final reply is in
+// `took`, and the reply so far lives in memory (ThreadState.live).
+
+/** The kind of an ask: one take, or 2 or 3 takes. */
+export type AskKind = "ask" | "takes";
+/** The kind of a change. */
+export type ChangeKind = "keep" | "skip" | "undo";
+
+export interface Usage {
+  costUSD: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  turns?: number;
+  durationMs?: number;
+}
+
+/** The payloads of the log's events, by type. */
+export interface LogPayloads {
+  /** The person's ask: a run starts. */
+  asked: {
+    id: RunId;
+    kind: AskKind;
+    message: string;
+    /** 1 to MAX_TAKES. */
+    count: number;
+    /** The take that the new takes start from: an ask sent while a take shows refines it. */
+    base?: TakeId;
+    context: PageContext;
+    /** Comments sent with the ask. */
+    comments?: CommentId[];
+  };
+  /** One read or list of the agent. It changes no take. */
+  step: { run: RunId; tool: "src_list" | "src_read"; path: string };
+  /** One write of the agent into a take, logged before it lands, so a take survives a crash. */
+  wrote: {
+    run: RunId;
+    take: TakeId;
+    n: number;
+    path: string;
+    /** The file on disk when the run first touched it; null when it did not exist. */
+    before: string | null;
+    /** The take's whole file after the write. */
+    content: string;
+    from: number;
+    to: number;
+  };
+  /** The end of a run that ran to its end or was stopped. */
+  took: {
+    id: RunId;
+    reply: string;
+    usage?: Usage;
+    takeIds: TakeId[];
+    /** The person stopped the run; the takes hold what was written until then. */
+    stopped?: boolean;
+  };
+  /** The end of a run with an error. */
+  failed: { id: RunId; reason: string };
+  /** The start of a keep, a skip or an undo, with the whole change, before any file is written (write-ahead). */
+  changing: {
+    id: ChangeId;
+    kind: ChangeKind;
+    /** Each file's contents before and after. A skip has none. */
+    files: FileChange[];
+    /** The take that a keep or a skip acts on. */
+    takeId?: TakeId;
+    /** The other open takes that a keep sets aside. */
+    aside?: TakeId[];
+    /** The change that an undo undoes. */
+    undoes?: ChangeId;
+  };
+  /** The end of a change: every file is written. */
+  changed: {
+    id: ChangeId;
+    /** What went wrong when recovery finished the change, such as a file someone changed by hand. */
+    note?: string;
+  };
+  /** The take that the app shows; "" is the original. */
+  shown: { take: TakeId | "" };
+  /** A comment pinned on an element. A comment does not start a run. */
+  comment: {
+    id: CommentId;
+    text: string;
+    stamp: Stamp;
+    /** The take that showed when the comment was made; "" is the original. */
+    take: TakeId | "";
+    context?: PageContext;
+  };
+  /** A comment resolved, or opened again. */
+  resolved: { id: CommentId; resolved: boolean };
+}
+
+export type LogType = keyof LogPayloads;
+
+/** One line of the log. */
+export type LogEvent = {
+  [T in LogType]: {
+    /** From 1, one more than the line before. */
+    seq: number;
+    /** ISO 8601. */
+    at: string;
+    type: T;
+    payload: LogPayloads[T];
+  };
+}[LogType];
+
+// ─── The folded state (what the overlay reads) ─────────────────────────
+
+/** One step of a run as the overlay shows it: a read, a list, or a write with its lines. */
+export interface StepView {
+  tool: "src_list" | "src_read" | "src_write" | "src_edit";
+  path: string;
+  /** The thread's number of the take a write went into. */
+  take?: number;
+  from?: number;
+  to?: number;
+}
+
+/** One line of the thread. */
+export interface Entry {
+  /** The run's or the change's ID. */
+  id: string;
+  at: string;
+  who: "person" | "agent" | "error";
+  kind?: AskKind | ChangeKind;
+  /** Plain text; the overlay never renders it as HTML. */
+  text: string;
+  selection?: Selection[];
+  files?: FileStat[];
+  costUSD?: number;
+  /** The change that this undo undid. */
+  undoes?: ChangeId;
+  /** A later undo undid this change. */
+  undone?: boolean;
+  /** The thread's numbers of the takes that a run made. */
+  takes?: number[];
+  /** The thread's number of the take that a keep or a skip acted on. */
+  take?: number;
+  /** A run's reads and writes, on the person's entry. */
+  steps?: StepView[];
+  /** The comments sent with an ask. */
+  comments?: CommentId[];
+  /** On the reply of a run that the person stopped. */
+  stopped?: boolean;
+}
+
+/** One take as the overlay shows it. */
+export interface TakeView {
+  id: TakeId;
+  /** The thread numbers its takes from 1, in the order they came. */
+  no: number;
+  /** The run that made it. */
+  of: RunId;
+  /** The take's concept, from a takes reply ("Take 2: a progress ring"). */
+  label?: string;
+  state: TakeState;
+  files: FileStat[];
+  stopped?: boolean;
+}
+
+/** One comment as the overlay shows it. */
+export interface CommentView {
+  id: CommentId;
+  at: string;
+  text: string;
+  stamp: Stamp;
+  /** The file and line of the stamp, split for the changes view. */
+  file: string;
+  line: number;
+  take: TakeId | "";
+  /** The thread's number of that take. */
+  takeNo?: number;
+  resolved: boolean;
+}
+
+/** The folded thread: everything the overlay draws, without file contents. */
+export interface ThreadState {
+  entries: Entry[];
+  takes: TakeView[];
+  comments: CommentView[];
+  /** The open take that the app shows, or "" for the original. */
+  shown: TakeId | "";
+  /** The run that works now, or "". */
+  running: RunId | "";
+  /** The running run's reply so far. In memory only, so a reload during a run picks it up. */
+  live?: { run: RunId; text: string };
+  /** The seq of the log's last event. */
+  seq: number;
+}
+
+// ─── Requests from the overlay (plugin middleware under /__onsite/) ────
+//
+// JSON in and out. Every request must be same-origin (Origin and
+// Sec-Fetch-Site, https and HTTP/2 :authority accepted). An error answers
+// with an HTTP status and an ErrorBody.
+
+export interface AskRequest {
+  message: string;
+  /** 1 to MAX_TAKES; default 1. */
+  count?: number;
+  /** Start from this take. Default: the shown take, if any. */
+  base?: TakeId;
+  context: PageContext;
+  comments?: CommentId[];
+}
+export interface AskResponse {
+  run: RunId;
+}
+
+export interface StopRequest {
+  run: RunId;
+}
+
+export interface ShowRequest {
+  take: TakeId | "";
+}
+export interface ShowResponse {
+  take: TakeId | "";
+  /** The files whose served contents changed (one HMR round). */
+  files: string[];
+}
+
+export interface TakeRequest {
+  take: TakeId;
+}
+export interface ChangeResponse {
+  change: ChangeId;
+  files: FileStat[];
+  /** Set when a file on disk was not as the take found it, or a file was left as it was. */
+  note?: string;
+}
+
+export interface UndoRequest {
+  /** The change to undo. It must be the newest keep or skip that no undo undid. */
+  change: ChangeId;
+}
+
+export interface CommentRequest {
+  text: string;
+  stamp: Stamp;
+  context?: PageContext;
+}
+export interface CommentResponse {
+  id: CommentId;
+}
+
+export interface ResolveRequest {
+  id: CommentId;
+  resolved: boolean;
+}
+
+/** An element mark: the stamps of host elements and the CSS selectors of style rules. */
+export interface Marks {
+  stamps: string[];
+  selectors: string[];
+}
+
+/** The Alt view: the elements that open takes changed, grouped by the set of takes that changed them. */
+export interface AltMarks {
+  shown: TakeId | "";
+  groups: Array<Marks & { takes: TakeId[] }>;
+}
+
+export type FileKind = "pages" | "components" | "styles" | "other";
+
+/** One file in the changes view. */
+export interface ChangedFile {
+  path: string;
+  kind: FileKind;
+  status: FileStat["status"];
+  /** Each open take that changes the file, with its line counts against disk. */
+  takes: Array<{ take: TakeId; no: number; added: number; removed: number }>;
+  /** The components in the file whose elements the takes changed (from the stamps). */
+  comps: string[];
+  /** The open comments on elements of this file. */
+  comments: CommentId[];
+}
+
+export interface ChangesView {
+  groups: Array<{ kind: FileKind; files: ChangedFile[] }>;
+  /** Open comments whose file no take changes. */
+  comments: CommentId[];
+}
+
+export interface DiffQuery {
+  take: TakeId;
+  path: string;
+}
+export interface DiffResponse {
+  take: TakeId;
+  path: string;
+  /** A unified diff of the take's file against disk. */
+  diff: string;
+  added: number;
+  removed: number;
+}
+
+export interface ExportRequest {
+  takes: TakeId[];
+  comments?: CommentId[];
+  /** Also save the prompt under .onsite/exports/. */
+  save?: boolean;
+}
+export interface ExportResponse {
+  markdown: string;
+  /** A file name for a download, such as `onsite-export-2026-11-28-1405.md`. */
+  filename: string;
+  /** The saved file, relative to the Vite root, when save was set. */
+  path?: string;
+}
+
+export interface Prefs {
+  scheme: SchemePref;
+}
+
+export type ErrorCode =
+  | "bad_origin"
+  | "bad_request"
+  | "not_found"
+  | "busy"
+  | "not_running"
+  | "not_open"
+  | "moved"
+  | "not_newest"
+  | "out_of_scope"
+  | "too_large"
+  | "internal";
+
+export interface ErrorBody {
+  error: { code: ErrorCode; message: string };
+}
+
+/**
+ * Every route under /__onsite/, as "METHOD path". A GET passes its request
+ * as query parameters; a POST as a JSON body.
+ */
+export interface Routes {
+  "GET state": { req: Record<string, never>; res: ThreadState };
+  "POST ask": { req: AskRequest; res: AskResponse };
+  "POST stop": { req: StopRequest; res: Record<string, never> };
+  "POST show": { req: ShowRequest; res: ShowResponse };
+  "POST keep": { req: TakeRequest; res: ChangeResponse };
+  "POST skip": { req: TakeRequest; res: ChangeResponse };
+  "POST undo": { req: UndoRequest; res: ChangeResponse };
+  "POST comment": { req: CommentRequest; res: CommentResponse };
+  "POST resolve": { req: ResolveRequest; res: Record<string, never> };
+  "GET marks": { req: Record<string, never>; res: AltMarks };
+  "GET changes": { req: Record<string, never>; res: ChangesView };
+  "GET diff": { req: DiffQuery; res: DiffResponse };
+  "POST export": { req: ExportRequest; res: ExportResponse };
+  "GET prefs": { req: Record<string, never>; res: Prefs };
+  "POST prefs": { req: Prefs; res: Prefs };
+}
+export type RouteKey = keyof Routes;
+
+// ─── Events from the server (Vite's WebSocket, server.ws custom events) ─
+//
+// The server sends with `server.ws.send(event, data)`; the overlay listens
+// with a hot context from `/@vite/client`. No second port, no token.
+
+/** A write of the shown take landed by HMR: flash the elements it changed. */
+export interface FlashEvent {
+  take: TakeId;
+  path: string;
+  from: number;
+  to: number;
+  marks: Marks;
+}
+
+/** The reply so far of the running run. */
+export interface TextEvent {
+  run: RunId;
+  text: string;
+}
+
+export interface WsEvents {
+  /** The whole folded state, after every logged event. */
+  "onsite:state": ThreadState;
+  /** The agent's reply so far, as it grows. */
+  "onsite:text": TextEvent;
+  /** Sent after Vite has sent the HMR update of a write into the shown take. The overlay waits for `vite:afterUpdate`, then flashes. */
+  "onsite:flash": FlashEvent;
+}
+export type WsEventName = keyof WsEvents;
+
+// ─── Scope, tools and the agent ────────────────────────────────────────
+
+/**
+ * The path scope of one app. Paths are relative to the Vite root, with
+ * forward slashes. It refuses an absolute path, `..`, a hidden file, a
+ * symbolic link that leaves the scope, a type that is not source or style,
+ * and a file over MAX_FILE. A refusal throws an OnsiteError with code
+ * "out_of_scope" or "too_large".
+ */
+export interface Scope {
+  /** The Vite root, absolute. */
+  readonly root: string;
+  /** The source folders, relative to root, such as ["src"]. The agent writes only here. */
+  readonly src: readonly string[];
+  /** The absolute path of a file the agent may write. */
+  writable(rel: string): string;
+  /** The absolute path of a file the agent may read: a writable file, or a rule file (see rulesFor) or a Markdown doc in root outside node_modules and hidden folders. */
+  readable(rel: string): string;
+  /** The files under a source folder, relative to root, sorted. */
+  list(dir: string): Promise<string[]>;
+  /** The root-relative path of an absolute path, or null when it is not in a source folder. */
+  rel(abs: string): string | null;
+  /** The rule files on the path of each file: AGENTS.md and CLAUDE.md in root and in each folder down to the file. */
+  rulesFor(files: readonly string[]): Promise<string[]>;
+}
+
+/**
+ * The file tools of one run. Core implements it; the agent package wraps it
+ * as SDK tools. Writes go into a take, never to disk, and each write is
+ * logged before it lands. Reads and lists log a step.
+ */
+export interface Workspace {
+  readonly run: RunId;
+  /** The number of takes, 1 to MAX_TAKES. */
+  readonly count: number;
+  /** The files under dir, with the files that the takes add. */
+  list(dir: string): Promise<string[]>;
+  /** A file: the take's version first, then the disk. Without take, the version before any take (the base take's, if any). */
+  read(path: string, take?: number): Promise<string>;
+  /** Write a whole file into take n (1 to count). Returns the lines it changed. */
+  write(path: string, content: string, take: number): Promise<Write>;
+  /** Replace one exact piece of a file in take n. `old` must occur exactly once. */
+  edit(path: string, old: string, replacement: string, take: number): Promise<Write>;
+  /** The takes as they are now, also while the run works. */
+  takes(): Take[];
+}
+
+export type ToolName = "src_list" | "src_read" | "src_write" | "src_edit";
+
+export interface ToolResult {
+  text: string;
+  isError?: boolean;
+}
+
+/** One tool the agent can call. The input schema is JSON Schema. */
+export interface Tool {
+  name: ToolName;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  call(input: unknown, signal: AbortSignal): Promise<ToolResult>;
+}
+
+/** What a run asks the agent. */
+export interface AgentAsk {
+  run: RunId;
+  message: string;
+  count: number;
+  /** The thread's number of the base take, when the ask refines a take. */
+  baseNo?: number;
+  /** The comments sent with the ask. */
+  comments: CommentView[];
+  /** Rule files to read first, from Scope.rulesFor on the selected files. */
+  rules: string[];
+  /** The source folders, for the prompt. */
+  src: readonly string[];
+}
+
+export type AgentEvent = { type: "text"; text: string };
+
+export interface AgentResult {
+  reply: string;
+  usage: Usage;
+  /** True when the signal stopped the run. The takes keep what was written. */
+  stopped?: boolean;
+}
+
+/**
+ * The agent. The real one calls the Claude Agent SDK with in-process tools;
+ * the fake replays scripted tool calls. They are interchangeable.
+ *
+ * - `onEvent` gets the reply so far as it grows (`text`, the whole text, not a delta).
+ * - When `signal` aborts, `run` resolves soon with `stopped: true`.
+ * - It rejects only on a real failure (no login, a model error).
+ */
+export interface Agent {
+  run(
+    ask: AgentAsk,
+    context: PageContext,
+    tools: Tool[],
+    onEvent: (e: AgentEvent) => void,
+    signal: AbortSignal,
+  ): Promise<AgentResult>;
+}
+
+// ─── The core, as the plugin uses it ───────────────────────────────────
+
+/** What the core tells the plugin. */
+export type CoreEvent =
+  /** After every logged event. */
+  | { type: "state"; state: ThreadState }
+  | { type: "text"; run: RunId; text: string }
+  /** A write landed in a take (logged). The plugin re-serves it when it is the shown take. */
+  | { type: "wrote"; take: TakeId; path: string; from: number; to: number }
+  /**
+   * The shown take changed. `reason: "keep"` comes before the keep writes
+   * any file: the plugin then stops serving the take without an HMR round,
+   * so the files that land on disk arrive as a normal update with nothing
+   * new in view.
+   */
+  | { type: "shown"; take: TakeId | ""; prev: TakeId | ""; reason: "show" | "run" | "keep" | "skip" | "undo" };
+
+/** Options of the core. */
+export interface CoreOptions {
+  /** The Vite root, absolute. */
+  root: string;
+  /** Source folders, relative to root. Default ["src"]. */
+  src?: string[];
+  agent: Agent;
+  /** Builds the agent's tools over one run's workspace (packages/agent, createTools). */
+  makeTools: (ws: Workspace) => Tool[];
+  /** The log file. Default `<root>/.onsite/log.jsonl`. */
+  logPath?: string;
+  /** For tests: the clock. */
+  now?: () => Date;
+}
+
+/**
+ * The Onsite server's brain, in the dev server's process. `createCore`
+ * (packages/core) folds the log and recovers at start: it finishes an
+ * unfinished keep or undo and fails an unfinished run.
+ */
+export interface OnsiteCore {
+  readonly scope: Scope;
+  state(): ThreadState;
+  /** Starts a run and answers at once; the run streams through events. Throws "busy" when a run works. */
+  ask(req: AskRequest): Promise<AskResponse>;
+  stop(run: RunId): Promise<void>;
+  show(take: TakeId | ""): Promise<void>;
+  keep(take: TakeId): Promise<ChangeResponse>;
+  skip(take: TakeId): Promise<ChangeResponse>;
+  undo(change: ChangeId): Promise<ChangeResponse>;
+  comment(req: CommentRequest): Promise<CommentResponse>;
+  resolve(req: ResolveRequest): Promise<void>;
+  /** A take with its files, also while its run writes it. */
+  take(id: TakeId): Take | undefined;
+  /** The files that the shown take overlays: root-relative path → contents. Empty for the original. */
+  shownFiles(): ReadonlyMap<string, string>;
+  changes(): Promise<ChangesView>;
+  diff(q: DiffQuery): Promise<DiffResponse>;
+  export(req: ExportRequest): Promise<ExportResponse>;
+  prefs(): Promise<Prefs>;
+  setPrefs(p: Prefs): Promise<Prefs>;
+  on(listener: (e: CoreEvent) => void): () => void;
+  close(): Promise<void>;
+}
+
+/** The plugin's options, in the app's own vite.config.ts: `onsite({ src: ["src"] })`. */
+export interface OnsiteOptions {
+  /** Source folders, relative to the Vite root. The agent reads and writes only here. Default ["src"]. */
+  src?: string[];
+  /** The model for the agent. Default: the Agent SDK's default. */
+  model?: string;
+  /** Turn Onsite off without removing the plugin. Default true. */
+  enabled?: boolean;
+}

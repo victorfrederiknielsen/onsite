@@ -1,0 +1,449 @@
+// A fake Onsite server for building the overlay alone. It is a Vite plugin
+// that answers every route of the contract (contracts.ts, Routes) with
+// scripted data, and sends the WebSocket events (WsEvents) of a scripted
+// run. It writes no file and runs no agent.
+//
+// Run it with `npm run dev:overlay` from the repository root.
+
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type {
+  AltMarks,
+  AskRequest,
+  ChangeResponse,
+  ChangesView,
+  CommentRequest,
+  CommentView,
+  DiffResponse,
+  Entry,
+  ErrorBody,
+  ExportRequest,
+  ExportResponse,
+  Prefs,
+  ResolveRequest,
+  RouteKey,
+  Routes,
+  ShowRequest,
+  TakeRequest,
+  TakeView,
+  ThreadState,
+  UndoRequest,
+  WsEventName,
+  WsEvents,
+} from "@onsite/core";
+import type { Plugin, ViteDevServer } from "vite";
+
+/** Options of the fake server. */
+export interface FakeServerOptions {
+  /** The overlay's entry module, served at /__onsite/overlay.js. */
+  entry: string;
+  /** Milliseconds between the steps of a scripted run. Default 600. */
+  pace?: number;
+  /** The state to start from. Default: an empty thread. */
+  initial?: ThreadState;
+}
+
+/** The stamps of the dev page (dev/index.html), for flashes and the Alt view. */
+export const PAGE_STAMPS = {
+  title: "src/pages/Projects.tsx:14:7",
+  card: "src/components/ProjectCard.tsx:9:5",
+  budget: "src/components/ProjectCard.tsx:21:9",
+  button: "src/pages/Projects.tsx:18:9",
+};
+
+export function emptyState(): ThreadState {
+  return { entries: [], takes: [], comments: [], shown: "", running: "", seq: 0 };
+}
+
+type Handler<K extends RouteKey> = (req: Routes[K]["req"]) => Routes[K]["res"] | Promise<Routes[K]["res"]>;
+
+class Refusal extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: ErrorBody,
+  ) {
+    super(body.error.message);
+  }
+}
+const refuse = (status: number, code: ErrorBody["error"]["code"], message: string) =>
+  new Refusal(status, { error: { code, message } });
+
+/** The fake server's state machine, apart from HTTP, so tests can drive it. */
+export class FakeOnsite {
+  state: ThreadState;
+  prefs: Prefs = { scheme: "auto" };
+  private ids = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private changes: Array<{ id: string; kind: "keep" | "skip"; take: string; prev: TakeView["state"][] }> = [];
+
+  constructor(
+    private readonly send: <E extends WsEventName>(event: E, data: WsEvents[E]) => void,
+    private readonly pace = 600,
+    initial: ThreadState = emptyState(),
+  ) {
+    this.state = structuredClone(initial);
+  }
+
+  private id(prefix: string) {
+    this.ids += 1;
+    return `${prefix}${this.ids}`;
+  }
+
+  private now() {
+    return new Date().toISOString();
+  }
+
+  private push() {
+    this.state.seq += 1;
+    this.send("onsite:state", structuredClone(this.state));
+  }
+
+  private entry(e: Omit<Entry, "at">) {
+    this.state.entries.push({ ...e, at: this.now() });
+  }
+
+  readonly routes: { [K in RouteKey]: Handler<K> } = {
+    "GET state": () => structuredClone(this.state),
+    "POST ask": (req: AskRequest) => {
+      if (this.state.running) throw refuse(409, "busy", "Another change is running. Wait for it.");
+      const run = this.id("r");
+      const count = Math.max(1, Math.min(req.count ?? 1, 3));
+      this.entry({
+        id: run,
+        who: "person",
+        kind: count > 1 ? "takes" : "ask",
+        text: req.message,
+        selection: req.context.selection,
+        steps: [],
+        ...(req.comments?.length ? { comments: req.comments } : {}),
+      });
+      this.state.running = run;
+      this.push();
+      this.script(run, count);
+      return { run };
+    },
+    "POST stop": (req) => {
+      if (this.state.running !== req.run) throw refuse(409, "not_running", "This run is not working.");
+      this.finish(req.run, true);
+      return {};
+    },
+    "POST show": (req: ShowRequest) => {
+      if (req.take !== "" && !this.open(req.take)) throw refuse(409, "not_open", "That take is not open.");
+      this.state.shown = req.take;
+      this.push();
+      return { take: req.take, files: this.fileNames(req.take) };
+    },
+    "POST keep": (req: TakeRequest) => this.change("keep", req.take),
+    "POST skip": (req: TakeRequest) => this.change("skip", req.take),
+    "POST undo": (req: UndoRequest): ChangeResponse => {
+      const last = this.changes.at(-1);
+      if (!last || last.id !== req.change)
+        throw refuse(409, "not_newest", "Only the newest keep or skip can be undone.");
+      this.changes.pop();
+      this.state.takes.forEach((t, i) => {
+        t.state = last.prev[i] ?? t.state;
+      });
+      const id = this.id("c");
+      for (const e of this.state.entries) if (e.id === last.id) e.undone = true;
+      this.entry({ id, who: "agent", kind: "undo", text: "Undone.", undoes: last.id });
+      this.push();
+      return { change: id, files: [] };
+    },
+    "POST comment": (req: CommentRequest) => {
+      const id = this.id("m");
+      const [file = "", line = "0"] = req.stamp.src.split(":");
+      const c: CommentView = {
+        id,
+        at: this.now(),
+        text: req.text,
+        stamp: req.stamp,
+        file,
+        line: Number(line),
+        take: this.state.shown,
+        resolved: false,
+      };
+      const no = this.state.takes.find((t) => t.id === this.state.shown)?.no;
+      if (no) c.takeNo = no;
+      this.state.comments.push(c);
+      this.push();
+      return { id };
+    },
+    "POST resolve": (req: ResolveRequest) => {
+      const c = this.state.comments.find((x) => x.id === req.id);
+      if (!c) throw refuse(404, "not_found", "No such comment.");
+      c.resolved = req.resolved;
+      this.push();
+      return {};
+    },
+    "GET marks": (): AltMarks => {
+      const open = this.state.takes.filter((t) => t.state === "open").map((t) => t.id);
+      if (open.length === 0) return { shown: this.state.shown, groups: [] };
+      return {
+        shown: this.state.shown,
+        groups: [
+          { takes: open, stamps: [PAGE_STAMPS.budget], selectors: [] },
+          { takes: open.slice(0, 1), stamps: [PAGE_STAMPS.title], selectors: [".card h3"] },
+        ],
+      };
+    },
+    "GET changes": (): ChangesView => {
+      const open = this.state.takes.filter((t) => t.state === "open");
+      const open_comments = this.state.comments.filter((c) => !c.resolved);
+      const take = (t: TakeView, added: number, removed: number) => ({ take: t.id, no: t.no, added, removed });
+      if (open.length === 0) return { groups: [], comments: open_comments.map((c) => c.id) };
+      return {
+        groups: [
+          {
+            kind: "pages",
+            files: [
+              {
+                path: "src/pages/Projects.tsx",
+                kind: "pages",
+                status: "changed",
+                takes: open.slice(0, 1).map((t) => take(t, 4, 1)),
+                comps: ["Projects"],
+                comments: open_comments.filter((c) => c.file === "src/pages/Projects.tsx").map((c) => c.id),
+              },
+            ],
+          },
+          {
+            kind: "components",
+            files: [
+              {
+                path: "src/components/ProjectCard.tsx",
+                kind: "components",
+                status: "changed",
+                takes: open.map((t) => take(t, 12 + t.no, 3)),
+                comps: ["ProjectCard"],
+                comments: open_comments.filter((c) => c.file === "src/components/ProjectCard.tsx").map((c) => c.id),
+              },
+            ],
+          },
+          {
+            kind: "styles",
+            files: [
+              {
+                path: "src/styles.css",
+                kind: "styles",
+                status: "changed",
+                takes: open.map((t) => take(t, 18, 0)),
+                comps: [],
+                comments: [],
+              },
+            ],
+          },
+        ],
+        comments: open_comments
+          .filter((c) => !["src/pages/Projects.tsx", "src/components/ProjectCard.tsx"].includes(c.file))
+          .map((c) => c.id),
+      };
+    },
+    "GET diff": (req): DiffResponse => ({
+      take: req.take,
+      path: req.path,
+      diff: [
+        `--- a/${req.path}`,
+        `+++ b/${req.path}`,
+        "@@ -18,6 +18,12 @@",
+        '       <div className="card-meta">',
+        "-        <span>{budget}</span>",
+        '+        <div className="budget-bar" aria-label="Budget used">',
+        "+          <span style={{ width: `${pct}%` }} />",
+        "+        </div>",
+        '+        <span className="budget-left">{left} left</span>',
+        "       </div>",
+      ].join("\n"),
+      added: 4,
+      removed: 1,
+    }),
+    "POST export": (req: ExportRequest): ExportResponse => {
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+      const markdown = [
+        "# Build this change",
+        "",
+        "Fake export from the overlay's dev server.",
+        "",
+        `Takes: ${req.takes.join(", ") || "none"}`,
+        `Comments: ${(req.comments ?? []).join(", ") || "none"}`,
+      ].join("\n");
+      const filename = `onsite-export-${stamp}.md`;
+      return req.save ? { markdown, filename, path: `.onsite/exports/${filename}` } : { markdown, filename };
+    },
+    "GET prefs": () => this.prefs,
+    "POST prefs": (p: Prefs) => {
+      this.prefs = { scheme: p.scheme };
+      return this.prefs;
+    },
+  };
+
+  private open(take: string) {
+    return this.state.takes.some((t) => t.id === take && t.state === "open");
+  }
+
+  private fileNames(take: string) {
+    return this.state.takes.find((t) => t.id === take)?.files.map((f) => f.path) ?? [];
+  }
+
+  private change(kind: "keep" | "skip", takeId: string): ChangeResponse {
+    const take = this.state.takes.find((t) => t.id === takeId && t.state === "open");
+    if (!take) throw refuse(409, "not_open", "That take is not open.");
+    const id = this.id("c");
+    this.changes.push({ id, kind, take: takeId, prev: this.state.takes.map((t) => t.state) });
+    take.state = kind === "keep" ? "kept" : "skipped";
+    if (kind === "keep") {
+      for (const t of this.state.takes) if (t.state === "open") t.state = "aside";
+    }
+    if (kind === "keep" || this.state.shown === takeId) this.state.shown = "";
+    const files = kind === "keep" ? take.files : [];
+    this.entry({ id, who: "agent", kind, text: kind === "keep" ? "Kept." : "Skipped.", files, take: take.no });
+    this.push();
+    return { change: id, files };
+  }
+
+  /** A scripted run: reads, text, writes with flashes, then the reply. */
+  private script(run: string, count: number) {
+    const person = () => this.state.entries.find((e) => e.id === run && e.who === "person");
+    const takeIds = Array.from({ length: count }, (_, i) => `${run}-${i + 1}`);
+    let text = "";
+    const say = (t: string) => {
+      text += t;
+      this.state.live = { run, text };
+      this.send("onsite:text", { run, text });
+    };
+    const write = (n: number, path: string, from: number, to: number, stamp: string) => {
+      const id = takeIds[n - 1]!;
+      let take = this.state.takes.find((t) => t.id === id);
+      if (!take) {
+        take = { id, no: this.state.takes.length + 1, of: run, state: "open", files: [] };
+        this.state.takes.push(take);
+        if (n === 1) this.state.shown = id;
+      }
+      const f = take.files.find((x) => x.path === path);
+      if (f) f.added += to - from + 1;
+      else take.files.push({ path, status: "changed", added: to - from + 1, removed: 1 });
+      person()?.steps?.push({ tool: "src_edit", path, take: take.no, from, to });
+      this.push();
+      if (this.state.shown === id) {
+        this.send("onsite:flash", { take: id, path, from, to, marks: { stamps: [stamp], selectors: [] } });
+      }
+    };
+    const plan: Array<() => void> = [
+      () => {
+        person()?.steps?.push({ tool: "src_read", path: "src/components/ProjectCard.tsx" });
+        this.push();
+      },
+      () => say("I'll make the budget easier to read: "),
+      () => {
+        person()?.steps?.push({ tool: "src_list", path: "src" });
+        this.push();
+      },
+      () => say("a bar that fills as the budget is used, "),
+      () => write(1, "src/components/ProjectCard.tsx", 21, 27, PAGE_STAMPS.budget),
+      () => say("and the amount left next to it."),
+      () => write(1, "src/styles.css", 186, 203, PAGE_STAMPS.card),
+      ...(count > 1
+        ? [
+            () => write(2, "src/components/ProjectCard.tsx", 20, 31, PAGE_STAMPS.budget),
+            () => write(2, "src/styles.css", 186, 210, PAGE_STAMPS.card),
+          ]
+        : []),
+      ...(count > 2 ? [() => write(3, "src/pages/Projects.tsx", 14, 16, PAGE_STAMPS.title)] : []),
+      () => this.finish(run, false),
+    ];
+    const next = (i: number) => {
+      this.timer = setTimeout(() => {
+        if (this.state.running !== run) return;
+        plan[i]?.();
+        if (i + 1 < plan.length) next(i + 1);
+      }, this.pace);
+    };
+    next(0);
+  }
+
+  private finish(run: string, stopped: boolean) {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const made = this.state.takes.filter((t) => t.of === run);
+    if (stopped) for (const t of made) t.stopped = true;
+    if (made.length > 1) {
+      made.forEach((t, i) => {
+        t.label = ["a budget bar", "a ring with the amount left", "a bigger title"][i];
+      });
+    }
+    let text = this.state.live?.run === run ? this.state.live.text : "";
+    if (stopped && !text) {
+      text = made.length === 0 ? "Stopped before any change." : "Stopped. The take keeps what was written.";
+    }
+    const reply: Entry = {
+      id: run,
+      at: this.now(),
+      who: "agent",
+      kind: made.length > 1 ? "takes" : "ask",
+      text,
+      takes: made.map((t) => t.no),
+      costUSD: 0.06,
+    };
+    if (made.length === 1 && made[0]) reply.files = made[0].files;
+    if (stopped) reply.stopped = true;
+    this.state.entries.push(reply);
+    this.state.running = "";
+    delete this.state.live;
+    this.push();
+  }
+
+  close() {
+    if (this.timer) clearTimeout(this.timer);
+  }
+}
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let s = "";
+    req.setEncoding("utf8");
+    req.on("data", (c: string) => {
+      s += c;
+    });
+    req.on("end", () => resolve(s));
+    req.on("error", reject);
+  });
+}
+
+function json(res: ServerResponse, status: number, body: unknown) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(body));
+}
+
+/** The fake server as a Vite plugin. */
+export function fakeOnsite(opts: FakeServerOptions): Plugin {
+  let fake: FakeOnsite | null = null;
+  return {
+    name: "onsite-fake-server",
+    apply: "serve",
+    resolveId(id) {
+      return id === "/__onsite/overlay.js" ? opts.entry : null;
+    },
+    configureServer(server: ViteDevServer) {
+      // The cast: Vite types custom events through its own CustomEventMap.
+      fake = new FakeOnsite((event, data) => server.ws.send(event as string, data as never), opts.pace, opts.initial);
+      server.httpServer?.on("close", () => fake?.close());
+      server.middlewares.use((req, res, next) => {
+        const url = new URL(req.url ?? "/", "http://x");
+        if (!url.pathname.startsWith("/__onsite/") || url.pathname === "/__onsite/overlay.js") return next();
+        const key = `${req.method} ${url.pathname.slice("/__onsite/".length)}` as RouteKey;
+        const handler = fake?.routes[key] as Handler<RouteKey> | undefined;
+        if (!handler) return json(res, 404, { error: { code: "not_found", message: `no route ${key}` } });
+        void (async () => {
+          try {
+            const input =
+              req.method === "GET" ? Object.fromEntries(url.searchParams) : JSON.parse((await readBody(req)) || "{}");
+            json(res, 200, await handler(input as never));
+          } catch (e) {
+            if (e instanceof Refusal) json(res, e.status, e.body);
+            else json(res, 500, { error: { code: "internal", message: (e as Error).message } });
+          }
+        })();
+      });
+    },
+  };
+}

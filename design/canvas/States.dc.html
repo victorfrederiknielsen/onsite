@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Loupe overlay parts</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/instruqtdesignsystem_b4ed59/styles.css">
+<link rel="stylesheet" href="ds/instruqtdesignsystem_b4ed59/components/fig-tokens.css">
+<link rel="stylesheet" href="ds/instruqtdesignsystem_b4ed59/colors_and_type.css">
+<link rel="stylesheet" href="ds/instruqtdesignsystem_b4ed59/components/type-scale.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#9a4507}a:hover{color:#7f3905}
+.lp,.lp *{box-sizing:border-box}
+.lp{font-family:Inter,system-ui,sans-serif;color:#1d1b18}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 12px;border-radius:9px;border:1px solid #e4dfd6;background:#fff;color:#1d1b18;font:500 13px/1 Inter,system-ui,sans-serif}
+.primary{background:#9a4507;border-color:#9a4507;color:#fff}
+.ghost{border-color:transparent;background:transparent}
+.chip{display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:6px;background:#f4ead9;color:#5b2a04;font:500 11.5px/1 "JetBrains Mono",ui-monospace,monospace}
+.seg{display:flex;padding:3px;gap:2px;border-radius:10px;background:#efebe3}
+.seg span{flex:1;display:flex;align-items:center;justify-content:center;min-height:32px;border-radius:7px;color:#5f584d;font:500 12.5px/1 Inter,system-ui,sans-serif}
+.seg .on{background:#fff;color:#1d1b18;box-shadow:0 1px 2px rgba(29,27,24,.14)}
+.spin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid rgba(154,69,7,.22);border-top-color:#9a4507;animation:rot .7s linear infinite}
+.caret{display:inline-block;width:7px;height:14px;margin-left:2px;vertical-align:-2px;background:#9a4507;animation:blink 1s steps(1) infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+@keyframes blink{50%{opacity:0}}
+@media (prefers-reduced-motion: reduce){.spin{animation-duration:2s}.caret{animation:none}}
+</style>
+</helmet>
+<div class="lp" style="width: 1440px; height: 1080px; box-sizing: border-box; padding: 56px 64px; display: flex; flex-direction: column; gap: 40px; background: #f6f3ed;">
+
+  <div style="display: flex; align-items: baseline; gap: 16px;">
+    <h1 style="margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.01em;">Overlay parts</h1>
+    <span style="font-size: 14px; color: #5f584d;">Warm paper over any app · one accent, #9A4507 · amber #F2A65E marks the page, never text · every part draws in the overlay's own layer</span>
+  </div>
+
+  <section style="display: flex; flex-direction: column; gap: 14px;">
+    <h2 style="margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #5f584d;">Dock, collapsed</h2>
+    <div style="display: flex; gap: 20px; align-items: center; padding: 24px; border-radius: 16px; background: #0c0f1e;">
+      <span style="display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 12px; border-radius: 999px; background: #fbfaf7; border: 1px solid #e4dfd6; font-size: 13px; font-weight: 600; box-shadow: 0 10px 30px rgba(0,0,0,0.35);">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9a4507" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5 21 21"></path></svg>Loupe<span class="mono" style="font-size: 11px; color: #5f584d; font-weight: 500;">⌥ click</span></span>
+      <span style="display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 12px; border-radius: 999px; background: #fbfaf7; border: 1px solid #e4dfd6; font-size: 13px; font-weight: 600; box-shadow: 0 10px 30px rgba(0,0,0,0.35);">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9a4507" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5 21 21"></path></svg>Loupe<span class="spin" aria-hidden="true"></span><span style="font-weight: 500; color: #5f584d;">Working</span></span>
+      <span style="display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 12px; border-radius: 999px; background: #fbfaf7; border: 1px solid #e4dfd6; font-size: 13px; font-weight: 600; box-shadow: 0 10px 30px rgba(0,0,0,0.35);">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9a4507" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5 21 21"></path></svg>Loupe<span class="chip">2 takes</span></span>
+      <span style="color: #b8b8b8; font-size: 13px; margin-left: 12px;">Idle · working · takes waiting for Keep or Skip</span>
+    </div>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 14px;">
+    <h2 style="margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #5f584d;">On the page</h2>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px;">
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <div style="position: relative; height: 140px; padding: 40px 28px 20px; border-radius: 16px; background: #0c0f1e;">
+          <div style="position: relative; height: 56px; border-radius: 10px; background: #141927; color: #ffffff; font: 600 14px/56px var(--font-sans, sans-serif); padding: 0 16px; box-shadow: inset 0 0 0 2px #f2a65e;">Kubernetes Fundamentals
+            <span class="mono" style="position: absolute; top: -28px; left: 0; padding: 6px 8px; border-radius: 6px; background: #1d1b18; color: #ffffff; font-size: 11px; line-height: 11px;">TracksTable · TracksTable.tsx:41</span></div>
+        </div>
+        <span style="font-size: 13px; color: #5f584d;">Select hover: amber ring and the source label</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <div style="position: relative; height: 140px; padding: 40px 28px 20px; border-radius: 16px; background: #0c0f1e;">
+          <div style="position: relative; height: 56px; border-radius: 10px; background: #141927; color: #ffffff; font: 600 14px/56px var(--font-sans, sans-serif); padding: 0 16px; box-shadow: inset 0 0 0 2px #f2a65e;">Status · Published
+            <span style="position: absolute; top: -11px; left: -11px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: #f2a65e; color: #2a1403; font: 700 11px/1 Inter, sans-serif;">1</span></div>
+        </div>
+        <span style="font-size: 13px; color: #5f584d;">Pinned: numbered, matches the chip in the composer</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <div style="position: relative; height: 140px; padding: 40px 28px 20px; border-radius: 16px; background: #0c0f1e;">
+          <div style="position: relative; height: 56px; border-radius: 10px; background: #141927; color: #ffffff; font: 600 14px/56px var(--font-sans, sans-serif); padding: 0 16px;">Completion · 41%
+            <span style="position: absolute; top: -12px; right: 12px; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 12px 12px 12px 3px; background: #fbfaf7; color: #1d1b18; font: 700 11px/1 Inter, sans-serif; box-shadow: 0 2px 8px rgba(0,0,0,0.3);">2</span></div>
+        </div>
+        <span style="font-size: 13px; color: #5f584d;">Comment pin: paper bubble, starts no run</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <div style="position: relative; height: 140px; padding: 40px 28px 20px; border-radius: 16px; background: #0c0f1e;">
+          <div style="position: relative; height: 56px; border-radius: 10px; background: #141927; color: #ffffff; font: 600 14px/56px var(--font-sans, sans-serif); padding: 0 16px; outline: 1.5px dashed #f2a65e; outline-offset: 4px;">Tracks table
+            <span class="mono" style="position: absolute; top: -32px; right: -4px; display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; background: #f2a65e; color: #2a1403; font-size: 11px; font-weight: 600;">TracksTable.tsx · 3 versions ▾</span></div>
+        </div>
+        <span style="font-size: 13px; color: #5f584d;">Hold ⌥: dashed outline on what a take changed</span>
+      </div>
+    </div>
+  </section>
+
+  <section style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px;">
+    <div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; background: #fbfaf7; border: 1px solid #e4dfd6;">
+      <h2 style="margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #5f584d;">Turn, streaming</h2>
+      <div style="align-self: flex-end; max-width: 90%; padding: 10px 12px; border-radius: 12px 12px 4px 12px; background: #1d1b18; color: #ffffff; font-size: 13px; line-height: 19px;">Make the tracks table easier to scan.<div style="margin-top: 8px;"><span class="mono" style="display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 5px; background: rgba(255,255,255,0.12); font-size: 11px;">TracksTable.tsx:41</span></div></div>
+      <div class="mono" style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #5f584d;">
+        <span>◦ Read TracksTable.tsx</span>
+        <span style="display: flex; gap: 8px; color: #1d1b18;">✎ TracksTable.tsx · lines 41–96<span style="margin-left: auto; color: #2e7d4f;">+38</span><span style="color: #b42318;">−21</span></span>
+      </div>
+      <p style="margin: 0; font-size: 13.5px; line-height: 21px;">Status now leads each row, and Draft tracks step back<span class="caret" aria-hidden="true"></span></p>
+      <span style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #5f584d;"><span class="spin" aria-hidden="true"></span>Working on Take 1</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; background: #fbfaf7; border: 1px solid #e4dfd6;">
+      <h2 style="margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #5f584d;">Turn, done and stopped</h2>
+      <span style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #5f584d;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2e7d4f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>Take 1 · 3 files · 9.4 s · $0.07</span>
+      <span style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #5f584d;"><span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 2px; background: #5f584d;"></span>Stopped · Take 2 keeps the 1 file written so far</span>
+      <div style="height: 1px; background: #ece7de; margin: 6px 0;"></div>
+      <h2 style="margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #5f584d;">Take bar</h2>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <div class="seg" style="flex-grow: 1;"><span>Original</span><span class="on">Take 1</span><span>Take 2</span></div>
+        <span class="btn ghost">Skip</span><span class="btn primary">Keep</span>
+      </div>
+      <span style="font-size: 12px; color: #5f584d;">Skip and Keep show only while a take is on the page.</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; background: #fbfaf7; border: 1px solid #e4dfd6;">
+      <h2 style="margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #5f584d;">Version menu, from the ⌥ label</h2>
+      <div style="display: flex; flex-direction: column; padding: 6px; border-radius: 12px; background: #ffffff; box-shadow: 0 12px 40px rgba(29,27,24,0.18);">
+        <span style="display: flex; justify-content: space-between; min-height: 34px; align-items: center; padding: 0 10px; font-size: 13px;">Original<span></span></span>
+        <span style="display: flex; justify-content: space-between; min-height: 34px; align-items: center; padding: 0 10px; border-radius: 7px; background: #f4f1eb; font-size: 13px; font-weight: 500;">Take 1<span style="color: #9a4507;">Shown</span></span>
+        <span style="display: flex; justify-content: space-between; min-height: 34px; align-items: center; padding: 0 10px; font-size: 13px;">Take 2<span></span></span>
+      </div>
+      <span style="font-size: 12px; color: #5f584d;">Per element: only the versions that changed it. Picking one switches the page by HMR.</span>
+    </div>
+  </section>
+
+  <section style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px;">
+    <div style="display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 14px; background: #fbfaf7; border: 1px solid #e4dfd6;">
+      <h2 style="margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #5f584d;">Changes view</h2>
+      <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #5f584d;">Pages</span>
+      <div style="display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: #ffffff; border: 1px solid #ece7de;">
+        <span class="mono" style="display: flex; gap: 8px; font-size: 12.5px;">TracksPage.tsx<span style="margin-left: auto; color: #2e7d4f;">+64</span><span style="color: #b42318;">−33</span></span>
+        <span style="display: flex; gap: 6px; align-items: center; font-size: 12px; color: #5f584d;"><span class="mono">src/manage/tracks/</span><span style="flex-grow: 1;"></span><span class="chip">Take 1</span><span class="chip">Take 2</span></span>
+      </div>
+      <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #5f584d;">Components</span>
+      <div style="display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: #ffffff; border: 1px solid #ece7de;">
+        <span class="mono" style="display: flex; gap: 8px; font-size: 12.5px;">TrackStatus.tsx<span style="font-family: Inter, sans-serif; font-size: 11px; font-weight: 600; color: #2e7d4f;">new</span><span style="margin-left: auto; color: #2e7d4f;">+24</span></span>
+        <span style="display: flex; gap: 6px; align-items: center; font-size: 12px; color: #5f584d;"><span class="mono">src/manage/tracks/</span><span style="flex-grow: 1;"></span><span class="chip">Take 1</span></span>
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; background: #fbfaf7; border: 1px solid #e4dfd6;">
+      <h2 style="margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #5f584d;">Export</h2>
+      <pre class="mono" style="margin: 0; padding: 12px; border-radius: 10px; background: #1d1b18; color: #efe9df; font-size: 11.5px; line-height: 17px; white-space: pre-wrap;"># Build this change properly
+
+## What the person asked
+- Make the tracks table easier to scan.
+
+## How to build it
+- Follow CLAUDE.md and .claude/docs/manage.md.
+- Use ui-kit components; keep the import rules.
+- Treat the diffs as a design reference.</pre>
+      <div style="display: flex; gap: 8px;"><span class="btn primary" style="flex-grow: 1;">Copy prompt</span><span class="btn">Save as .md</span></div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 14px; padding: 16px; border-radius: 14px; background: #fbfaf7; border: 1px solid #e4dfd6;">
+      <h2 style="margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #5f584d;">Toasts</h2>
+      <span style="display: inline-flex; align-items: center; gap: 14px; align-self: flex-start; padding: 10px 10px 10px 16px; border-radius: 12px; background: #1d1b18; color: #ffffff; font-size: 13px;">Kept Take 1 · 3 files written to src/<span style="color: #f2a65e; font-weight: 500; padding: 0 8px;">Undo</span></span>
+      <span style="display: inline-flex; align-items: center; align-self: flex-start; padding: 10px 16px; border-radius: 12px; background: #1d1b18; color: #ffffff; font-size: 13px;">Take 2 skipped · no file changed</span>
+      <span style="display: inline-flex; align-items: center; align-self: flex-start; padding: 10px 16px; border-radius: 12px; background: #1d1b18; color: #ffffff; font-size: 13px;">Comment added · it starts no run</span>
+      <span style="font-size: 12px; color: #5f584d;">Bottom centre, 4 s, one at a time. Keep is the only one with Undo.</span>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

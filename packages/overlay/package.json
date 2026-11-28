@@ -1,0 +1,13 @@
+{
+  "name": "@onsite/overlay",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Onsite overlay: the in-page UI, bundled into one browser file that @onsite/vite serves. Internal.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@onsite/core": "0.0.0"
+  }
+}

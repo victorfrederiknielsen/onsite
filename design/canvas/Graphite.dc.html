@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Graphite tokens</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#9a4f0b}a:hover{color:#6b3608}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+</style>
+</helmet>
+<div style="width: 1200px; height: 1120px; box-sizing: border-box; padding: 48px 56px; display: flex; flex-direction: column; gap: 28px; background: #e9e8e5; color: #17181b; font-family: Inter, system-ui, sans-serif;">
+  <div style="display: flex; flex-direction: column; gap: 6px;">
+    <h1 style="margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.01em;">Graphite</h1>
+    <p style="margin: 0; max-width: 900px; font-size: 14px; line-height: 21px; color: #4a4844;">One set of token names, two schemes. Amber is the action in both, with dark text on it. The page mark is amber on dark pages and a deeper orange on light ones, so it keeps 3:1 against the page.</p>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px;">
+    <sc-for list="{{ schemes }}" as="sch" hint-placeholder-count="2">
+      <section style="display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: 14px; {{ sch.frame }}">
+        <h2 style="margin: 0 0 6px; font-size: 16px; font-weight: 600; {{ sch.ink }}">{{ sch.title }}</h2>
+        <sc-for list="{{ sch.tokens }}" as="t" hint-placeholder-count="12">
+          <div style="display: grid; grid-template-columns: 36px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.6fr); gap: 12px; align-items: center; font-size: 12.5px;">
+            <span style="width: 36px; height: 22px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(128,128,128,0.35); {{ t.swatch }}"></span>
+            <span class="mono" style="{{ sch.ink }}">{{ t.name }}</span>
+            <span class="mono" style="{{ sch.muted }}">{{ t.value }}</span>
+            <span style="{{ sch.muted }}">{{ t.use }}</span>
+          </div>
+        </sc-for>
+      </section>
+    </sc-for>
+  </div>
+
+  <section style="display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; padding: 24px; border-radius: 14px; background: #f7f7f6;">
+    <div style="display: flex; flex-direction: column; gap: 10px;">
+      <h2 style="margin: 0; font-size: 16px; font-weight: 600;">How Loupe picks a scheme</h2>
+      <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; line-height: 20px; color: #2c2d30;">
+        <li><strong>Auto, the default:</strong> Loupe reads the background the page paints under the dock, walking up to the first element with a solid background. Dark when its luminance is under 0.4, light otherwise.</li>
+        <li>It reads again when <span class="mono" style="font-size: 12px;">class</span>, <span class="mono" style="font-size: 12px;">data-theme</span> or <span class="mono" style="font-size: 12px;">style</span> changes on <span class="mono" style="font-size: 12px;">html</span> or <span class="mono" style="font-size: 12px;">body</span>, on a route change, and when <span class="mono" style="font-size: 12px;">prefers-color-scheme</span> changes. So an app's own theme toggle switches Loupe too.</li>
+        <li>No solid background found: it follows <span class="mono" style="font-size: 12px;">prefers-color-scheme</span>.</li>
+        <li>The person can pin Light or Dark from the panel header. It is kept per project.</li>
+        <li>Page marks (flash, pins, outlines, labels) always follow the page, even when the panel is pinned, because they sit on the page.</li>
+      </ol>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px;">
+      <h2 style="margin: 0; font-size: 16px; font-weight: 600;">Checked contrast</h2>
+      <sc-for list="{{ checks }}" as="c" hint-placeholder-count="6">
+        <div style="display: flex; align-items: center; gap: 10px; font-size: 13px;">
+          <span style="display: inline-flex; align-items: center; justify-content: center; min-width: 64px; height: 26px; padding: 0 8px; border-radius: 5px; font-weight: 600; {{ c.sample }}">Aa</span>
+          <span style="flex-grow: 1; color: #2c2d30;">{{ c.what }}</span>
+          <span class="mono" style="color: #4a4844;">{{ c.ratio }}</span>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":1120}}'>
+var ROWS = [
+  ["--lp-panel", "#17181b", "#f7f7f6", "Panel, dock, menus, toasts"],
+  ["--lp-surface", "#1f2024", "#ffffff", "Cards, composer, selected tab"],
+  ["--lp-seg", "#26272c", "#e8e8e6", "Segmented and tab tracks"],
+  ["--lp-ink", "#eceae6", "#17181b", "Text"],
+  ["--lp-muted", "#a3a09a", "#5e5c58", "Secondary text, steps"],
+  ["--lp-line", "#2e2f34", "#deddda", "Borders, dividers"],
+  ["--lp-accent", "#f2a65e", "#f2a65e", "Primary buttons"],
+  ["--lp-on-accent", "#2a1403", "#2a1403", "Text on primary buttons"],
+  ["--lp-accent-text", "#f2a65e", "#9a4f0b", "Accent as text and icons"],
+  ["--lp-mark", "#f2a65e", "#c96a10", "Flash, pins, outlines on the page"],
+  ["--lp-chip-bg", "#3a2a1a", "#f6e3cc", "File and pin chips"],
+  ["--lp-add / del", "#6fd49b · #ff8a7a", "#1f7a4a · #c0262d", "Lines added and removed"]
+];
+class Component extends DCLogic {
+  renderVals() {
+    var mk = function (i, title, frame, ink, muted) {
+      return {
+        title: title, frame: frame, ink: ink, muted: muted,
+        tokens: ROWS.map(function (r) {
+          var v = r[i];
+          var first = v.split(" ")[0];
+          return { name: r[0], value: v, use: r[3], swatch: "background: " + first + ";" };
+        })
+      };
+    };
+    return {
+      schemes: [
+        mk(1, "Dark · on dark pages", "background: #17181b;", "color: #eceae6;", "color: #a3a09a;"),
+        mk(2, "Light · on light pages", "background: #f7f7f6; box-shadow: inset 0 0 0 1px #deddda;", "color: #17181b;", "color: #5e5c58;")
+      ],
+      checks: [
+        { what: "Ink on panel, dark", ratio: "14.8 : 1", sample: "background: #17181b; color: #eceae6;" },
+        { what: "Muted on panel, dark", ratio: "6.8 : 1", sample: "background: #17181b; color: #a3a09a;" },
+        { what: "Ink on panel, light", ratio: "16.6 : 1", sample: "background: #f7f7f6; color: #17181b;" },
+        { what: "Muted on panel, light", ratio: "6.2 : 1", sample: "background: #f7f7f6; color: #5e5c58;" },
+        { what: "Text on amber button", ratio: "8.7 : 1", sample: "background: #f2a65e; color: #2a1403;" },
+        { what: "Accent text, light", ratio: "5.6 : 1", sample: "background: #f7f7f6; color: #9a4f0b;" },
+        { what: "Mark on a dark page (non-text)", ratio: "9.4 : 1", sample: "background: #0c0f1e; color: #f2a65e; box-shadow: inset 0 0 0 2px #f2a65e;" },
+        { what: "Mark on a light page (non-text)", ratio: "3.5 : 1", sample: "background: #f4f5f7; color: #c96a10; box-shadow: inset 0 0 0 2px #c96a10;" }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

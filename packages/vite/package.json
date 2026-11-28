@@ -1,0 +1,30 @@
+{
+  "name": "@onsite/vite",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Onsite: design in your running app. The Vite plugin.",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "peerDependencies": {
+    "vite": ">=6"
+  },
+  "dependencies": {
+    "@babel/parser": "^8.1.3",
+    "@onsite/agent": "0.0.0",
+    "@onsite/core": "0.0.0",
+    "@onsite/overlay": "0.0.0",
+    "magic-string": "^1.4.5"
+  },
+  "devDependencies": {
+    "tsdown": "^0.23.7"
+  }
+}

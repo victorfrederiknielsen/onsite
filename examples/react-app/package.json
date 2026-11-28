@@ -1,0 +1,16 @@
+{
+  "name": "@onsite/example-react-app",
+  "private": true,
+  "type": "module",
+  "description": "Ledgerly: the example app for Onsite. Made-up data. Run npm run dev from the repository root.",
+  "scripts": {
+    "dev": "vite"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@onsite/vite": "0.0.0"
+  }
+}

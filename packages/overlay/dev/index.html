@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Onsite overlay · dev</title>
+    <style>
+      body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #f4f5f7; color: #0c101d; }
+      body.dark { background: #0c0f1e; color: #fff; }
+      main { max-width: 960px; margin: 0 auto; padding: 32px 16px; }
+      .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+      .card { background: #fff; border: 1px solid #dde1e7; border-radius: 12px; padding: 16px; }
+      body.dark .card { background: #141927; border-color: rgba(255,255,255,.08); }
+      .card h3 { margin: 0 0 8px; font-size: 16px; }
+      button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #bac3d0; background: #fff; }
+    </style>
+  </head>
+  <body>
+    <!-- A static page with stamps, as the plugin would stamp a React app. Toggle the scheme to test detection. -->
+    <main data-onsite-src="src/pages/Projects.tsx:12:5" data-onsite-comp="Projects">
+      <h1 data-onsite-src="src/pages/Projects.tsx:14:7" data-onsite-comp="Projects">Projects</h1>
+      <p>
+        <button type="button" data-onsite-src="src/pages/Projects.tsx:18:9" data-onsite-comp="Projects"
+          onclick="document.body.classList.toggle('dark')">Toggle dark page</button>
+      </p>
+      <section class="cards">
+        <article class="card" data-onsite-src="src/components/ProjectCard.tsx:9:5" data-onsite-comp="ProjectCard">
+          <h3 data-onsite-src="src/components/ProjectCard.tsx:11:7" data-onsite-comp="ProjectCard">Northwind rebrand</h3>
+          <div data-onsite-src="src/components/ProjectCard.tsx:21:9" data-onsite-comp="ProjectCard">Budget €42,000 · 68% used</div>
+        </article>
+        <article class="card" data-onsite-src="src/components/ProjectCard.tsx:9:5" data-onsite-comp="ProjectCard">
+          <h3 data-onsite-src="src/components/ProjectCard.tsx:11:7" data-onsite-comp="ProjectCard">Fjord Air booking flow</h3>
+          <div data-onsite-src="src/components/ProjectCard.tsx:21:9" data-onsite-comp="ProjectCard">Budget €18,500 · 91% used</div>
+        </article>
+      </section>
+    </main>
+    <script type="module" src="/__onsite/overlay.js"></script>
+  </body>
+</html>

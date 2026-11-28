@@ -1,0 +1,7 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": { "rootDir": ".", "outDir": "../dist/dev-types", "allowImportingTsExtensions": true },
+  "include": ["*.ts"],
+  "exclude": [],
+  "references": [{ "path": "../../core" }]
+}

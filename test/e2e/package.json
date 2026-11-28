@@ -1,0 +1,9 @@
+{
+  "name": "@onsite/e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end tests in a real Chrome. They skip when no Chrome is found.",
+  "devDependencies": {
+    "playwright-core": "^1.65.1"
+  }
+}

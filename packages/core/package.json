@@ -1,0 +1,11 @@
+{
+  "name": "@onsite/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Onsite core: the log, takes, keep, skip, undo, recovery, scope, export. Internal; bundled into @onsite/vite.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {}
+}
