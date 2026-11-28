@@ -11,9 +11,10 @@ import type { FlashEvent, OnsiteCore, PageContext, ThreadState } from "@onsite/c
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPlugin } from "./plugin.ts";
 import { createStandin, standinTools } from "./standin.ts";
-import { VERSIONS } from "./versions.ts";
+import { versions } from "./versions.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const VERSIONS = await versions();
 
 const files: Record<string, string> = {
   "index.html":
@@ -143,6 +144,9 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     expect(card).toContain("Card, take one");
     expect(card).toContain("data-onsite-src");
     expect(card).toContain("src/Card.tsx:2:10");
+    // The right Vite runs, and the React plugin gave the module Fast Refresh.
+    if (v.name === "6") expect(v.version).toMatch(/^6\./);
+    expect(card).toContain("$RefreshReg$");
   });
 
   it("keeps the app's own watcher ignores and adds Onsite's", () => {
