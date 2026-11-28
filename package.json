@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "description": "Onsite: design in your running app.",
+  "license": "MIT",
   "workspaces": [
     "packages/core",
     "packages/agent",

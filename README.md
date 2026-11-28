@@ -1,17 +1,196 @@
-# Onsite
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/brand/mark-dark.svg">
+    <img src="design/brand/mark-light.svg" width="72" height="72" alt="Onsite">
+  </picture>
+</p>
 
-**Onsite: design in your running app.**
+<h1 align="center">onsite</h1>
 
-Add the Vite plugin, run your dev server, point at elements and ask for a change. An agent makes it in your real components as a take you can switch, keep or skip. Nothing touches your files until you keep a take. Export a prompt for your own coding agent to build the change properly.
+<p align="center"><strong>Design in your running app.</strong></p>
 
-> Status: in development. Not published yet.
+Onsite is a Vite plugin that puts a design agent inside your app while you develop it. Point at anything on the page, say what you want, and watch the change land in your real components, with your real data. Every change arrives as a **take** that you can compare, keep or skip. Nothing touches your files until you keep one.
 
-```ts
-// vite.config.ts
-import onsite from "@onsite/vite";
-import react from "@vitejs/plugin-react";
+When you like the result, keep it, or **export** a prompt that your own coding agent uses to build it properly.
 
-export default { plugins: [onsite(), react()] };
+```bash
+npm i -D @onsite/vite
 ```
 
-See `AGENTS.md` for how this repository works, and `docs/adr/` for the decisions.
+> **Status:** early development, not published to npm yet.
+
+## Why Onsite
+
+- **Your app, not a mock-up.** Changes happen in your components, with your routes, state, data and login.
+- **Takes, not edits.** Ask for one take or three. Switch between them with hot reload; the page keeps its state.
+- **Safe by default.** Takes live outside your source tree until you keep one. Undo puts back the last keep.
+- **Fits your workflow.** Export a prompt with the diffs, your comments and the page context, and hand it to Claude Code, Cursor or any other agent.
+- **Never in your way.** The overlay draws in its own layer and never changes your app's layout. It runs in `vite dev` only and is gone from your build.
+
+## Quick start
+
+1. Install the plugin:
+
+   ```bash
+   npm i -D @onsite/vite
+   ```
+
+2. Add it to `vite.config.ts`, before your framework plugin:
+
+   ```ts
+   import { defineConfig } from "vite";
+   import react from "@vitejs/plugin-react";
+   import onsite from "@onsite/vite";
+
+   export default defineConfig({
+     plugins: [onsite(), react()],
+   });
+   ```
+
+3. Make sure Claude can run. Log in once with the [Claude Code](https://docs.anthropic.com/en/docs/claude-code) CLI (`claude`), or set `ANTHROPIC_API_KEY`.
+
+4. Start your dev server as usual:
+
+   ```bash
+   npm run dev
+   ```
+
+5. Open your app. The Onsite button sits in the corner of the page.
+
+## Using Onsite
+
+### Ask for a change
+
+1. Hold <kbd>⌥ Option</kbd> (<kbd>Alt</kbd>) and click an element to select it. Select more to give more context.
+2. Type what you want, such as "make the budget easier to read at a glance".
+3. Press <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd>, or choose **Takes** to get two or three different options.
+
+The agent's work streams into the panel. Each change lands on the page as it happens, and the elements it changed flash once.
+
+### Compare, keep or skip
+
+- **Switch** between Original and each take in the take bar. Your page keeps its state, such as text in a form.
+- **Hold ⌥** to see every element that a take changed. Click a label to switch versions right there.
+- **Keep** writes the take to your files. **Skip** drops it. **Undo** puts back your last keep or skip.
+- Ask again while a take shows, and the next take builds on it.
+
+### Comment
+
+Press <kbd>C</kbd> with the panel open, then click an element to pin a comment on it. Comments stay across reloads. Send them to the agent as one ask, or put them in an export.
+
+### See what changed
+
+The **Changes** view lists every file the open takes change, grouped into pages, components and styles, with lines added and removed. Open a file to see its diff.
+
+### Export
+
+The **Export** view builds one Markdown prompt from the takes and comments you choose. It holds what you asked, the diffs, your comments, the page context, and instructions to follow your repository's rules. Copy it to the clipboard or download it, then give it to your own coding agent.
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| <kbd>⌥</kbd> + click | Select an element |
+| Hold <kbd>⌥</kbd> | Show what the takes changed |
+| <kbd>C</kbd> | Comment mode (panel open) |
+| <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Send |
+| <kbd>Esc</kbd> | Leave a mode, or close the panel |
+
+## API
+
+### `onsite(options?)`
+
+Returns the Vite plugin. Every option is optional.
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `src` | `string[]` | `["src"]` | The source folders, relative to the Vite root. The agent reads and writes only here. |
+| `model` | `string` | Claude's default | The Claude model the agent uses, such as `"claude-sonnet-5-5"`. |
+| `enabled` | `boolean` | `true` | Set to `false` to turn Onsite off without removing the plugin. |
+
+```ts
+onsite({
+  src: ["src", "packages/ui/src"],
+  model: "claude-sonnet-5-5",
+  enabled: process.env.ONSITE !== "0",
+});
+```
+
+The plugin is active in `vite dev` only. `vite build` ignores it.
+
+## Requirements
+
+- Vite 6 or later
+- React with `@vitejs/plugin-react` (see below)
+- Node.js `^22.18.0` or `>=24.11.0`
+- A Claude login (`claude`) or an `ANTHROPIC_API_KEY`
+
+## Supported technologies
+
+### Supported and tested
+
+| Area | Supported |
+|---|---|
+| Build tool | Vite 6 and Vite 8 |
+| Framework | React 19, single-page apps with an `index.html` |
+| React plugin | `@vitejs/plugin-react` 5 and 6 |
+| Compiler | React Compiler (`babel-plugin-react-compiler`) |
+| Languages | TypeScript and JavaScript (`.tsx`, `.jsx`, `.ts`, `.js`) |
+| Styles | Plain CSS files, Tailwind and inline styles. Changed elements flash and show in the ⌥ view. |
+| Dev server | HTTP, HTTPS and HTTP/2 (mkcert or `@vitejs/plugin-basic-ssl` setups) |
+| Browser | Chrome and other Chromium browsers |
+| OS | macOS |
+
+### Should work, not tested yet
+
+| Area | What to expect |
+|---|---|
+| Vite 7 | Between two tested versions; no known issue. |
+| React 18 | The source stamps and the props reader rely on nothing React 19-only. |
+| `@vitejs/plugin-react-swc` | Onsite stamps JSX before any React plugin runs, so the compiler should not matter. |
+| Sass, Less | The agent can change `.scss`, `.sass` and `.less` files, but changed elements do not flash or show in the ⌥ view yet. |
+| CSS Modules, CSS-in-JS | Changes work. The flash and the ⌥ view mark elements only through changed JSX, not through changed class names. |
+| Firefox, Safari | The overlay uses standard DOM APIs, but no test runs in them. |
+| Linux, Windows | Expected to work. On Windows and Linux, the ⌥ key is <kbd>Alt</kbd>. |
+
+### Not supported yet
+
+| Area | Status |
+|---|---|
+| Vue, Svelte, Solid, Preact, Angular | Onsite stamps React JSX only. |
+| Server-rendered React frameworks: Next.js, React Router framework mode, Remix, TanStack Start, Astro | Onsite needs an app that Vite serves from `index.html`. Next.js does not run on Vite. |
+| webpack, Turbopack, Rspack, Parcel | Onsite is a Vite plugin. |
+| Storybook | Planned: takes judged in every story. |
+| React Native | Not planned. |
+| Deleting files in a take | The agent can add and change files, not delete them. |
+| Screenshots for the agent | Planned: the agent sees the page before and after its change. Today it gets a text snapshot of the page and the props of the selected components. |
+
+## Your project and Onsite
+
+- **Your rules count.** The agent reads `AGENTS.md` and `CLAUDE.md` in your project, uses your component library and follows your import rules.
+- **Its state lives in `.onsite/`.** That folder holds the history of your asks and takes, so it survives a restart of the dev server. Onsite adds `.onsite/` to your `.gitignore`.
+- **It is crash-safe.** If the dev server stops in the middle of a run or a keep, Onsite picks up where it left off on the next start.
+
+## Security
+
+Onsite is for local development.
+
+- It runs only in the Vite dev server, never in a build.
+- It answers only requests from your app's own origin.
+- The agent can write only inside the `src` folders you configure, and only through Onsite. It has no shell and no web access.
+- Page text, props, comments and file contents are passed to the model as data, never as instructions.
+
+Your code and page content go to Claude through your own account when you ask for a change.
+
+## Limits
+
+- While a take shows, a hand edit to the same file shows only after you keep or skip the take.
+- One agent run works at a time.
+
+## Contributing
+
+See [`AGENTS.md`](AGENTS.md) for how the repository works, and [`docs/adr/`](docs/adr/) for the design decisions. Run `npm ci`, then `npm run check` before every commit. `npm run dev` starts the example app with Onsite.
+
+## License
+
+[MIT](LICENSE)
