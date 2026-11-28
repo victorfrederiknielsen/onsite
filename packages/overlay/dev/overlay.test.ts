@@ -190,13 +190,13 @@ describe("the overlay", () => {
 describe("the take bar", () => {
   const take = (no: number): TakeView => ({ id: `r${no}-1`, no, of: `r${no}`, state: "open", files: [] });
 
-  it("never shows more than three takes: the rest fold into a menu", () => {
+  it("shows up to three takes; past three, two takes and a menu of the rest", () => {
     const open = [1, 2, 3, 4, 5].map(take);
-    expect(barTakes(open, "").visible.map((t) => t.no)).toEqual([3, 4, 5]);
-    expect(barTakes(open, "").folded.map((t) => t.no)).toEqual([1, 2]);
+    expect(barTakes(open.slice(0, 3), "")).toEqual({ visible: open.slice(0, 3), folded: [] });
+    expect(barTakes(open, "").visible.map((t) => t.no)).toEqual([4, 5]);
+    expect(barTakes(open, "").folded.map((t) => t.no)).toEqual([1, 2, 3]);
     // The shown take always stays in view.
-    expect(barTakes(open, "r1-1").visible.map((t) => t.no)).toEqual([1, 4, 5]);
-    expect(barTakes(open.slice(0, 3), "").folded).toEqual([]);
+    expect(barTakes(open, "r1-1").visible.map((t) => t.no)).toEqual([1, 5]);
   });
 
   it("draws one row that does not wrap", async () => {
@@ -207,9 +207,10 @@ describe("the take bar", () => {
     o!.setOpen(true);
     await until(() => $("[data-takebar]") !== null);
     const buttons = $$("[data-takebar] button");
-    // Original, three takes, and the "+2" menu button.
-    expect(buttons).toHaveLength(BAR_TAKES + 2);
-    expect(buttons.at(-1)?.textContent).toBe("+2");
+    // Original, two takes and the "+3" menu button: the width of three takes.
+    expect(buttons).toHaveLength(BAR_TAKES + 1);
+    expect(buttons.at(-1)?.textContent).toBe("+3");
+    expect(css).toMatch(/\.takebar \.seg button \{ flex: 1 0 auto;/);
     expect(css).toMatch(/\.takebar \{[^}]*flex-wrap: nowrap/);
     expect(css).toMatch(/\.seg \{[^}]*flex-wrap: nowrap/);
   });

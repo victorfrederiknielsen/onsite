@@ -241,7 +241,8 @@ button { font: inherit; color: inherit; }
 .takebar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--os-line);
   background: var(--os-soft); min-width: 0; }
 .takebar .seg { flex: 1 1 auto; overflow: hidden; }
-.takebar .seg button { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.takebar .seg button { flex: 1 0 auto; padding: 0 8px; }
+.takebar .btn { padding: 0 10px; }
 .takebar .stopped { font-size: 11px; color: var(--os-muted); white-space: nowrap; }
 
 /* Composer */

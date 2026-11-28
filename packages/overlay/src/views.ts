@@ -600,12 +600,13 @@ function renderExport(o: Overlay): HTMLElement {
 // ─── Take bar ──────────────────────────────────────────────────────────
 
 /**
- * The takes the bar shows: at most BAR_TAKES, the newest ones, with the
- * shown take always among them. The rest fold into a menu.
+ * The takes the bar shows. Up to BAR_TAKES takes show as they are. Past
+ * that, the bar shows the newest two and a "+N" button for the rest, so it
+ * keeps the width of three takes. The shown take always stays in view.
  */
 export function barTakes(open: TakeView[], shown: string): { visible: TakeView[]; folded: TakeView[] } {
   if (open.length <= BAR_TAKES) return { visible: open, folded: [] };
-  let visible = open.slice(-BAR_TAKES);
+  let visible = open.slice(-(BAR_TAKES - 1));
   const s = open.find((t) => t.id === shown);
   if (s && !visible.includes(s)) visible = [s, ...visible.slice(1)].sort((a, b) => a.no - b.no);
   return { visible, folded: open.filter((t) => !visible.includes(t)) };
