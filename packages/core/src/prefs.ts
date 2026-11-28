@@ -7,10 +7,23 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { writeAtomic } from "./atomic.ts";
-import { MAX_TAKES, type Prefs, type SchemePref } from "./contracts.ts";
+import { type DockAnchor, MAX_TAKES, type Prefs, type SchemePref } from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
 
 const SCHEMES: readonly SchemePref[] = ["auto", "dark", "light"];
+
+/** The six places where the overlay's dock can sit. */
+export const DOCK_ANCHORS: readonly DockAnchor[] = [
+  "top-left",
+  "top-center",
+  "top-right",
+  "bottom-left",
+  "bottom-center",
+  "bottom-right",
+];
+
+/** The dock's anchor when the prefs have none, or one that Onsite does not know. */
+export const DEFAULT_DOCK: DockAnchor = "bottom-right";
 
 export const DEFAULT_PREFS: Prefs = { scheme: "auto" };
 
@@ -31,6 +44,11 @@ function isScheme(v: unknown): v is SchemePref {
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** The dock anchor in v. An unknown value gives the default, bottom-right. */
+export function dockAnchor(v: unknown): DockAnchor {
+  return typeof v === "string" && (DOCK_ANCHORS as readonly string[]).includes(v) ? (v as DockAnchor) : DEFAULT_DOCK;
 }
 
 /** A model name such as "claude-sonnet-5-5". "" means unset. */
@@ -58,6 +76,8 @@ function checkSkills(v: unknown): Checked<Record<string, boolean>> {
  */
 const FIELDS: { [K in keyof Prefs]-?: (v: unknown) => Checked<NonNullable<Prefs[K]>> } = {
   scheme: (v) => (isScheme(v) ? v : BAD),
+  // An unknown dock is never refused: it is saved and read as bottom-right.
+  dock: dockAnchor,
   hidden: (v) => (typeof v === "boolean" ? v : BAD),
   model: checkModel,
   takes: (v) => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_TAKES ? v : BAD),
@@ -67,6 +87,7 @@ const FIELDS: { [K in keyof Prefs]-?: (v: unknown) => Checked<NonNullable<Prefs[
 /** What a request may say about a field that fails its check. */
 const WHY: Record<keyof Prefs, string> = {
   scheme: `scheme must be one of ${SCHEMES.join(", ")}`,
+  dock: `dock must be one of ${DOCK_ANCHORS.join(", ")}`,
   hidden: "hidden must be true or false",
   model: `model must be a model name of at most ${MAX_MODEL} characters, or "" for the default`,
   takes: `takes must be a whole number from 1 to ${MAX_TAKES}`,
@@ -110,11 +131,12 @@ export interface WritePrefsOptions {
  *
  * The save merges into the saved prefs: a field that the request leaves out
  * keeps its saved value, so a request that sets only `model` leaves `scheme`
- * as it was. A field set to null goes back to its default. `skills` merges
- * per skill: `{ "user:x": true }` changes one toggle, and null for a skill
- * gives it its default again.
+ * and `dock` as they were. A field set to null goes back to its default.
+ * `skills` merges per skill: `{ "user:x": true }` changes one toggle, and
+ * null for a skill gives it its default again.
  *
  * A field with a bad value refuses the whole request with "bad_request".
+ * An unknown dock is the exception: it is saved as bottom-right.
  */
 export async function writePrefs(dir: string, p: Prefs, opts: WritePrefsOptions = {}): Promise<Prefs> {
   if (!isObject(p)) throw new OnsiteError("bad_request", "the prefs must be an object");

@@ -471,8 +471,13 @@ export interface ExportResponse {
   path?: string;
 }
 
+/** Where the overlay's dock sits, with its panel. The default is bottom-right. */
+export type DockAnchor = "top-left" | "top-center" | "top-right" | "bottom-left" | "bottom-center" | "bottom-right";
+
 export interface Prefs {
   scheme: SchemePref;
+  /** The dock's anchor. Missing means bottom-right. */
+  dock?: DockAnchor;
   /** Hide the dock button. A double tap of Alt still opens Onsite. Default false. */
   hidden?: boolean;
   /** The model for new runs. Unset: the plugin's `model` option, else the Agent SDK's default. */

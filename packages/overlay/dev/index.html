@@ -13,6 +13,11 @@
       body.dark .card { background: #141927; border-color: rgba(255,255,255,.08); }
       .card h3 { margin: 0 0 8px; font-size: 16px; }
       button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #bac3d0; background: #fff; }
+      /* A bar at the bottom of the page: select its button to see the panel move out of the way. */
+      .savebar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 14px 24px;
+        background: #fff; border-top: 1px solid #dde1e7; }
+      body.dark .savebar { background: #141927; border-color: rgba(255,255,255,.08); }
+      .savebar .primary { background: #0c101d; color: #fff; border-color: #0c101d; }
     </style>
   </head>
   <body>
@@ -34,6 +39,10 @@
         </article>
       </section>
     </main>
+    <footer class="savebar" data-onsite-src="src/pages/Projects.tsx:40:5" data-onsite-comp="Projects">
+      <button type="button" data-onsite-src="src/pages/Projects.tsx:41:7" data-onsite-comp="Projects">Cancel</button>
+      <button type="button" class="primary" data-onsite-src="src/pages/Projects.tsx:42:7" data-onsite-comp="Projects">Save changes</button>
+    </footer>
     <script type="module" src="/__onsite/overlay.js"></script>
   </body>
 </html>

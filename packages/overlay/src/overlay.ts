@@ -11,6 +11,7 @@ import type {
   ChangesView,
   CommentId,
   DiffResponse,
+  DockAnchor,
   ExportResponse,
   FlashEvent,
   Scheme,
@@ -22,11 +23,29 @@ import type {
 import { MAX_TAKES, SRC_ATTR } from "@onsite/core";
 import { type Client, type Connection, connect, type HotLike, httpClient, viteHot } from "./client.ts";
 import { pageContext } from "./context/index.ts";
+import {
+  anchorFrom,
+  type Box,
+  besideBox,
+  besideRect,
+  chooseAnchor,
+  clip,
+  DRAG_MIN,
+  dockBox,
+  dockCenter,
+  nearestAnchor,
+  neighbour,
+  PANEL_W,
+  rowOf,
+  TIP_GAP,
+  TIP_W,
+  type Viewport,
+} from "./dock.ts";
 import { altKey, frame, h, isTyping, reducedMotion, sleep } from "./dom.ts";
 import { findMarked, PageLayer, stamped } from "./layer.ts";
 import { watchScheme } from "./scheme.ts";
-import { css } from "./styles.ts";
-import { renderDock, renderPanel } from "./views.ts";
+import { css, MOTION } from "./styles.ts";
+import { NOT_A_HANDLE, renderDock, renderMoreMenu, renderPanel, renderTip, renderToast } from "./views.ts";
 import { changeLine, plural, takeName } from "./words.ts";
 
 /** The tag of the overlay's host element. */
@@ -48,6 +67,32 @@ export interface MountOptions {
 const TAP_MS = 250;
 /** The longest gap between two taps of Alt that toggles the panel, in milliseconds. */
 const DOUBLE_TAP_MS = 400;
+
+/** How long the pointer rests on the dock before its tooltip shows, in milliseconds. */
+const TIP_DELAY = 400;
+/** How long the window rests after a resize before the panel checks the person's targets again, in milliseconds. */
+const RESIZE_WAIT = 200;
+/** The panel's height for the target check, before the panel has a height of its own. */
+const PANEL_GUESS = 560;
+
+/** The viewport's size, without scroll bars. */
+function viewport(): Viewport {
+  const d = document.documentElement;
+  return { w: d?.clientWidth || innerWidth, h: d?.clientHeight || innerHeight };
+}
+
+/** A drag of the dock, or of the panel by its header. */
+interface Drag {
+  pointer: number;
+  /** The element that holds the pointer capture. */
+  el: HTMLElement;
+  from: "dock" | "head";
+  x: number;
+  y: number;
+  moved: boolean;
+  /** The anchor that the dock snaps to on release. */
+  target: DockAnchor;
+}
 
 const EMPTY: ThreadState = { entries: [], takes: [], comments: [], shown: "", running: "", seq: 0 };
 
@@ -105,6 +150,13 @@ export class Overlay {
   copied = false;
   toast: { text: string; undo?: ChangeId } | null = null;
   moreOpen = false;
+  /** The person's anchor for the dock and the panel, kept in prefs. */
+  saved: DockAnchor = anchorFrom(store.get("dock"));
+  /** Where the dock shows now: the saved anchor, or for a while one that keeps the panel off the person's targets. */
+  anchor: DockAnchor = this.saved;
+  /** The dock's tooltip shows. */
+  tip = false;
+  drag: Drag | null = null;
 
   // The page layer's state.
   hover: Element | null = null;
@@ -116,8 +168,28 @@ export class Overlay {
   readonly drawn = new Set<string>();
   /** The textarea lives across renders, so focus and typing survive them. */
   readonly textarea: HTMLTextAreaElement;
+  /** Holds the dock and the panel. A drag moves it as one. */
+  readonly mover: HTMLElement;
+  /** The quiet ring at the anchor that a drag will snap to. */
+  readonly hint: HTMLElement;
+  /** Holds the toast and the take menu, which stay in place when the dock moves. */
+  readonly extras: HTMLElement;
+  /** The dock's tooltip lives across renders. */
+  readonly tipEl: HTMLElement;
 
   private wasOpen = false;
+  private tipTimer = 0;
+  private resizeTimer = 0;
+  /** The timer of a snap that runs. The dock and the panel are not drawn again until it ends. */
+  private snapTimer = 0;
+  /** A render came while a drag or a snap ran: draw again when it ends. */
+  private stale = false;
+  /** A target check came while a snap ran: check when it ends. */
+  private checkLater = false;
+  /** A drag of the dock ended: the click that follows does not open the panel. */
+  private noClick = false;
+  /** The render puts the focus back on a new dock: that is not a new focus. */
+  private refocusing = false;
   private altTimer = 0;
   private altAlone = false;
   /** When Alt went down, and when the last tap of Alt alone ended, for the double tap. */
@@ -149,6 +221,8 @@ export class Overlay {
       toggleAltMenu: (k) => {
         this.altMenu = this.altMenu === k ? "" : k;
         this.layer.draw();
+        if (this.altMenu) this.avoid();
+        else this.goBack();
       },
       openComment: (id) => {
         this.openComment = id;
@@ -159,6 +233,11 @@ export class Overlay {
       altKeyName: altKey,
     });
     this.ui = h("div", { class: "ui", "data-layer": "ui" });
+    this.mover = h("div", { class: "mover", "data-mover": "" });
+    this.hint = h("div", { class: "snaphint", hidden: true, "aria-hidden": "true", "data-snaphint": "" });
+    this.extras = h("div", null);
+    this.tipEl = renderTip();
+    this.ui.append(this.mover, this.hint, this.extras);
     this.shadow.append(this.layer.root, this.ui);
     this.textarea = h("textarea", { rows: 2 });
     this.textarea.addEventListener("input", () => {
@@ -177,7 +256,7 @@ export class Overlay {
     const env = {
       doc: document,
       host: this.host,
-      point: () => ({ x: innerWidth - 48, y: innerHeight - 48 }),
+      point: () => dockCenter(this.anchor, viewport()),
     };
     const watch = watchScheme(env, (s) => {
       this.pageScheme = s;
@@ -205,10 +284,20 @@ export class Overlay {
       error: (e) => this.showToast(`Onsite did not answer: ${e.message}`),
     });
     try {
-      this.pref = (await this.client.call("GET prefs", {})).scheme;
+      const prefs = await this.client.call("GET prefs", {});
+      this.pref = prefs.scheme;
+      const dock = anchorFrom(prefs.dock);
+      if (dock !== this.saved && !this.drag) {
+        const avoiding = this.anchor !== this.saved;
+        this.saved = dock;
+        store.set("dock", dock);
+        if (!avoiding) this.anchor = dock;
+      }
       this.render();
+      // The scheme follows the page under the dock, which may sit elsewhere now.
+      this.recheckScheme();
     } catch {
-      // The default, auto, stays.
+      // The defaults stay: auto, and the anchor this tab had.
     }
   }
 
@@ -301,8 +390,12 @@ export class Overlay {
     on("blur", () => this.altUp(), { capture: false });
     on("scroll", () => this.layer.schedule(), { capture: true, passive: true });
     on("resize", () => {
+      // The dock and the panel keep their anchor; the target check waits until the resize rests.
+      this.place();
       this.layer.schedule();
       this.recheckScheme();
+      clearTimeout(this.resizeTimer);
+      this.resizeTimer = window.setTimeout(() => this.avoid(), RESIZE_WAIT);
     });
     const mo = new MutationObserver(() => this.layer.schedule());
     if (document.body)
@@ -352,6 +445,7 @@ export class Overlay {
       this.setOpen(true);
       this.render();
       this.textarea.focus();
+      this.avoid();
       return;
     }
     this.togglePin(el);
@@ -363,6 +457,7 @@ export class Overlay {
     else this.pins.push(el);
     if (!this.open) this.setOpen(true);
     this.render();
+    if (i < 0) this.avoid();
   }
 
   private activeInside(): Element | null {
@@ -388,6 +483,21 @@ export class Overlay {
         clearTimeout(this.altTimer);
         this.altTimer = 0;
       }
+    }
+    if (e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && e.key.startsWith("Arrow") && this.onHandle()) {
+      e.preventDefault();
+      if (this.drag) return;
+      this.setTip(false);
+      this.snapTo(neighbour(this.anchor, e.key), "person");
+      return;
+    }
+    if (e.key === "Escape" && this.drag) {
+      this.endDrag(true);
+      return;
+    }
+    if (e.key === "Escape" && this.tip) {
+      this.setTip(false);
+      return;
     }
     if (e.key === "Escape") {
       if (this.openComment) this.openComment = "";
@@ -481,6 +591,7 @@ export class Overlay {
   setOpen(open: boolean) {
     this.open = open;
     store.set("open", open ? "1" : null);
+    if (open) this.setTip(false);
     if (!open) {
       this.mode = "idle";
       this.commentTarget = null;
@@ -494,7 +605,248 @@ export class Overlay {
     if (open) {
       this.loadChangesSoon();
       queueMicrotask(() => this.textarea.focus());
+      this.avoid();
     }
+  }
+
+  // ─── The dock's place: drag, keys, snap and the target check ────────
+
+  /** The dock was clicked: open or close the panel, unless a drag of the dock just ended. */
+  dockClick() {
+    if (this.noClick) {
+      this.noClick = false;
+      return;
+    }
+    this.setOpen(!this.open);
+  }
+
+  /** True when the dock or the panel's header has the focus. */
+  private onHandle(): boolean {
+    const a = this.activeInside();
+    return Boolean(a && this.shadow.contains(a) && (a.matches(".dock") || a.closest(".head")));
+  }
+
+  /** A press on the dock or on the panel's header: a drag starts once the pointer moves DRAG_MIN pixels. */
+  dragStart(e: PointerEvent, from: Drag["from"]) {
+    if (e.button !== 0 || this.drag) return;
+    if (from === "head" && (e.target as Element | null)?.closest?.(NOT_A_HANDLE)) return;
+    const el = e.currentTarget as HTMLElement;
+    this.noClick = false;
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // No capture (an old browser or a test DOM): the element still gets the moves over it.
+    }
+    this.drag = { pointer: e.pointerId, el, from, x: e.clientX, y: e.clientY, moved: false, target: this.anchor };
+    el.addEventListener("pointermove", this.onDragMove);
+    el.addEventListener("pointerup", this.onDragUp);
+    el.addEventListener("pointercancel", this.onDragCancel);
+    el.addEventListener("lostpointercapture", this.onDragCancel);
+  }
+
+  private readonly onDragMove = (e: PointerEvent) => {
+    const d = this.drag;
+    if (!d || e.pointerId !== d.pointer) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < DRAG_MIN) return;
+    if (!d.moved) {
+      d.moved = true;
+      this.setTip(false);
+      this.mover.classList.add("dragging");
+    }
+    e.preventDefault();
+    // The dock and the panel follow the pointer directly, with no transition.
+    this.mover.style.transform = `translate(${dx}px, ${dy}px)`;
+    d.target = nearestAnchor(e.clientX, e.clientY, viewport());
+    const b = dockBox(d.target, viewport());
+    this.hint.style.left = `${b.left}px`;
+    this.hint.style.top = `${b.top}px`;
+    this.hint.hidden = false;
+  };
+
+  private readonly onDragUp = (e: PointerEvent) => {
+    if (this.drag && e.pointerId === this.drag.pointer) this.endDrag(false);
+  };
+
+  private readonly onDragCancel = (e: PointerEvent) => {
+    if (this.drag && e.pointerId === this.drag.pointer) this.endDrag(true);
+  };
+
+  /** Ends a drag: snap to the nearest anchor, or back to where it was when the drag is cancelled. */
+  private endDrag(cancel: boolean) {
+    const d = this.drag;
+    if (!d) return;
+    d.el.removeEventListener("pointermove", this.onDragMove);
+    d.el.removeEventListener("pointerup", this.onDragUp);
+    d.el.removeEventListener("pointercancel", this.onDragCancel);
+    d.el.removeEventListener("lostpointercapture", this.onDragCancel);
+    try {
+      if (d.el.hasPointerCapture?.(d.pointer)) d.el.releasePointerCapture(d.pointer);
+    } catch {
+      // The capture is gone already.
+    }
+    this.hint.hidden = true;
+    this.mover.classList.remove("dragging");
+    if (!d.moved) {
+      this.drag = null;
+      if (this.stale) this.render();
+      return;
+    }
+    // A drag of the dock ends in a click on the dock: that click must not open the panel.
+    if (d.from === "dock") this.noClick = true;
+    if (cancel) this.snapTo(this.anchor, "back");
+    else this.snapTo(d.target, "person");
+  }
+
+  /**
+   * Moves the dock and the panel to an anchor, with a transform from where
+   * they are now (FLIP). "person" saves the anchor in prefs; "avoid" and
+   * "back" do not. Under reduced motion they jump.
+   */
+  private snapTo(next: DockAnchor, why: "person" | "avoid" | "back") {
+    const els = [...this.mover.querySelectorAll<HTMLElement>(".dock, .panel")];
+    const before = els.map((el) => el.getBoundingClientRect());
+    if (why === "person" && next !== this.saved) {
+      this.saved = next;
+      store.set("dock", next);
+      void this.saveDock(next);
+    } else if (why === "person") {
+      // The person chose the anchor it shows now: it stays, and stays when the targets clear.
+      this.saved = next;
+    }
+    this.anchor = next;
+    this.drag = null;
+    this.mover.style.transform = "";
+    this.place();
+    this.recheckScheme();
+    const moves = els.flatMap((el, i) => {
+      const a = before[i];
+      const b = el.getBoundingClientRect();
+      const dx = a ? a.left - b.left : 0;
+      const dy = a ? a.top - b.top : 0;
+      // The panel that just opened pops in at its place.
+      if ((dx === 0 && dy === 0) || el.classList.contains("opening")) return [];
+      return [{ el, dx, dy }];
+    });
+    if (reducedMotion() || moves.length === 0) return this.snapDone();
+    for (const m of moves) {
+      m.el.style.transition = "none";
+      m.el.style.transform = `translate(${m.dx}px, ${m.dy}px)`;
+    }
+    void this.mover.offsetWidth;
+    for (const m of moves) {
+      m.el.classList.add("snapping");
+      m.el.style.transition = "";
+      m.el.style.transform = "";
+    }
+    clearTimeout(this.snapTimer);
+    this.snapTimer = window.setTimeout(() => this.snapDone(), MOTION.snap + 40);
+  }
+
+  private snapDone() {
+    clearTimeout(this.snapTimer);
+    this.snapTimer = 0;
+    for (const el of this.mover.querySelectorAll(".snapping")) el.classList.remove("snapping");
+    if (this.stale) this.render();
+    else this.goBack();
+    if (this.checkLater) {
+      this.checkLater = false;
+      this.avoid();
+    }
+  }
+
+  private async saveDock(dock: DockAnchor) {
+    try {
+      await this.client.call("POST prefs", { scheme: this.pref, dock });
+    } catch (e) {
+      this.showToast(`Could not keep the place of Onsite: ${(e as Error).message}`);
+    }
+  }
+
+  /** The elements the person works on now: the selection, the comment target, and an open version menu's element. */
+  private targets(): Element[] {
+    return [...this.pins, ...(this.commentTarget ? [this.commentTarget] : []), ...this.layer.menuTargets()];
+  }
+
+  /**
+   * Moves the dock and the open panel off the person's targets, for a while.
+   * It runs when a target is added, when the panel opens, and after a resize;
+   * never on scroll, during a drag, or during a snap.
+   */
+  avoid() {
+    if (!this.open || this.drag) return;
+    if (this.snapTimer) {
+      this.checkLater = true;
+      return;
+    }
+    const v = viewport();
+    const rects = this.targets()
+      .map((el) => clip(el.getBoundingClientRect(), v))
+      .filter((r): r is Box => r !== null);
+    if (!rects.length) return;
+    const height = this.mover.querySelector<HTMLElement>(".panel")?.offsetHeight || PANEL_GUESS;
+    const next = chooseAnchor(this.saved, (a) => [besideRect(a, v, PANEL_W, height), dockBox(a, v)], rects);
+    if (next !== this.anchor) this.snapTo(next, "avoid");
+  }
+
+  /** Back to the saved anchor when the panel closes or the targets clear. */
+  private goBack() {
+    if (this.anchor === this.saved || this.drag || this.snapTimer) return;
+    const targets = this.pins.length > 0 || this.commentTarget !== null || this.altMenu !== "";
+    if (!this.open || !targets) this.snapTo(this.saved, "back");
+  }
+
+  /** Puts the dock, the panel and the tooltip at the anchor. */
+  place() {
+    const v = viewport();
+    const a = this.anchor;
+    this.mover.dataset.row = rowOf(a);
+    this.extras.dataset.toast = a === "bottom-center" ? "top" : "bottom";
+    const dock = this.mover.querySelector<HTMLElement>(".dock");
+    if (dock) {
+      const b = dockBox(a, v);
+      dock.style.left = `${b.left}px`;
+      dock.style.top = `${b.top}px`;
+    }
+    const beside = (el: HTMLElement | null, want: number, gap?: number) => {
+      if (!el) return;
+      const b = besideBox(a, v, want, gap);
+      el.style.left = `${b.left}px`;
+      el.style.width = `${b.width}px`;
+      el.style.top = b.top === undefined ? "" : `${b.top}px`;
+      el.style.bottom = b.bottom === undefined ? "" : `${b.bottom}px`;
+      el.style.maxHeight = `${b.maxHeight}px`;
+    };
+    beside(this.mover.querySelector<HTMLElement>(".panel"), PANEL_W);
+    beside(this.tipEl, TIP_W, TIP_GAP);
+  }
+
+  // ─── The dock's tooltip ──────────────────────────────────────────────
+
+  /** The pointer rests on the dock: show the tooltip after a moment. */
+  tipSoon(e: PointerEvent) {
+    if (e.pointerType && e.pointerType !== "mouse") return;
+    clearTimeout(this.tipTimer);
+    this.tipTimer = window.setTimeout(() => this.setTip(true), TIP_DELAY);
+  }
+
+  /**
+   * The dock got the focus: show the tooltip at once. A press of the dock
+   * focuses it too, but then a drag has begun, and the click opens the panel.
+   */
+  tipFocus() {
+    if (this.refocusing || this.drag) return;
+    this.setTip(true);
+  }
+
+  /** Shows or hides the dock's tooltip. It never shows while the panel is open or during a drag. */
+  setTip(on: boolean) {
+    clearTimeout(this.tipTimer);
+    const show = on && !this.open && !this.drag?.moved;
+    if (this.tip === show) return;
+    this.tip = show;
+    this.tipEl.hidden = !show;
   }
 
   setTab(tab: Tab) {
@@ -886,26 +1238,51 @@ export class Overlay {
     };
   }
 
-  /** Draws the dock or the panel, and the page layer, from the state. */
+  /**
+   * Draws the dock, the panel when it is open, the toast and the page layer
+   * from the state. During a drag or a snap, the dock and the panel wait:
+   * drawing them again would drop the drag's pointer capture or the snap's
+   * transition. They are drawn when it ends.
+   */
   render() {
     this.host.dataset.scheme = this.panelScheme();
     this.host.dataset.motion = reducedMotion() ? "reduce" : "full";
+    if (this.drag || this.snapTimer) this.stale = true;
+    else this.renderMover();
+    this.extras.replaceChildren(
+      ...[renderToast(this), this.open && this.moreOpen ? renderMoreMenu(this) : null].filter(
+        (el): el is HTMLElement => el !== null,
+      ),
+    );
+    this.place();
+    this.layer.draw();
+    this.goBack();
+  }
+
+  private renderMover() {
+    this.stale = false;
     const body = this.ui.querySelector<HTMLElement>(".body");
     const stick = body ? body.scrollHeight - body.scrollTop - body.clientHeight < 24 : true;
     const scroll = body?.scrollTop ?? 0;
     const opening = this.open && !this.wasOpen;
     this.wasOpen = this.open;
     // The textarea moves into the new panel; moving it drops its focus, so keep it.
-    const focused = this.shadow.activeElement === this.textarea;
+    // The same goes for the dock and the header's grip, so Shift and an arrow key can move them again.
+    const active = this.shadow.activeElement;
+    const focused = active === this.textarea ? "textarea" : active?.matches(".dock, .grip") ? active.className : "";
     const { selectionStart, selectionEnd } = this.textarea;
-    this.ui.replaceChildren(this.open ? renderPanel(this, opening) : renderDock(this));
-    if (focused && this.textarea.isConnected) {
+    this.mover.replaceChildren(renderDock(this), this.open ? renderPanel(this, opening) : this.tipEl);
+    if (focused === "textarea" && this.textarea.isConnected) {
       this.textarea.focus({ preventScroll: true });
       this.textarea.setSelectionRange(selectionStart, selectionEnd);
+    } else if (focused) {
+      // Not a new focus: the tooltip keeps the state it had.
+      this.refocusing = true;
+      this.mover.querySelector<HTMLElement>(focused === "grip" ? ".grip" : ".dock")?.focus({ preventScroll: true });
+      this.refocusing = false;
     }
     const next = this.ui.querySelector<HTMLElement>(".body");
     if (next) next.scrollTop = stick ? next.scrollHeight : scroll;
-    this.layer.draw();
   }
 
   /** Puts the reply so far in place, without a whole render. */
@@ -932,6 +1309,9 @@ export class Overlay {
     clearTimeout(this.toastTimer);
     clearTimeout(this.changesTimer);
     clearTimeout(this.exportTimer);
+    clearTimeout(this.tipTimer);
+    clearTimeout(this.resizeTimer);
+    clearTimeout(this.snapTimer);
     this.host.remove();
   }
 }

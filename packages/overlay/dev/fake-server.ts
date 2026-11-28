@@ -14,6 +14,7 @@ import type {
   CommentRequest,
   CommentView,
   DiffResponse,
+  DockAnchor,
   Entry,
   ErrorBody,
   ExportRequest,
@@ -57,6 +58,15 @@ export const PAGE_STAMPS = {
   budget: "src/components/ProjectCard.tsx:21:9",
   button: "src/pages/Projects.tsx:18:9",
 };
+
+const DOCKS: readonly DockAnchor[] = [
+  "top-left",
+  "top-center",
+  "top-right",
+  "bottom-left",
+  "bottom-center",
+  "bottom-right",
+];
 
 /** The fake app's skills: two project skills and one user skill. `enabled` here is the default. */
 export const FAKE_SKILLS: readonly SkillInfo[] = [
@@ -121,9 +131,9 @@ const refuse = (status: number, code: ErrorBody["error"]["code"], message: strin
 
 /**
  * Merges a save of the prefs into the saved prefs, as the core does: a
- * field that the save leaves out keeps its value, null or "" gives a field
- * its default, and `skills` merges per skill. The fake checks less than the
- * core.
+ * field that the save leaves out keeps its value (so scheme and dock stay),
+ * null or "" gives a field its default, `skills` merges per skill, and an
+ * unknown dock is bottom-right. The fake checks less than the core.
  */
 export function mergePrefs(saved: Prefs, p: Partial<Record<keyof Prefs, unknown>>): Prefs {
   const out: Record<string, unknown> = { ...saved };
@@ -138,6 +148,8 @@ export function mergePrefs(saved: Prefs, p: Partial<Record<keyof Prefs, unknown>
       out.skills = skills;
     } else if (v === null || v === "") {
       if (k !== "scheme") delete out[k];
+    } else if (k === "dock") {
+      out.dock = DOCKS.includes(v as DockAnchor) ? v : "bottom-right";
     } else {
       out[k] = v;
     }
