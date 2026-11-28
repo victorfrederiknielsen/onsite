@@ -35,12 +35,18 @@ export interface App {
 }
 
 /** Starts the example app, copied into a temporary folder so a keep never writes the real one. */
-export async function startApp(opts: { https?: boolean; plugins?: unknown[] } = {}): Promise<App> {
+/** Copies the example app into a new temporary folder and returns it. */
+export function copyApp(): string {
   // Inside the repository, so the copy finds react in the workspace's node_modules.
   const root = mkdtempSync(join(here, ".tmp-app-"));
   cpSync(join(example, "index.html"), join(root, "index.html"));
   cpSync(join(example, "src"), join(root, "src"), { recursive: true });
   cpSync(join(example, ".gitignore"), join(root, ".gitignore"));
+  return root;
+}
+
+export async function startApp(opts: { https?: boolean; plugins?: unknown[] } = {}): Promise<App> {
+  const root = copyApp();
   let next: Script = { steps: [] };
   const core = await createCore({ root, agent: new FakeAgent(() => next), makeTools: createTools });
   const server = await createServer({
