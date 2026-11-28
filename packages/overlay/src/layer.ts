@@ -361,6 +361,12 @@ export class PageLayer {
     });
   }
 
+  /** The elements of the group whose version menu is open, or none. */
+  menuTargets(): Element[] {
+    const open = this.read().altMenu;
+    return open ? (this.altGroups.find((g) => g.key === open)?.els ?? []) : [];
+  }
+
   /** True when something is drawn that must follow the page. */
   busy(): boolean {
     return this.drawn.length > 0 || this.temp.length > 0;

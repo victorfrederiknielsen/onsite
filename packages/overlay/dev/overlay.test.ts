@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { TakeView, ThreadState, WsEventName, WsEvents } from "@onsite/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../src/client.ts";
 import { Overlay } from "../src/overlay.ts";
 import { css } from "../src/styles.ts";
@@ -225,6 +225,240 @@ describe("the overlay", () => {
     $("[data-scheme-button]")!.click();
     await until(() => fake.prefs.scheme === "dark");
     expect(o!.host.dataset.scheme).toBe("dark");
+  });
+});
+
+describe("the dock's place", () => {
+  const dock = () => $("[data-dock]")!;
+  const pointer = (el: Element, type: string, x: number, y: number) =>
+    el.dispatchEvent(
+      new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId: 7, pointerType: "mouse", bubbles: true }),
+    );
+  const shiftArrow = (key: string) =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey: true, bubbles: true, cancelable: true }));
+  /** Rects from the inline styles the overlay sets, as a browser would lay them out. */
+  const fakeLayout = () =>
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const s = this.style;
+      const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(s.transform);
+      const w = Number.parseFloat(s.width) || 48;
+      const ht = 48;
+      const top = s.top ? Number.parseFloat(s.top) : innerHeight - Number.parseFloat(s.bottom || "0") - ht;
+      return new DOMRect(Number.parseFloat(s.left || "0") + Number(m?.[1] ?? 0), top + Number(m?.[2] ?? 0), w, ht);
+    });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("starts at bottom-right, and reads the saved anchor from prefs", async () => {
+    mount();
+    expect(o!.anchor).toBe("bottom-right");
+    expect(dock().style.left).toBe(`${innerWidth - 24 - 48}px`);
+    o!.destroy();
+    fake.close();
+    hot = new FakeHot();
+    fake = new FakeOnsite(() => {}, 2);
+    fake.prefs = { scheme: "auto", dock: "top-left" };
+    o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20 });
+    await until(() => o!.anchor === "top-left");
+    expect(dock().style.left).toBe("24px");
+    expect(dock().style.top).toBe("24px");
+  });
+
+  it("treats a move under 4 px as a click: the panel opens", async () => {
+    mount();
+    pointer(dock(), "pointerdown", 970, 720);
+    pointer(dock(), "pointermove", 972, 722);
+    pointer(dock(), "pointerup", 972, 722);
+    dock().click();
+    expect(o!.open).toBe(true);
+    expect(o!.anchor).toBe("bottom-right");
+    await sleep(20);
+    expect(fake.prefs.dock).toBeUndefined();
+  });
+
+  it("snaps a drag to the nearest anchor, saves it through prefs with the scheme, and opens nothing", async () => {
+    mount();
+    await sleep(20);
+    fake.prefs = { scheme: "dark" };
+    o!.pref = "dark";
+    const d = dock();
+    pointer(d, "pointerdown", 970, 720);
+    pointer(d, "pointermove", 600, 400);
+    // While it drags, the dock follows the pointer and a hint shows the anchor it will snap to.
+    expect(o!.mover.style.transform).toBe("translate(-370px, -320px)");
+    pointer(d, "pointermove", 40, 30);
+    expect($("[data-snaphint]")!.hidden).toBe(false);
+    expect($("[data-snaphint]")!.style.left).toBe("24px");
+    pointer(d, "pointerup", 40, 30);
+    d.click();
+    expect(o!.open).toBe(false);
+    expect(o!.anchor).toBe("top-left");
+    expect(o!.mover.style.transform).toBe("");
+    expect($("[data-snaphint]")!.hidden).toBe(true);
+    await until(() => fake.prefs.dock === "top-left");
+    expect(fake.prefs).toEqual({ scheme: "dark", dock: "top-left" });
+    // The panel opens from the new anchor: downward, aligned left.
+    o!.setOpen(true);
+    const panel = $("[data-panel]")!;
+    expect(panel.style.top).toBe(`${24 + 48 + 12}px`);
+    expect(panel.style.left).toBe("24px");
+  });
+
+  it("drags the panel by its header, but not by its buttons or tabs", async () => {
+    mount();
+    o!.setOpen(true);
+    const tab = $$("[role=tab]")[1]!;
+    pointer(tab, "pointerdown", 900, 300);
+    expect(o!.drag).toBeNull();
+    const head = $("[data-head]")!;
+    pointer(head, "pointerdown", 900, 300);
+    pointer(head, "pointermove", 100, 760);
+    pointer(head, "pointerup", 100, 760);
+    expect(o!.anchor).toBe("bottom-left");
+    expect(o!.open).toBe(true);
+    await until(() => fake.prefs.dock === "bottom-left");
+  });
+
+  it("moves to the neighbouring anchor with Shift and an arrow key, from the dock or the header", async () => {
+    mount();
+    dock().focus();
+    shiftArrow("ArrowLeft");
+    expect(o!.anchor).toBe("bottom-center");
+    shiftArrow("ArrowUp");
+    expect(o!.anchor).toBe("top-center");
+    await until(() => fake.prefs.dock === "top-center");
+    o!.setOpen(true);
+    await sleep(0);
+    $("[data-grip]")!.focus();
+    shiftArrow("ArrowRight");
+    expect(o!.anchor).toBe("top-right");
+    // Not from the composer: there Shift and an arrow key select text.
+    o!.textarea.focus();
+    shiftArrow("ArrowDown");
+    expect(o!.anchor).toBe("top-right");
+  });
+
+  it("glides with a transform transition, and jumps with no transition under reduced motion", () => {
+    fakeLayout();
+    mount();
+    dock().focus();
+    shiftArrow("ArrowLeft");
+    expect(dock().classList.contains("snapping")).toBe(true);
+    expect(css).toMatch(/\.snapping \{ transition: transform 240ms cubic-bezier\(\.2,\.8,\.2,1\)/);
+    o!.destroy();
+    fake.close();
+    sessionStorage.clear();
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (q: string) => ({ matches: q.includes("reduce"), addEventListener() {}, removeEventListener() {} }) as never,
+    );
+    mount();
+    dock().focus();
+    shiftArrow("ArrowLeft");
+    expect(o!.anchor).toBe("bottom-center");
+    expect(dock().classList.contains("snapping")).toBe(false);
+    expect(dock().style.transform).toBe("");
+    expect(dock().style.transition).toBe("");
+  });
+});
+
+describe("the dock's tooltip", () => {
+  const tip = () => $("[data-tip]")!;
+
+  it("shows on focus with the shortcuts, and hides on Escape and when the panel opens", () => {
+    mount();
+    const dock = $("[data-dock]")!;
+    expect(dock.getAttribute("title")).toBeNull();
+    expect(dock.getAttribute("aria-label")).toContain("drag to move");
+    expect(dock.getAttribute("aria-describedby")).toBe(tip().id);
+    expect(tip().hidden).toBe(true);
+    dock.focus();
+    expect(tip().hidden).toBe(false);
+    expect(tip().querySelector(".brand")?.textContent).toBe("onsite");
+    expect(tip().querySelector(".brand svg")).not.toBeNull();
+    expect([...tip().querySelectorAll("dt")].map((d) => d.textContent)).toEqual([
+      "Open",
+      "Select",
+      "Changes",
+      "Comment",
+      "Move",
+    ]);
+    const keys = [...tip().querySelectorAll("dd")].map((d) => [...d.querySelectorAll("kbd")].map((k) => k.textContent));
+    const alt = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
+    expect(keys).toEqual([[alt], [alt], [alt], ["C"], ["⇧", "arrows"]]);
+    expect(tip().querySelectorAll("dd")[1]?.querySelector("svg")).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(tip().hidden).toBe(true);
+    dock.blur();
+    dock.focus();
+    expect(tip().hidden).toBe(false);
+    const el = tip();
+    o!.setOpen(true);
+    expect(el.hidden).toBe(true);
+    expect(el.isConnected).toBe(false);
+  });
+
+  it("shows after a short rest of the pointer, and hides when the pointer leaves", async () => {
+    mount();
+    const dock = $("[data-dock]")!;
+    dock.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+    expect(tip().hidden).toBe(true);
+    await sleep(450);
+    expect(tip().hidden).toBe(false);
+    dock.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
+    expect(tip().hidden).toBe(true);
+  });
+});
+
+describe("the panel keeps off the selection", () => {
+  // The save button sits at the bottom right, under the dock.
+  const target = () => {
+    const el = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
+    el.getBoundingClientRect = () => new DOMRect(innerWidth - 200, innerHeight - 60, 180, 40);
+    return el;
+  };
+
+  it("moves away from a selected element, saves nothing, and goes back when the selection clears", async () => {
+    mount();
+    await sleep(20);
+    const el = target();
+    o!.togglePin(el);
+    expect(o!.open).toBe(true);
+    expect(o!.anchor).toBe("bottom-center");
+    expect(o!.saved).toBe("bottom-right");
+    // Typing goes on while the panel moves.
+    await sleep(0);
+    expect(o!.shadow.activeElement).toBe(o!.textarea);
+    // No move on scroll, even when the target now sits under the new place.
+    el.getBoundingClientRect = () => new DOMRect(innerWidth / 2 - 50, innerHeight - 60, 100, 40);
+    window.dispatchEvent(new Event("scroll"));
+    await sleep(20);
+    expect(o!.anchor).toBe("bottom-center");
+    o!.togglePin(el);
+    expect(o!.pins).toHaveLength(0);
+    expect(o!.anchor).toBe("bottom-right");
+    await sleep(20);
+    expect(fake.prefs.dock).toBeUndefined();
+  });
+
+  it("goes back to the saved anchor when the panel closes", () => {
+    mount();
+    o!.togglePin(target());
+    expect(o!.anchor).toBe("bottom-center");
+    o!.setOpen(false);
+    expect(o!.anchor).toBe("bottom-right");
+  });
+
+  it("makes a drag while it keeps off the selection the new saved anchor", async () => {
+    mount();
+    o!.togglePin(target());
+    expect(o!.anchor).toBe("bottom-center");
+    $("[data-grip]")!.focus();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", shiftKey: true, bubbles: true }));
+    expect(o!.anchor).toBe("top-center");
+    expect(o!.saved).toBe("top-center");
+    await until(() => fake.prefs.dock === "top-center");
+    o!.setOpen(false);
+    expect(o!.anchor).toBe("top-center");
   });
 });
 
