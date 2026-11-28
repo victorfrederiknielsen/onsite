@@ -1,0 +1,117 @@
+// The overlay's copy: how it names takes, stamps, steps and runs. Plain
+// functions, so tests can check the words.
+
+import type { Entry, FileKind, Stamp, StepView, TakeView } from "@onsite/core";
+
+/** "1 file", "2 files". */
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** The file name of a path. */
+export const baseName = (path: string) => path.split("/").pop() ?? path;
+
+/** The folder of a path, with a slash at the end, or "". */
+export const dirName = (path: string) => {
+  const i = path.lastIndexOf("/");
+  return i < 0 ? "" : path.slice(0, i + 1);
+};
+
+/** The file of a stamp `"<file>:<line>:<col>"`. */
+export const fileOf = (src: string) => src.replace(/:\d+(:\d+)?$/, "");
+
+/** The line of a stamp, or "". */
+export const lineOf = (src: string) => /:(\d+)(?::\d+)?$/.exec(src)?.[1] ?? "";
+
+/** A stamp as a chip: "ProjectCard.tsx:21". */
+export function stampChip(src: string): string {
+  const line = lineOf(src);
+  return `${baseName(fileOf(src))}${line ? `:${line}` : ""}`;
+}
+
+/** Where a stamp points: "ProjectCard · src/components/ProjectCard.tsx:21". */
+export function stampWhere(s: Stamp): string {
+  const line = lineOf(s.src);
+  const at = `${fileOf(s.src)}${line ? `:${line}` : ""}`;
+  return s.comp ? `${s.comp} · ${at}` : at;
+}
+
+export const takeName = (no: number) => `Take ${no}`;
+
+/** "Take 3", "Takes 3 and 4", "Takes 3, 4 and 5". */
+export function takesName(nos: number[]): string {
+  if (nos.length === 0) return "";
+  if (nos.length === 1) return takeName(nos[0]!);
+  return `Takes ${nos.slice(0, -1).join(", ")} and ${nos.at(-1)}`;
+}
+
+/** A take's label in the take bar and menus: "Take 2", or "Take 2 · a progress ring". */
+export function takeLabel(t: TakeView, withConcept = false): string {
+  return withConcept && t.label ? `${takeName(t.no)} · ${t.label}` : takeName(t.no);
+}
+
+/** One step line: "Read ProjectCard.tsx", "ProjectCard.tsx · lines 21–27". */
+export function stepText(s: StepView, manyTakes: boolean): string {
+  if (s.tool === "src_read") return `Read ${baseName(s.path)}`;
+  if (s.tool === "src_list") return `Listed ${s.path || "the source folder"}`;
+  let lines = "";
+  if (s.from !== undefined && s.to !== undefined) {
+    if (s.from > s.to) lines = ` · removed lines at ${s.from}`;
+    else if (s.from === s.to) lines = ` · line ${s.from}`;
+    else lines = ` · lines ${s.from}–${s.to}`;
+  }
+  const take = manyTakes && s.take ? ` · ${takeName(s.take)}` : "";
+  return `${baseName(s.path)}${lines}${take}`;
+}
+
+/** "9.4 s" from two ISO times, or "". */
+export function duration(from?: string, to?: string): string {
+  const ms = Date.parse(to ?? "") - Date.parse(from ?? "");
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  return ms < 60_000
+    ? `${(ms / 1000).toFixed(1)} s`
+    : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`;
+}
+
+/** "$0.07". */
+export const cost = (usd?: number) =>
+  usd === undefined ? "" : `$${usd < 0.01 && usd > 0 ? usd.toFixed(3) : usd.toFixed(2)}`;
+
+/** The files that a set of takes touches, counted once each. */
+export function fileCount(takes: TakeView[]): number {
+  return new Set(takes.flatMap((t) => t.files.map((f) => f.path))).size;
+}
+
+/** The line under a finished run: "Take 1 · 3 files · 9.4 s · $0.07". */
+export function doneMeta(reply: Entry, ask: Entry | undefined, takes: TakeView[]): string {
+  const nos = reply.takes ?? [];
+  const made = takes.filter((t) => nos.includes(t.no));
+  const files = reply.files?.length ?? fileCount(made);
+  const parts = [nos.length ? takesName(nos) : "No take", files ? plural(files, "file") : ""];
+  parts.push(duration(ask?.at, reply.at), cost(reply.costUSD));
+  return parts.filter(Boolean).join(" · ");
+}
+
+/** The line under a stopped run. */
+export function stoppedMeta(reply: Entry, takes: TakeView[]): string {
+  const nos = reply.takes ?? [];
+  const files = fileCount(takes.filter((t) => nos.includes(t.no)));
+  if (!nos.length || !files) return "Stopped before any change";
+  const who = nos.length === 1 ? takeName(nos[0]!) : "The takes";
+  const keep = nos.length === 1 ? "keeps" : "keep";
+  return `Stopped · ${who} ${keep} the ${plural(files, "file")} written so far`;
+}
+
+/** The line of a keep, a skip or an undo in the thread. */
+export function changeLine(e: Entry): string {
+  const take = e.take ? takeName(e.take) : "the take";
+  const files = e.files?.length ?? 0;
+  if (e.kind === "keep") return `Kept ${take}${files ? ` · ${plural(files, "file")} written` : ""}`;
+  if (e.kind === "skip") return `Skipped ${take} · no file changed`;
+  return "Undone";
+}
+
+export const KIND_TITLE: Record<FileKind, string> = {
+  pages: "Pages",
+  components: "Components",
+  styles: "Styles",
+  other: "Other",
+};

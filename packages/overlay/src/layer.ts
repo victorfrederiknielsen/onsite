@@ -1,0 +1,412 @@
+// The page layer: everything the overlay draws over the app. It is a fixed
+// layer in the shadow root, above the page: the hover box, the selected
+// elements, the comment pins, the flash of a write, the take switch and
+// the hold-Alt view. It reads the app's element boxes and never sets a
+// style, a class or an attribute on the app's elements. Its colours follow
+// the page's scheme, not the panel's.
+
+import type { AltMarks, CommentView, Marks, Scheme, TakeId, TakeView } from "@onsite/core";
+import { COMP_ATTR, SRC_ATTR } from "@onsite/core";
+import { h, place, reducedMotion } from "./dom.ts";
+import { MOTION } from "./styles.ts";
+import { baseName, fileOf, stampChip, stampWhere, takeLabel, takeName } from "./words.ts";
+
+/** The most elements one stamp or selector marks. */
+export const MAX_PER_MARK = 30;
+
+/** The page's elements of a mark, without the overlay's host, `html` and `body`. */
+export function findMarked(marks: Partial<Marks>, host: Element | null, max = MAX_PER_MARK): Element[] {
+  const out = new Set<Element>();
+  const add = (list: Iterable<Element>) => {
+    let n = 0;
+    for (const el of list) {
+      if (n >= max) return;
+      if (el === document.documentElement || el === document.body || el === host || host?.contains(el)) continue;
+      out.add(el);
+      n++;
+    }
+  };
+  for (const st of marks.stamps ?? []) add(document.querySelectorAll(`[${SRC_ATTR}="${CSS.escape(st)}"]`));
+  for (const sel of marks.selectors ?? []) {
+    try {
+      add(document.querySelectorAll(sel));
+    } catch {
+      // A selector this browser does not take: it marks nothing.
+    }
+  }
+  return [...out];
+}
+
+/** The nearest stamped element at or above a node. */
+export function stamped(node: EventTarget | null): Element | null {
+  return node instanceof Element ? node.closest(`[${SRC_ATTR}]`) : null;
+}
+
+const shows = (r: DOMRect) =>
+  r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+
+/** What the layer draws, read from the overlay each time it draws. */
+export interface LayerState {
+  pageScheme: Scheme;
+  hover: Element | null;
+  pins: Element[];
+  commentTarget: Element | null;
+  comments: CommentView[];
+  /** The comments chosen for the next ask. */
+  chosen: string[];
+  /** The comment whose card is open, or "". */
+  openComment: string;
+  takes: TakeView[];
+  shown: TakeId | "";
+  /** The hold-Alt view: on, and why. */
+  alt: "off" | "held" | "pinned";
+  altMarks: AltMarks | null;
+  /** The group of takes whose version menu is open: its takes joined with spaces, or "". */
+  altMenu: string;
+  /** The panel's box, which cards keep clear of, or null when it is closed. */
+  avoid: DOMRect | null;
+}
+
+/** What the layer asks the overlay to do. */
+export interface LayerActions {
+  show(take: TakeId | ""): void;
+  toggleAltMenu(key: string): void;
+  openComment(id: string): void;
+  resolve(id: string): void;
+  chooseComment(id: string): void;
+  altKeyName(): string;
+}
+
+interface Drawn {
+  el: Element;
+  box: HTMLElement;
+  pad: number;
+  /** Placement relative to the element's box, for pins and labels. */
+  at?: (r: DOMRect, box: HTMLElement) => { left: number; top: number } | null;
+}
+
+export class PageLayer {
+  readonly root: HTMLElement;
+  private drawn: Drawn[] = [];
+  private temp: Drawn[] = [];
+  private frameId = 0;
+  private altGroups: Array<{ key: string; takes: TakeId[]; els: Element[]; label: HTMLElement }> = [];
+  private menu: HTMLElement | null = null;
+  private card: { el: Element; box: HTMLElement } | null = null;
+
+  constructor(
+    private readonly host: Element,
+    private readonly read: () => LayerState,
+    private readonly act: LayerActions,
+  ) {
+    this.root = h("div", { class: "page", "data-layer": "page", "aria-live": "off" });
+  }
+
+  /** Builds every lasting drawing again from the overlay's state. */
+  draw() {
+    const s = this.read();
+    this.root.dataset.scheme = s.pageScheme;
+    for (const d of this.drawn) d.box.remove();
+    for (const g of this.altGroups) g.label.remove();
+    this.menu?.remove();
+    this.card?.box.remove();
+    this.drawn = [];
+    this.altGroups = [];
+    this.menu = null;
+    this.card = null;
+
+    if (s.alt !== "off" && s.altMarks) this.drawAlt(s);
+
+    s.pins.forEach((el, i) => {
+      const box = h("div", { class: "box pinned" }, h("span", { class: "pinno" }, String(i + 1)));
+      this.keep({ el, box, pad: 4 });
+    });
+    if (s.commentTarget) {
+      const box = h("div", { class: "box pinned" });
+      this.keep({ el: s.commentTarget, box, pad: 4 });
+    }
+    if (s.hover && !s.pins.includes(s.hover) && s.hover !== s.commentTarget) {
+      const src = s.hover.getAttribute(SRC_ATTR) ?? "";
+      const comp = s.hover.getAttribute(COMP_ATTR);
+      const box = h(
+        "div",
+        { class: "box hover" },
+        h("span", { class: "tag" }, `${comp ? `${comp} · ` : ""}${stampChip(src)}`),
+      );
+      this.keep({ el: s.hover, box, pad: 4 });
+    }
+    this.drawCommentPins(s);
+    this.position();
+  }
+
+  private keep(d: Drawn) {
+    this.root.append(d.box);
+    this.drawn.push(d);
+  }
+
+  private drawCommentPins(s: LayerState) {
+    const perEl = new Map<Element, number>();
+    s.comments.forEach((c, i) => {
+      if (c.resolved) return;
+      const el = findMarked({ stamps: [c.stamp.src] }, this.host, 1)[0];
+      if (!el) return;
+      const stack = perEl.get(el) ?? 0;
+      perEl.set(el, stack + 1);
+      const no = i + 1;
+      const pin = h(
+        "button",
+        {
+          class: `cpin${s.chosen.includes(c.id) || s.openComment === c.id ? " on" : ""}`,
+          type: "button",
+          "aria-label": `Comment ${no}: ${c.text}`,
+          title: c.text,
+          on: {
+            click: (e) => {
+              e.stopPropagation();
+              this.act.openComment(s.openComment === c.id ? "" : c.id);
+            },
+          },
+        },
+        String(no),
+      );
+      this.keep({
+        el,
+        box: pin,
+        pad: 0,
+        at: (r) => ({ left: r.right - 36 - stack * 30, top: r.top - 12 }),
+      });
+      if (s.openComment === c.id) this.drawCard(el, c, no, s);
+    });
+  }
+
+  private drawCard(el: Element, c: CommentView, no: number, s: LayerState) {
+    const chosen = s.chosen.includes(c.id);
+    const on = c.take ? `on ${takeName(c.takeNo ?? 0)}` : "on the original";
+    const box = h(
+      "div",
+      { class: "popover", role: "dialog", "aria-label": `Comment ${no}` },
+      h("div", { class: "text" }, c.text),
+      h("div", { class: "where" }, `${stampWhere(c.stamp)} · ${on}`),
+      h(
+        "div",
+        { class: "actions" },
+        h(
+          "button",
+          { class: "btn", type: "button", on: { click: () => this.act.chooseComment(c.id) } },
+          chosen ? "Leave out of the ask" : "Add to the ask",
+        ),
+        h("button", { class: "btn ghost", type: "button", on: { click: () => this.act.resolve(c.id) } }, "Resolve"),
+      ),
+    );
+    this.root.append(box);
+    this.card = { el, box };
+  }
+
+  private drawAlt(s: LayerState) {
+    const marks = s.altMarks!;
+    const outlined = new Set<Element>();
+    for (const g of marks.groups) {
+      const els = findMarked(g, this.host);
+      if (!els.length) continue;
+      for (const el of els) {
+        if (outlined.has(el)) continue;
+        outlined.add(el);
+        this.keep({ el, box: h("div", { class: "box alt" }), pad: 4 });
+      }
+      const key = [...g.takes].sort().join(" ");
+      const stamp = g.stamps[0];
+      const what = stamp ? baseName(fileOf(stamp)) : (g.selectors[0] ?? "Styles");
+      const label = h(
+        "button",
+        {
+          class: "altlabel",
+          type: "button",
+          "aria-haspopup": "menu",
+          "aria-expanded": String(s.altMenu === key),
+          "aria-label": `Versions of ${what}`,
+          on: {
+            click: (e) => {
+              e.stopPropagation();
+              this.act.toggleAltMenu(key);
+            },
+          },
+        },
+        `${what} · ${g.takes.length + 1} versions ▾`,
+      );
+      this.root.append(label);
+      this.altGroups.push({ key, takes: g.takes, els, label });
+    }
+    const open = this.altGroups.find((g) => g.key === s.altMenu);
+    if (open) this.menu = this.root.appendChild(this.versionMenu(open.takes, s));
+  }
+
+  /** The versions of what a group of takes changed: Original and each take. */
+  private versionMenu(takes: TakeId[], s: LayerState): HTMLElement {
+    const views = takes
+      .map((id) => s.takes.find((t) => t.id === id))
+      .filter((t): t is TakeView => Boolean(t))
+      .sort((a, b) => a.no - b.no);
+    const current = takes.includes(s.shown) ? s.shown : "";
+    const item = (id: TakeId | "", label: string) =>
+      h(
+        "button",
+        {
+          type: "button",
+          role: "menuitemradio",
+          "aria-checked": String(id === current),
+          on: {
+            click: (e) => {
+              e.stopPropagation();
+              this.act.show(id);
+            },
+          },
+        },
+        h("span", null, label),
+        h("span", { class: "on" }, id === current ? "Shown" : ""),
+      );
+    return h(
+      "div",
+      { class: "menu", role: "menu", "aria-label": "Versions" },
+      item("", "Original"),
+      views.map((t) => item(t.id, takeLabel(t, true))),
+      s.alt === "held" ? h("div", { class: "hint" }, `Release ${this.act.altKeyName()} to close`) : null,
+    );
+  }
+
+  /** Moves every drawing onto its element. Cheap: it only reads boxes. */
+  position() {
+    const rects = new Map<Element, DOMRect>();
+    const rect = (el: Element) => {
+      let r = rects.get(el);
+      if (!r) {
+        r = el.isConnected ? el.getBoundingClientRect() : new DOMRect();
+        rects.set(el, r);
+      }
+      return r;
+    };
+    for (const d of [...this.drawn, ...this.temp]) {
+      const r = rect(d.el);
+      const visible = d.el.isConnected && (shows(r) || (d.at !== undefined && r.width + r.height > 0));
+      d.box.hidden = !visible;
+      if (!visible) continue;
+      if (d.at) {
+        const p = d.at(r, d.box);
+        if (!p) {
+          d.box.hidden = true;
+          continue;
+        }
+        d.box.style.left = `${Math.max(2, Math.min(p.left, innerWidth - 28))}px`;
+        d.box.style.top = `${Math.max(2, p.top)}px`;
+      } else place(d.box, r, d.pad);
+    }
+    this.positionAlt(rect);
+    if (this.card) {
+      const r = rect(this.card.el);
+      let left = Math.max(8, Math.min(r.right - 260, innerWidth - 268));
+      // Keep the card clear of the panel, which is drawn above the page layer.
+      const panel = this.read().avoid;
+      if (panel && left + 260 > panel.left) left = Math.max(8, panel.left - 268);
+      const below = r.top + 18;
+      const h0 = this.card.box.offsetHeight || 120;
+      this.card.box.style.left = `${left}px`;
+      this.card.box.style.top = `${Math.max(8, Math.min(below, innerHeight - h0 - 8))}px`;
+    }
+  }
+
+  private positionAlt(rect: (el: Element) => DOMRect) {
+    const placed: Array<{ left: number; top: number; right: number }> = [];
+    let menuAt: { left: number; top: number } | null = null;
+    const open = this.read().altMenu;
+    for (const g of this.altGroups) {
+      // The group's first element on screen: top first, then left.
+      let first: DOMRect | null = null;
+      for (const el of g.els) {
+        const r = rect(el);
+        if (!shows(r)) continue;
+        if (!first || r.top < first.top - 1 || (Math.abs(r.top - first.top) <= 1 && r.left < first.left)) first = r;
+      }
+      g.label.hidden = !first;
+      if (!first) continue;
+      const w = g.label.offsetWidth || 160;
+      const left = Math.max(2, Math.min(first.right + 4 - w, innerWidth - w - 2));
+      let top = first.top - 34 < 2 ? first.top + 6 : first.top - 34;
+      // Move down past labels already placed on the same spot.
+      for (
+        let k = 0;
+        k < 8 && placed.some((p) => Math.abs(p.top - top) < 26 && left < p.right && left + w > p.left);
+        k++
+      )
+        top += 28;
+      placed.push({ left, top, right: left + w });
+      g.label.style.left = `${left}px`;
+      g.label.style.top = `${top}px`;
+      if (g.key === open) menuAt = { left: left + w - 220, top: top + 28 };
+    }
+    if (this.menu) {
+      this.menu.hidden = !menuAt;
+      if (menuAt) {
+        const h0 = this.menu.offsetHeight || 140;
+        this.menu.style.left = `${Math.max(2, Math.min(menuAt.left, innerWidth - 224))}px`;
+        this.menu.style.top = `${Math.max(2, Math.min(menuAt.top, innerHeight - h0 - 4))}px`;
+      }
+    }
+  }
+
+  /** Moves the drawings on the next frame. Many calls in one frame move them once. */
+  schedule() {
+    if (this.frameId) return;
+    this.frameId = requestAnimationFrame(() => {
+      this.frameId = 0;
+      this.position();
+    });
+  }
+
+  /** True when something is drawn that must follow the page. */
+  busy(): boolean {
+    return this.drawn.length > 0 || this.temp.length > 0;
+  }
+
+  /**
+   * Flashes the elements of a write once, in the mark colour: an outline
+   * and tint that fade in 720 ms, with an "updated" tag on the first. With
+   * reduced motion, a still outline for 0.9 s.
+   */
+  flash(marks: Marks): number {
+    const still = reducedMotion();
+    const els = findMarked(marks, this.host).filter((el) => shows(el.getBoundingClientRect()) || !hasLayout());
+    els.forEach((el, i) => {
+      const box = h(
+        "div",
+        { class: "box flash", "data-flash": "" },
+        i === 0 ? h("span", { class: "updated" }, "updated") : null,
+      );
+      this.addTemp({ el, box, pad: 6 }, still ? MOTION.stillFlash : MOTION.flash);
+    });
+    this.position();
+    return els.length;
+  }
+
+  /** Hides the seam of a take switch: a short unblur over the switched elements. Nothing with reduced motion. */
+  swap(els: Element[]) {
+    if (reducedMotion()) return;
+    for (const el of els.slice(0, MAX_PER_MARK)) {
+      this.addTemp({ el, box: h("div", { class: "box swap" }), pad: 4 }, MOTION.swap);
+    }
+    this.position();
+  }
+
+  private addTemp(d: Drawn, ms: number) {
+    this.root.append(d.box);
+    this.temp.push(d);
+    setTimeout(() => {
+      d.box.remove();
+      this.temp = this.temp.filter((x) => x !== d);
+    }, ms + 40);
+  }
+}
+
+/** False in a DOM with no layout (tests): every box is zero there. */
+function hasLayout(): boolean {
+  const r = document.documentElement.getBoundingClientRect();
+  return r.width > 0 || r.height > 0;
+}

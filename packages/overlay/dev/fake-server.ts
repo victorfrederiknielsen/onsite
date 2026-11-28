@@ -247,6 +247,7 @@ export class FakeOnsite {
         '       <div className="card-meta">',
         "-        <span>{budget}</span>",
         '+        <div className="budget-bar" aria-label="Budget used">',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the line is JSX source in a diff, not a template.
         "+          <span style={{ width: `${pct}%` }} />",
         "+        </div>",
         '+        <span className="budget-left">{left} left</span>',
@@ -393,6 +394,50 @@ export class FakeOnsite {
   close() {
     if (this.timer) clearTimeout(this.timer);
   }
+
+  /**
+   * Answers one request as the HTTP middleware does: `path` is the part
+   * after /__onsite/, `input` the query parameters of a GET or the body of
+   * a POST.
+   */
+  async handle(method: string, path: string, input: unknown): Promise<{ status: number; body: unknown }> {
+    const key = `${method} ${path}` as RouteKey;
+    const handler = this.routes[key] as Handler<RouteKey> | undefined;
+    if (!handler) return { status: 404, body: { error: { code: "not_found", message: `no route ${key}` } } };
+    try {
+      return { status: 200, body: await handler(input as never) };
+    } catch (e) {
+      if (e instanceof Refusal) return { status: e.status, body: e.body };
+      return { status: 500, body: { error: { code: "internal", message: (e as Error).message } } };
+    }
+  }
+}
+
+/** A fetch that answers /__onsite/ requests from a FakeOnsite, for tests in happy-dom. */
+export function fakeFetch(fake: FakeOnsite): typeof fetch {
+  return async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), "http://localhost");
+    const method = init?.method ?? "GET";
+    const body = method === "GET" ? Object.fromEntries(url.searchParams) : JSON.parse(String(init?.body ?? "{}"));
+    const out = await fake.handle(method, url.pathname.slice("/__onsite/".length), body);
+    return new Response(JSON.stringify(out.body), {
+      status: out.status,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+}
+
+/** A stand-in for Vite's hot context: `emit` plays an event to the listeners. */
+export class FakeHot {
+  private readonly listeners = new Map<string, Array<(data: unknown) => void>>();
+  on(event: string, cb: (data: unknown) => void) {
+    const list = this.listeners.get(event) ?? [];
+    list.push(cb);
+    this.listeners.set(event, list);
+  }
+  emit(event: string, data?: unknown) {
+    for (const cb of this.listeners.get(event) ?? []) cb(data);
+  }
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -424,23 +469,30 @@ export function fakeOnsite(opts: FakeServerOptions): Plugin {
       return id === "/__onsite/overlay.js" ? opts.entry : null;
     },
     configureServer(server: ViteDevServer) {
-      // The cast: Vite types custom events through its own CustomEventMap.
-      fake = new FakeOnsite((event, data) => server.ws.send(event as string, data as never), opts.pace, opts.initial);
+      fake = new FakeOnsite(
+        (event, data) => {
+          // The real plugin sends a flash after Vite's HMR update of the write.
+          // The fake has no module to update: an empty update makes Vite's
+          // client fire vite:afterUpdate, so the overlay flashes at once.
+          if (event === "onsite:flash") server.ws.send({ type: "update", updates: [] });
+          // The cast: Vite types custom events through its own CustomEventMap.
+          server.ws.send(event as string, data as never);
+        },
+        opts.pace,
+        opts.initial,
+      );
       server.httpServer?.on("close", () => fake?.close());
       server.middlewares.use((req, res, next) => {
         const url = new URL(req.url ?? "/", "http://x");
         if (!url.pathname.startsWith("/__onsite/") || url.pathname === "/__onsite/overlay.js") return next();
-        const key = `${req.method} ${url.pathname.slice("/__onsite/".length)}` as RouteKey;
-        const handler = fake?.routes[key] as Handler<RouteKey> | undefined;
-        if (!handler) return json(res, 404, { error: { code: "not_found", message: `no route ${key}` } });
         void (async () => {
           try {
             const input =
               req.method === "GET" ? Object.fromEntries(url.searchParams) : JSON.parse((await readBody(req)) || "{}");
-            json(res, 200, await handler(input as never));
+            const out = await fake!.handle(req.method ?? "GET", url.pathname.slice("/__onsite/".length), input);
+            json(res, out.status, out.body);
           } catch (e) {
-            if (e instanceof Refusal) json(res, e.status, e.body);
-            else json(res, 500, { error: { code: "internal", message: (e as Error).message } });
+            json(res, 400, { error: { code: "bad_request", message: (e as Error).message } });
           }
         })();
       });
