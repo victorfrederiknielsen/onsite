@@ -1,5 +1,24 @@
+import { useEffect, useRef } from "react";
+
 import { navGroups } from "./nav";
 import { ResetPlayground } from "./ResetPlayground";
+
+/**
+ * On a phone the links sit in one row that scrolls sideways. This keeps the
+ * current page's link in view. It scrolls the row only, never the page.
+ */
+function useActiveInView(active: string) {
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const row = nav.current;
+    const link = row?.querySelector<HTMLElement>(`[data-nav="${active}"]`);
+    if (!row || !link || row.scrollWidth <= row.clientWidth) return;
+    const box = link.getBoundingClientRect();
+    const view = row.getBoundingClientRect();
+    if (box.left < view.left || box.right > view.right) row.scrollLeft += box.left - view.left - 16;
+  }, [active]);
+  return nav;
+}
 
 function Brand() {
   return (
@@ -30,10 +49,11 @@ function Brand() {
 
 /* Take 2: dark accent sidebar with icons, content on a raised canvas. */
 export function Sidebar({ active, theme, onTheme }: { active: string; theme: string; onTheme: () => void }) {
+  const nav = useActiveInView(active);
   return (
     <aside className="sidebar">
       <Brand />
-      <nav className="side-nav" aria-label="Main">
+      <nav ref={nav} className="side-nav" aria-label="Main">
         {navGroups.map((g) => (
           <div key={g.label} className="side-group">
             <div className="side-label">{g.label}</div>
@@ -42,6 +62,7 @@ export function Sidebar({ active, theme, onTheme }: { active: string; theme: str
               return (
                 <a
                   key={item.id}
+                  data-nav={item.id}
                   href={item.href}
                   aria-current={on ? "page" : undefined}
                   className={on ? "side-link active" : "side-link"}

@@ -83,7 +83,9 @@ export function RecordPaymentModal({
           </label>
         </div>
         <label>
-          Note <span className="muted">(optional)</span>
+          <span>
+            Note <span className="muted">(optional)</span>
+          </span>
           <textarea name="note" rows={2} placeholder="Reference from the bank statement" />
         </label>
       </form>

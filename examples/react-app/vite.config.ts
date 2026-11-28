@@ -1,7 +1,7 @@
 import onsite from "@onsite/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { playground } from "./playground";
+import { playground } from "./playground.ts";
 
 export default defineConfig({
   // onsite() comes first: it stamps the JSX before the React plugin compiles it.
