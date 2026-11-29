@@ -583,7 +583,7 @@ export function renderNoteCard(f: FrameRun, take: TakeView): HTMLElement {
   return h(
     "div",
     { class: "popover notecard", role: "dialog", "aria-label": `Note on ${takeName(take.no)}`, "data-notecard": f.run },
-    h("div", { class: "head" }, takeLabel(take, true)),
+    h("div", { class: "notehead" }, takeLabel(take, true)),
     h("div", { class: "text" }, take.note ?? ""),
   );
 }

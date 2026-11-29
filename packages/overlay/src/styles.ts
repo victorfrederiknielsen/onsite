@@ -486,8 +486,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .notepin svg { width: 13px; height: 13px; }
 .notepin:hover, .notepin.on { box-shadow: 0 0 0 3px var(--os-mark-tint), var(--os-shadow-sm); }
 .notepin:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
-.notecard .head { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; overflow-wrap: anywhere; }
-.notecard .head::before { content: ""; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--os-mark); }
+.notehead { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; line-height: 16px; overflow-wrap: anywhere; }
+.notehead::before { content: ""; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--os-mark); }
 /* The question card (question.ts): asks before a stale take shows */
 .question { position: fixed; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 10px; background: var(--os-panel);
   border: 1px solid var(--os-line); box-shadow: var(--os-shadow); color: var(--os-ink); pointer-events: auto; z-index: 1;

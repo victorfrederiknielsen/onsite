@@ -105,7 +105,7 @@ describe("the note of a take", () => {
 
     pin.click();
     await until(() => $(".notecard") !== null);
-    expect($(".notecard .head")?.textContent).toBe("Take 1 · a bar");
+    expect($(".notecard .notehead")?.textContent).toBe("Take 1 · a bar");
     expect($(".notecard .text")?.textContent).toBe(
       "A bar fills as the budget is used, so the amount left shows at a glance.",
     );
@@ -114,7 +114,7 @@ describe("the note of a take", () => {
 
     // Switching the take switches the note; the agent's text stays text.
     $$(".framebar [data-take]")[1]!.click();
-    await until(() => $(".notecard .head")?.textContent === "Take 2 · a ring");
+    await until(() => $(".notecard .notehead")?.textContent === "Take 2 · a ring");
     expect($(".notecard .text")?.textContent).toBe(EVIL);
     expect($(".notecard img")).toBeNull();
 
@@ -182,7 +182,7 @@ describe("the note of a take", () => {
     await until(() => o!.thread.running === "" && $(".framebar") !== null, 5000);
     $(".notepin")!.click();
     await until(() => $(".notecard") !== null);
-    expect($(".notecard .head")?.textContent).toBe("Take 1 · a budget bar");
+    expect($(".notecard .notehead")?.textContent).toBe("Take 1 · a budget bar");
     expect($(".notecard .text")?.textContent).toBe(FAKE_NOTES[0]);
   });
 });
