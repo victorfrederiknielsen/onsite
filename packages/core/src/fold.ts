@@ -39,16 +39,44 @@ interface Building {
   stats?: FileStat[];
 }
 
-/** Reads "Take N: <concept>" lines of a takes reply. */
-const LABEL = /^\s*\**take\s+(\d+)\**\s*[:.—-]\s*(.+?)\s*$/gim;
+/**
+ * Reads "Take N: <concept>" lines of a takes reply. The line may start with
+ * a list mark or a heading mark, and "Take N" may be bold.
+ */
+const LABEL = /^[ \t]*(?:[-*+>][ \t]+|#{1,6}[ \t]+|\d+[.)][ \t]+)?[*_]*take[ \t]+(\d+)[*_]*[ \t]*[:.—–-](.*)$/gim;
 /** Reads "<file>:<line>:<col>". */
 const STAMP = /^(.+):(\d+):(\d+)$/;
 
-/** The concept of each take in a takes reply. */
+/** The longest label, in characters. */
+export const MAX_LABEL = 80;
+
+/**
+ * A short label from the rest of a "Take N:" line: no Markdown marks, and
+ * it ends at " — ", at a period or at MAX_LABEL characters.
+ */
+function concept(rest: string): string {
+  let s = rest
+    .replace(/\*\*|__|~~|[*`]/g, "")
+    .split(/\s[—–]\s|\s--\s/)[0]!
+    .split(/\.(?:\s|$)/)[0]!
+    .replace(/^[\s:—–-]+|[\s:;,—–-]+$/g, "")
+    .replace(/\s+/g, " ");
+  if (s.length > MAX_LABEL) {
+    const cut = s.slice(0, MAX_LABEL - 1);
+    const space = cut.lastIndexOf(" ");
+    s = `${(space > MAX_LABEL / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  }
+  return s;
+}
+
+/** The concept of each take in a takes reply. The first "Take N:" line with a concept wins. */
 export function labels(reply: string): Map<number, string> {
   const out = new Map<number, string>();
   for (const m of reply.matchAll(LABEL)) {
-    out.set(Number(m[1]), m[2]!.replace(/^[* ]+|[* ]+$/g, ""));
+    const n = Number(m[1]);
+    if (out.has(n)) continue;
+    const label = concept(m[2]!);
+    if (label) out.set(n, label);
   }
   return out;
 }

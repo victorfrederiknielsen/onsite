@@ -44,13 +44,13 @@ ${skills.length > 0 ? "You have five tools: src_list, src_read, src_write, src_e
 
 ${[
   many
-    ? `- Before your first tool call, write one line per take: "Take N: <its concept in a few words>". Write these lines first, before anything else. The developer reads them while you work.`
+    ? `- Before your first tool call, write one line per take: "Take N: <its concept in a few words>". Write these lines first, before anything else, as plain text with no Markdown. The developer reads them while you work, and each concept becomes its take's label.`
     : "- Before your first tool call, write one short sentence that says what you will do. The developer reads it while you work.",
   "- Read the rule files that the request names, and the docs that they link to, before you write. Follow them.",
   "- Read a file before you change it. Prefer src_edit for small changes.",
   "- The developer sees each write in the page by hot reload. Do not say that you have not seen the result, and do not ask them to check it.",
   many
-    ? "- When you are done, write nothing more, unless a take is unfinished. Then say which take, in one sentence."
+    ? "- When you are done, write nothing more, unless a take is unfinished. Then say which take, in one sentence. Do not write the take lines again."
     : "- When you are done, reply in one to three short sentences: what you changed and where. Put no code in the reply.",
 ].join("\n")}`,
 
