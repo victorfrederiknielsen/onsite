@@ -63,13 +63,17 @@ npm i -D @onsite/vite
 
 1. Hold <kbd>⌥ Option</kbd> (<kbd>Alt</kbd>) and click an element to select it. A quick chat opens beside it. <kbd>⌥</kbd>-click more elements to give more context.
 2. Type what you want, such as "make the budget easier to read at a glance".
-3. Press <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd>, or choose **Takes** to get two or three different options.
+3. Press <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd>, or choose the arrow. For two or three different options, choose the takes button (the stack with ×1) first: each click steps 1, 2, 3.
 
-A frame on the element shows each step while the agent works. For more room, open the quick chat in the full chat with ↗ or <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧ Shift</kbd> + <kbd>Enter</kbd>. Your draft and selection come along. With the panel open, <kbd>⌥</kbd>-click adds elements to the panel.
+The chat is one round box. Its buttons show only an icon: takes, **Pin as comment**, **Stop** while a run works, and **Send** (the arrow) or **Queue**. Point at a button, or move to it with <kbd>Tab</kbd>, to see its name, its keys, and what it acts on, such as the take your ask builds on.
+
+The quick chat sits just under the element, or above it when there is no room below. With two or more elements, or a comment you added to the ask, their chips ride on a tab that joins the element's outline. Choose × on a chip to leave it out.
+
+A frame on the element shows each step while the agent works. For more room, open the quick chat in the full chat with <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧ Shift</kbd> + <kbd>Enter</kbd>, or tap <kbd>⌥</kbd> twice. Your draft and selection come along. <kbd>Esc</kbd> or a click outside closes the quick chat; the draft stays. With the panel open, <kbd>⌥</kbd>-click adds elements to the panel.
 
 ### Ask again while the agent works
 
-Ask while a run works, and the new ask waits in a queue: the Send button reads **Queue**. Up to three asks wait, first in, first out. Each one starts when the run before it ends. It builds on the take of the elements you selected (see [Compare, keep or skip](#compare-keep-or-skip)), if that take's run had finished; else it starts from the files on disk. That take stays open until the ask starts: keep or skip it after.
+Ask while a run works, and the new ask waits in a queue: the Send button turns into **Queue** (a list with a plus). When three asks wait, Queue is off, and its tooltip says why. Up to three asks wait, first in, first out. Each one starts when the run before it ends. It builds on the take of the elements you selected (see [Compare, keep or skip](#compare-keep-or-skip)), if that take's run had finished; else it starts from the files on disk. That take stays open until the ask starts: keep or skip it after.
 
 - A waiting element shows a faint dashed frame and its place, such as "Queued · next". Choose × on the frame, or **Cancel** in the chat, to cancel it.
 - While a run works, you can still switch, keep and skip the takes of other asks. A keep waits only for a file that the working run has read or written.
@@ -83,7 +87,7 @@ Ask while a run works, and the new ask waits in a queue: the Send button reads *
 - **Show the original everywhere** in the Onsite menu shows your code on disk for every ask at once. Press it again, now named **Show the takes again**, to bring back the take that each ask showed.
 - **Hold ⌥** to see every element that a take changed. Click a label to switch versions right there. **Original** in that menu shows the original for every ask that changed those elements.
 - **Keep** writes the take to your files. **Skip** drops it. **Undo** puts back your last keep or skip. A keep ends its own ask; your other asks keep their takes. A take of another ask that changes a kept file was made on the old code, so its ask shows the original.
-- Ask again while takes show, and the next take builds on the take of the elements you selected: the take that the page shows for their files. When you select elements of two asks, it builds on the newer ask's take, and the chat says so, such as "On Take 1 of ask 2, the newer ask". When no shown take changes the selected elements' files, it builds on the take that showed last.
+- Ask again while takes show, and the next take builds on the take of the elements you selected: the take that the page shows for their files. When you select elements of two asks, it builds on the newer ask's take, and the Send button's tooltip says so, such as "On Take 1 of ask 2, the newer ask". When no shown take changes the selected elements' files, it builds on the take that showed last.
 
 ### Comment
 
@@ -93,7 +97,7 @@ A comment is a note that you pin on an element for later. It starts no run.
 2. Type the note.
 3. Choose **Pin as comment**, or press <kbd>⌥</kbd> + <kbd>Enter</kbd>. The quick chat closes, and a numbered pin stays on the element.
 
-The panel's chat has **Pin as comment** too. With more than one element selected, the comment pins on the first one, and the chat says which. A comment works while a run works: it never waits in the queue.
+The panel's chat has **Pin as comment** too. With more than one element selected, the comment pins on the first one, and the button's tooltip says which. A comment works while a run works: it never waits in the queue.
 
 Click a pin to read the comment. Choose **Add to the ask** to send it with your next ask, or **Resolve** when it is done. Comments stay across reloads. The **Changes** view lists them, and you can put them in an export.
 
@@ -133,8 +137,9 @@ Turn each skill on or off in the Onsite menu. The agent sees the name and descri
 | <kbd>←</kbd> / <kbd>→</kbd> on a frame's bar | Switch between the takes |
 | <kbd>O</kbd> on a frame's bar | Show the original, or go back to the chosen take |
 | <kbd>Enter</kbd> on a frame's bar | Keep the chosen take |
-| <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Send |
+| <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Send, or Queue while a run works |
 | <kbd>⌥</kbd> + <kbd>Enter</kbd> | Pin the chat's text as a comment on the selected element |
+| <kbd>Tab</kbd> in the chat | Move to the chat's buttons; each one shows its name and keys |
 | <kbd>Esc</kbd> | Leave a mode, close the quick chat, or close the panel |
 
 ## API
