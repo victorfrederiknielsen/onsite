@@ -80,7 +80,8 @@ Ask while a run works, and the new ask waits in a queue: the Send button reads *
 - **Each ask shows one of its takes**, at the same time as your other asks. Ask about a card and then about a chart, and the page shows both changes.
 - **Switch** between the takes of an ask: each ask numbers its takes 1, 2, 3. **Original** is a toggle apart from them: press it to see that ask's part of your code as it is on disk, and press it again to go back to the take you chose. Your other asks keep what they show. When more than one ask has takes, ‹ and › in the chat's take bar move between asks. Your page keeps its state, such as text in a form.
 - When two asks change the same file, the page shows the newer ask's version of that file. The older ask's bar says which ask holds the file, such as "Ask 2 holds styles.css".
-- **Hold ⌥** to see every element that a take changed. Click a label to switch versions right there.
+- **Show the original everywhere** in the Onsite menu shows your code on disk for every ask at once. Press it again, now named **Show the takes again**, to bring back the take that each ask showed.
+- **Hold ⌥** to see every element that a take changed. Click a label to switch versions right there. **Original** in that menu shows the original for every ask that changed those elements.
 - **Keep** writes the take to your files. **Skip** drops it. **Undo** puts back your last keep or skip. A keep ends its own ask; your other asks keep their takes. A take of another ask that changes a kept file was made on the old code, so its ask shows the original.
 - Ask again while a take shows, and the next take builds on the take that showed last.
 
@@ -121,7 +122,7 @@ Turn each skill on or off in the Onsite menu. The agent sees the name and descri
 | Hold <kbd>⌥</kbd> | Show what the takes changed |
 | <kbd>C</kbd> | Comment mode (panel open) |
 | <kbd>⇧</kbd> + arrow key | Move Onsite to the next corner or middle (Onsite button or panel header focused) |
-| Right-click the Onsite button, or **⋯** | Open the menu: Changes, Export, Skills, Presets, Settings, Hide icon |
+| Right-click the Onsite button, or **⋯** | Open the menu: Changes, Export, Show the original everywhere, Skills, Presets, Settings, Hide icon |
 | <kbd>←</kbd> / <kbd>→</kbd> on a frame's bar | Switch between the takes |
 | <kbd>O</kbd> on a frame's bar | Show the original, or go back to the chosen take |
 | <kbd>Enter</kbd> on a frame's bar | Keep the chosen take |
@@ -219,10 +220,10 @@ Your code and page content go to Claude through your own account when you ask fo
 
 ## Limits
 
-- While a take shows, a hand edit to one of its files makes the take stale: its ask shows the original, with your edit. Ask again to redo the take on the new code.
+- While a take shows, a hand edit to one of its files makes the take stale: its ask shows the original, with your edit. Ask again to redo the take on the new code. To show the stale take anyway, choose it: a small card says that it was made on older code, and **Show anyway** shows it. **Cancel**, <kbd>Esc</kbd> or a click outside the card keeps the original.
 - One agent run works at a time. Asks you send meanwhile wait in a queue of up to three, and start in order.
 - Each ask shows one take. When two asks change the same file, only the newer ask's version of that file shows. Onsite does not merge them.
-- An ask that you send while takes show builds on the take that showed last, not on every shown take. To start a new ask from your files on disk, press **Original** for each ask first.
+- An ask that you send while takes show builds on the take that showed last, not on every shown take. To start a new ask from your files on disk, choose **Show the original everywhere** in the Onsite menu first.
 - An ask that waits in the queue never builds on a take of a run that is still working or waiting. It starts from your files on disk then.
 
 ## Contributing
