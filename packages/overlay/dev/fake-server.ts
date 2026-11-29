@@ -34,6 +34,7 @@ import type {
 import {
   BUILTIN_PRESETS,
   type InfoResponse,
+  MAX_QUEUE,
   MAX_TAKES,
   type Preset,
   type PresetRequest,
@@ -166,6 +167,8 @@ export class FakeOnsite {
   private ids = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private changes: Array<{ id: string; kind: "keep" | "skip"; take: string; prev: TakeView["state"][] }> = [];
+  /** The take count of each ask that waits. */
+  private readonly counts = new Map<string, number>();
 
   constructor(
     private readonly send: <E extends WsEventName>(event: E, data: WsEvents[E]) => void,
@@ -196,7 +199,10 @@ export class FakeOnsite {
   readonly routes: { [K in RouteKey]: Handler<K> } = {
     "GET state": () => structuredClone(this.state),
     "POST ask": (req: AskRequest) => {
-      if (this.state.running) throw refuse(409, "busy", "Another change is running. Wait for it.");
+      // While a run works, the ask waits its turn, as in the core (T-016).
+      const queued = Boolean(this.state.running) || (this.state.queue?.length ?? 0) > 0;
+      if (queued && (this.state.queue?.length ?? 0) >= MAX_QUEUE)
+        throw refuse(409, "busy", `${MAX_QUEUE} asks wait already.`);
       const run = this.id("r");
       const count = Math.max(1, Math.min(req.count ?? 1, 3));
       this.entry({
@@ -208,10 +214,24 @@ export class FakeOnsite {
         steps: [],
         ...(req.comments?.length ? { comments: req.comments } : {}),
       });
+      if (queued) {
+        this.state.queue = [...(this.state.queue ?? []), run];
+        this.counts.set(run, count);
+        this.push();
+        return { run, queued: this.state.queue.length };
+      }
       this.state.running = run;
       this.push();
       this.script(run, count);
       return { run };
+    },
+    "POST cancel": (req) => {
+      if (!this.state.queue?.includes(req.run)) throw refuse(409, "not_queued", "This ask does not wait.");
+      this.state.queue = this.state.queue.filter((r) => r !== req.run);
+      if (!this.state.queue.length) delete this.state.queue;
+      this.entry({ id: req.run, who: "error", text: "You canceled this ask before it started." });
+      this.push();
+      return {};
     },
     "POST stop": (req) => {
       if (this.state.running !== req.run) throw refuse(409, "not_running", "This run is not working.");
@@ -447,7 +467,7 @@ export class FakeOnsite {
       const id = takeIds[n - 1]!;
       let take = this.state.takes.find((t) => t.id === id);
       if (!take) {
-        take = { id, no: this.state.takes.length + 1, of: run, state: "open", files: [] };
+        take = { id, no: n, of: run, state: "open", files: [] };
         this.state.takes.push(take);
         if (n === 1) this.state.shown = id;
       }
@@ -521,6 +541,16 @@ export class FakeOnsite {
     this.state.entries.push(reply);
     this.state.running = "";
     delete this.state.live;
+    // The next ask that waits starts.
+    const next = this.state.queue?.[0];
+    if (next) {
+      this.state.queue = this.state.queue!.slice(1);
+      if (!this.state.queue.length) delete this.state.queue;
+      this.state.running = next;
+      this.push();
+      this.script(next, this.counts.get(next) ?? 1);
+      return;
+    }
     this.push();
   }
 

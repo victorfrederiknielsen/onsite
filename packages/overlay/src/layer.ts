@@ -18,6 +18,7 @@ import {
   type FrameRun,
   renderFoldTag,
   renderFrameBar,
+  renderQueueTag,
   renderWorkTag,
   runMarks,
 } from "./frames.ts";
@@ -229,7 +230,8 @@ export class PageLayer {
         this.seen.set(f.run, seen);
       }
       for (const el of els) {
-        const cls = `box frame ${f.running ? "working" : "done"}${seen.has(el) ? "" : " fresh"}`;
+        const kind = f.running ? "working" : f.queued ? "queued" : "done";
+        const cls = `box frame ${kind}${seen.has(el) ? "" : " fresh"}`;
         const box = h("div", { class: cls, "data-frame": f.run });
         if (f.running) box.style.animationDelay = delay;
         seen.add(el);
@@ -237,9 +239,11 @@ export class PageLayer {
       }
       const ctl = f.running
         ? renderWorkTag(f)
-        : f.run === s.barRun
-          ? renderFrameBar(f, s.shown, s.picked, s.busy, this.act)
-          : renderFoldTag(f, this.act);
+        : f.queued
+          ? renderQueueTag(f, this.act)
+          : f.run === s.barRun
+            ? renderFrameBar(f, s.shown, s.picked, s.busy, this.act)
+            : renderFoldTag(f, this.act);
       this.root.append(ctl);
       this.frames.push({ run: f.run, els, main, ctl });
     }

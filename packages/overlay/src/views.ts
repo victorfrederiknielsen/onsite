@@ -4,6 +4,7 @@
 // ("Prototype"). Text from the server goes in as text, never as HTML.
 
 import type { ChangedFile, Entry } from "@onsite/core";
+import { MAX_QUEUE } from "@onsite/core";
 import { altKey, h, isMac, svg } from "./dom.ts";
 import { type FrameActions, renderTakeSwitch } from "./frames.ts";
 import { ICONS, mark } from "./icons.ts";
@@ -16,6 +17,7 @@ import {
   doneMeta,
   KIND_TITLE,
   plural,
+  queuedTag,
   stampChip,
   stampWhere,
   stepText,
@@ -37,7 +39,12 @@ import {
 export function renderDock(o: Overlay): HTMLElement[] {
   const running = Boolean(o.thread.running);
   const waiting = o.openTakes().length;
-  const state = running ? " · working" : waiting ? ` · ${plural(waiting, "take")} to keep or skip` : "";
+  const queued = o.thread.queue?.length ?? 0;
+  const state = running
+    ? ` · working${queued ? `, ${queued} waiting` : ""}`
+    : waiting
+      ? ` · ${plural(waiting, "take")} to keep or skip`
+      : "";
   const label = o.open ? "Close Onsite · drag to move" : `Open Onsite${state} · drag to move`;
   const dock = h(
     "button",
@@ -62,7 +69,12 @@ export function renderDock(o: Overlay): HTMLElement[] {
       },
     },
     svg(mark(26, 2.8, running)),
-    !running && waiting ? h("span", { class: "badge", "aria-hidden": "true" }, String(waiting)) : null,
+    // While a run works, the badge counts the runs that work and wait; after it, the takes to keep or skip.
+    running && queued
+      ? h("span", { class: "badge", "aria-hidden": "true", title: `1 working, ${queued} waiting` }, String(queued + 1))
+      : !running && waiting
+        ? h("span", { class: "badge", "aria-hidden": "true" }, String(waiting))
+        : null,
   );
   return [dock, renderMenuButton(o, "dockmore")];
 }
@@ -348,7 +360,24 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
   }
 
   const status = h("div", { class: "status", role: running ? "status" : null });
-  if (running) {
+  const place = o.thread.queue?.indexOf(ask.id) ?? -1;
+  if (place >= 0) {
+    status.classList.add("queued");
+    status.append(
+      h("span", { class: "qdot", "aria-hidden": "true" }),
+      h("span", null, queuedTag(place)),
+      h(
+        "button",
+        {
+          class: "link",
+          type: "button",
+          "data-cancel": ask.id,
+          on: { click: () => void o.cancel(ask.id) },
+        },
+        "Cancel",
+      ),
+    );
+  } else if (running) {
     const writes = steps.filter((s) => s.take);
     const no = writes.at(-1)?.take ?? nextTakeNo(o);
     status.append(h("span", { class: "spin", "aria-hidden": "true" }), h("span", null, `Working on ${takeName(no)}`));
@@ -719,6 +748,7 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
     skip: (t) => void o.skip(t),
     hideFrame: (r) => o.hideFrame(r),
     openFrame: (r) => o.openFrame(r),
+    cancel: (r) => void o.cancel(r),
   };
   const bar = h(
     "div",
@@ -794,7 +824,9 @@ function renderComposer(o: Overlay): HTMLElement {
       : commenting
         ? "Comments start no run"
         : running
-          ? "Working…"
+          ? o.queueFull()
+            ? `${MAX_QUEUE} asks wait already`
+            : `${send} to queue · it starts when the run before it ends`
           : shown
             ? `On ${takeName(shown.no)}`
             : `${send} to send`;
@@ -832,17 +864,32 @@ function renderComposer(o: Overlay): HTMLElement {
       ),
     );
   } else if (running) {
+    // A run works: Stop ends it, and a new ask waits its turn in the queue.
     bar.append(
       h(
         "button",
         {
-          class: "btn",
+          class: "btn ghost",
           type: "button",
           title: "Stop the agent. The takes keep what it wrote.",
+          "data-stop": "",
           on: { click: () => void o.stop() },
         },
         h("span", { class: "stopdot", "aria-hidden": "true" }),
         "Stop",
+      ),
+      takes,
+      h(
+        "button",
+        {
+          class: "btn primary",
+          type: "button",
+          "data-send": "",
+          title: "Waits until the run before it ends, then starts",
+          disabled: !o.canSend(),
+          on: { click: () => void o.send() },
+        },
+        "Queue",
       ),
     );
   } else {

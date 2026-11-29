@@ -67,6 +67,14 @@ npm i -D @onsite/vite
 
 A frame on the element shows each step while the agent works. For more room, open the quick chat in the full chat with ↗ or <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧ Shift</kbd> + <kbd>Enter</kbd>. Your draft and selection come along. With the panel open, <kbd>⌥</kbd>-click adds elements to the panel.
 
+### Ask again while the agent works
+
+Ask while a run works, and the new ask waits in a queue: the Send button reads **Queue**. Up to three asks wait, first in, first out. Each one starts when the run before it ends, from the files on disk at that moment.
+
+- A waiting element shows a faint dashed frame and its place, such as "Queued · next". Choose × on the frame, or **Cancel** in the chat, to cancel it.
+- While a run works, you can still switch, keep and skip the takes of other asks. A keep waits only for a file that the working run has read or written.
+- **Stop** ends only the run that works. The next ask then starts.
+
 ### Compare, keep or skip
 
 - **Switch** between the takes of an ask: each ask numbers its takes 1, 2, 3. **Original** is a toggle apart from them: press it to see your code as it is on disk, and press it again to go back to the take you chose. Your page keeps its state, such as text in a form.

@@ -28,11 +28,12 @@ let o: Overlay | null = null;
 let fake: FakeOnsite;
 let hot: FakeHot;
 
-function mount(initial?: ThreadState) {
+/** Mounts the overlay on the fake server. `pace` is the time of each scripted step of a run, in milliseconds. */
+function mount(initial?: ThreadState, pace = 2) {
   hot = new FakeHot();
   fake = new FakeOnsite(
     <E extends WsEventName>(event: E, data: WsEvents[E]) => queueMicrotask(() => hot.emit(event, data)),
-    2,
+    pace,
     initial,
   );
   o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20 });
@@ -865,5 +866,66 @@ describe("the quick chat", () => {
     expect(o!.open).toBe(true);
     expect($("[data-quick]")).toBeNull();
     expect(o!.pins).toHaveLength(1);
+  });
+});
+
+describe("the queue", () => {
+  const altClick = (el: Element) =>
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
+  const budget = () => document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
+  const typeAndSend = async (text: string) => {
+    o!.textarea.value = text;
+    o!.textarea.dispatchEvent(new Event("input"));
+    await o!.send();
+  };
+
+  it("queues an ask while a run works, frames its element, and starts it when the run ends", async () => {
+    // Slow steps, so the first run still works when the second ask goes.
+    mount(undefined, 150);
+    altClick(budget());
+    await typeAndSend("Make the budget easier to read");
+    await until(() => o!.thread.running !== "");
+    const first = o!.thread.running;
+    // A second ask from the quick chat while the first works: the button says Queue.
+    altClick(document.querySelector("h1")!);
+    o!.textarea.value = "A calmer heading";
+    o!.textarea.dispatchEvent(new Event("input"));
+    expect($("[data-quick] [data-send]")?.textContent).toBe("Queue");
+    expect($("[data-quick] [data-stop]")).not.toBeNull();
+    await o!.send();
+    await until(() => (o!.thread.queue?.length ?? 0) === 1);
+    const second = o!.thread.queue![0]!;
+    expect($(".toast")?.textContent).toContain("Queued");
+    // The queued element: a faint dashed frame and its place, with × to cancel.
+    await until(() => $(`[data-framequeue="${second}"]`) !== null);
+    expect($(`[data-framequeue="${second}"]`)?.textContent).toContain("Queued · next");
+    expect($$(`.box.frame.queued[data-frame="${second}"]`)).toHaveLength(1);
+    expect($("[data-dock]")?.getAttribute("aria-label")).toContain("1 waiting");
+    // The first run ends; the second starts on its own.
+    await until(() => o!.thread.running === second, 4000);
+    expect(o!.thread.entries.some((e) => e.id === first && e.who === "agent")).toBe(true);
+    expect(o!.thread.queue).toBeUndefined();
+  });
+
+  it("cancels an ask that waits from its frame's tag and from the thread", async () => {
+    mount(undefined, 150);
+    o!.setOpen(true);
+    o!.togglePin(budget());
+    await typeAndSend("one");
+    await until(() => o!.thread.running !== "");
+    o!.togglePin(document.querySelector("h1")!);
+    await typeAndSend("two");
+    o!.togglePin(budget());
+    await typeAndSend("three");
+    await until(() => (o!.thread.queue?.length ?? 0) === 2);
+    const [two, three] = o!.thread.queue!;
+    // The thread shows each place with Cancel.
+    expect($(`[data-run="${three}"] .status`)?.textContent).toContain("Queued · 2nd");
+    $(`[data-framequeue="${two}"] [data-frame-cancel]`)!.click();
+    await until(() => o!.thread.queue?.length === 1);
+    expect(o!.thread.entries.find((e) => e.id === two && e.who === "error")?.text).toContain("canceled");
+    await until(() => $(`[data-run="${three}"] .status`)?.textContent?.includes("Queued · next") === true);
+    $(`[data-cancel="${three}"]`)!.click();
+    await until(() => o!.thread.queue === undefined);
   });
 });

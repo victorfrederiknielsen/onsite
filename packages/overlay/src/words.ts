@@ -36,6 +36,11 @@ export function stampWhere(s: Stamp): string {
 
 export const takeName = (no: number) => `Take ${no}`;
 
+/** The tag of an ask that waits in the queue, by its place from 0: "Queued · next", "Queued · 2nd". */
+export function queuedTag(place: number): string {
+  return `Queued · ${["next", "2nd", "3rd"][place] ?? `${place + 1}th`}`;
+}
+
 /** "Take 3", "Takes 3 and 4", "Takes 3, 4 and 5". */
 export function takesName(nos: number[]): string {
   if (nos.length === 0) return "";

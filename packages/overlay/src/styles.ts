@@ -303,6 +303,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   font: 11.5px/17px ${MONO}; white-space: pre-wrap; overflow-wrap: anywhere; }
 .reply pre code { padding: 0; background: none; font: inherit; }
 .status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--os-muted); }
+.status .qdot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px dashed var(--os-mark); }
 .status .square { width: 10px; height: 10px; border-radius: 2px; background: var(--os-muted); }
 .system { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--os-muted); }
 .system.error { color: var(--os-del); }
@@ -434,6 +435,15 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
     linear-gradient(0deg, var(--os-mark) 60%, transparent 0) 100% 0 / 1.5px 10px repeat-y;
   animation: os-ants ${MOTION.ants}ms linear infinite; }
 .frame.done { box-shadow: inset 0 0 0 1.5px var(--os-mark); }
+/* An ask that waits in the queue (T-016): a still, faint dashed border, and a tag with × to cancel. */
+.frame.queued { border: 1.5px dashed color-mix(in srgb, var(--os-mark) 55%, transparent); }
+.framequeue { position: fixed; display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 2px 0 8px; border-radius: 5px;
+  border: 1px solid var(--os-mark); background: var(--os-panel); color: var(--os-ink); font: 600 11px/1 ${MONO}; white-space: nowrap;
+  pointer-events: auto; box-shadow: var(--os-shadow-sm); animation: os-in ${MOTION.alt}ms ${EASE}; }
+.framequeue button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--os-muted);
+  font-size: 14px; line-height: 1; cursor: pointer; }
+.framequeue button:hover { background: var(--os-hover); color: var(--os-ink); }
+.framequeue button:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
 /* A write inside a frame: the frame glows once, with no tint over the change. */
 .framepulse { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--os-mark), 0 0 14px 2px var(--os-mark-tint);
   animation: os-framepulse ${MOTION.flash}ms ${EASE} forwards; }
@@ -480,7 +490,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 
 @media (prefers-reduced-motion: reduce) {
   .panel.opening, .in, .menu, .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap, .tip, .snaphint,
-  .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .framepulse, .smenu.opening, .quick.opening { animation: none; }
+  .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .framepulse, .framequeue, .smenu.opening, .quick.opening { animation: none; }
   .switch, .switch .knob { transition: none; }
   /* No fade, but the menu button still stays a moment so the pointer can reach it. */
   .dockmore { transition: visibility 0s linear 400ms; }

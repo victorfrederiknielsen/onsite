@@ -10,13 +10,15 @@ import type { AltMarks, Marks, RunId, StepView, TakeId, TakeView, ThreadState } 
 import type { Box, Viewport } from "./dock.ts";
 import { h, svg } from "./dom.ts";
 import { ICONS, mark } from "./icons.ts";
-import { baseName, takeLabel, takeName, takesName } from "./words.ts";
+import { baseName, queuedTag, takeLabel, takeName, takesName } from "./words.ts";
 
 /** One run that shows a frame. */
 export interface FrameRun {
   run: RunId;
   /** The run works now. */
   running: boolean;
+  /** The ask waits in the queue: its place from 1, or 0 when it does not wait (T-016). */
+  queued: number;
   /** The run's open takes, by number. */
   takes: TakeView[];
   /** The stamps of the elements that the person selected for the ask. */
@@ -25,17 +27,23 @@ export interface FrameRun {
   step: string;
 }
 
-/** The runs that show a frame, oldest first: a run that works, or that has an open take, and that the person did not hide. */
+/**
+ * The runs that show a frame, oldest first: a run that works, an ask that
+ * waits in the queue, or a run that has an open take, and that the person
+ * did not hide.
+ */
 export function frameRuns(t: ThreadState, hidden: ReadonlySet<RunId>): FrameRun[] {
   const out: FrameRun[] = [];
   for (const e of t.entries) {
     if (e.who !== "person" || hidden.has(e.id)) continue;
     const running = t.running === e.id;
+    const queued = (t.queue?.indexOf(e.id) ?? -1) + 1;
     const takes = t.takes.filter((x) => x.of === e.id && x.state === "open").sort((a, b) => a.no - b.no);
-    if (!running && takes.length === 0) continue;
+    if (!running && !queued && takes.length === 0) continue;
     out.push({
       run: e.id,
       running,
+      queued,
       takes,
       selected: (e.selection ?? []).map((s) => s.src).filter(Boolean),
       step: stepTag(e.steps, e.kind === "takes"),
@@ -95,9 +103,12 @@ export function addMarks(into: Marks, from: Partial<Marks>) {
  */
 export function barRun(frames: FrameRun[], chosen: RunId | "" | undefined): RunId | "" {
   if (chosen === "") return "";
-  if (chosen && frames.some((f) => f.run === chosen && !f.running)) return chosen;
-  const newest = frames.at(-1);
-  return newest && !newest.running ? newest.run : "";
+  // Only a finished run has a bar: a run that works or waits shows a tag.
+  const done = frames.filter((f) => !f.running && !f.queued);
+  if (chosen && done.some((f) => f.run === chosen)) return chosen;
+  // The newest run works: it shows its tag, and older bars stay closed.
+  if (frames.findLast((f) => !f.queued)?.running) return "";
+  return done.at(-1)?.run ?? "";
 }
 
 /** The space between the element and the bar or the tag, and between them and the viewport's edge, in pixels. */
@@ -164,6 +175,8 @@ export interface FrameActions {
   hideFrame(run: RunId): void;
   /** Opens the bar of a run; "" closes every bar. */
   openFrame(run: RunId | ""): void;
+  /** Cancels an ask that waits in the queue. */
+  cancel(run: RunId): void;
 }
 
 /**
@@ -191,6 +204,32 @@ export function renderWorkTag(f: FrameRun): HTMLElement {
     { class: "frametag", "data-frametag": f.run, role: "status" },
     h("span", { class: "spin", "aria-hidden": "true" }),
     h("span", null, f.step),
+  );
+}
+
+/** The tag of an ask that waits in the queue: its place, and × to cancel it. */
+export function renderQueueTag(f: FrameRun, act: FrameActions): HTMLElement {
+  return h(
+    "div",
+    { class: "framequeue", "data-framequeue": f.run },
+    h("span", null, queuedTag(f.queued - 1)),
+    h(
+      "button",
+      {
+        type: "button",
+        "aria-label": "Cancel this ask. It has not started.",
+        title: "Cancel this ask. It has not started.",
+        "data-fkey": `cancel:${f.run}`,
+        "data-frame-cancel": "",
+        on: {
+          click: (e) => {
+            e.stopPropagation();
+            act.cancel(f.run);
+          },
+        },
+      },
+      "×",
+    ),
   );
 }
 

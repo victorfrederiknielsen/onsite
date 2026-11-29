@@ -378,17 +378,23 @@ export class Fold {
     return this.commentPayloads.get(id);
   }
 
-  /** The thread state, a copy. live is the running run's reply so far, held by the core. */
-  state(live?: { run: RunId; text: string }): ThreadState {
+  /**
+   * The thread state, a copy. live is the running run's reply so far, held
+   * by the core. queue holds the asks that wait: they have no outcome in
+   * the log either, but they do not work.
+   */
+  state(live?: { run: RunId; text: string }, queue: RunId[] = []): ThreadState {
+    const working = this.open().filter((r) => !queue.includes(r));
     const s: ThreadState = {
       entries: structuredClone(this.entries),
       takes: this.takeViews(),
       comments: this.commentViews(),
       shown: this.shown(),
-      running: this.running(),
+      running: working.at(-1) ?? "",
       seq: this.seq,
     };
     if (live && live.run === s.running) s.live = { ...live };
+    if (queue.length > 0) s.queue = [...queue];
     return s;
   }
 }

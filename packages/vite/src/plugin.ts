@@ -298,6 +298,11 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
         await c.stop(r.run);
         return {};
       }),
+    "POST cancel": (r) =>
+      withCore(async (c) => {
+        await c.cancel(r.run);
+        return {};
+      }),
     "POST show": (r) =>
       withCore(async (c) => {
         const before = round.n;

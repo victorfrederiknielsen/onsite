@@ -23,7 +23,7 @@ import type {
   TakeView,
   ThreadState,
 } from "@onsite/core";
-import { MAX_TAKES, SRC_ATTR } from "@onsite/core";
+import { MAX_QUEUE, MAX_TAKES, SRC_ATTR } from "@onsite/core";
 import { type Client, type Connection, connect, type HotLike, httpClient, viteHot } from "./client.ts";
 import { pageContext } from "./context/index.ts";
 import {
@@ -289,6 +289,7 @@ export class Overlay {
       keep: (t) => void this.keep(t),
       skip: (t) => void this.skip(t),
       toggleOriginal: (run) => this.toggleOriginal(run),
+      cancel: (run) => void this.cancel(run),
       hideFrame: (run) => this.hideFrame(run),
       openFrame: (run) => this.openFrame(run),
       // After the draw that changed them: the panel checks its targets again.
@@ -1190,8 +1191,14 @@ export class Overlay {
     return this.thread.shown ? this.thread.takes.find((t) => t.id === this.thread.shown) : undefined;
   }
 
+  /** True when MAX_QUEUE asks wait already: a new ask must wait for one to start. */
+  queueFull(): boolean {
+    return Boolean(this.thread.running) && (this.thread.queue?.length ?? 0) >= MAX_QUEUE;
+  }
+
+  /** True when the composer can send: while a run works, the ask waits in the queue (T-016). */
   canSend(): boolean {
-    return !this.busy && !this.thread.running && (this.draft.trim() !== "" || this.chosen.length > 0);
+    return !this.busy && !this.queueFull() && (this.draft.trim() !== "" || this.chosen.length > 0);
   }
 
   async send() {
@@ -1211,18 +1218,27 @@ export class Overlay {
    * defaults. Returns false when the server refused the ask.
    */
   async ask(message: string, count: number, comments: CommentId[] = []): Promise<boolean> {
-    if (this.busy || this.thread.running) return false;
+    if (this.busy || this.queueFull()) return false;
     const context = pageContext(this.pins, { host: this.host, scheme: this.pageScheme });
+    // An ask that waits starts from the files on disk; the core takes no base for it.
+    const waits = Boolean(this.thread.running);
     this.busy = "ask";
     this.render();
     try {
-      await this.client.call("POST ask", {
+      const out = await this.client.call("POST ask", {
         message,
         count: Math.max(1, Math.min(MAX_TAKES, count)),
-        ...(this.thread.shown ? { base: this.thread.shown } : {}),
+        ...(this.thread.shown && !waits ? { base: this.thread.shown } : {}),
         context,
         ...(comments.length ? { comments } : {}),
       });
+      if (out.queued) {
+        this.showToast(
+          out.queued === 1
+            ? "Queued. It starts when the run that works ends."
+            : `Queued, ${out.queued} in line. Each ask starts when the one before it ends.`,
+        );
+      }
       this.pins = [];
       this.quick = false;
       this.count = this.takes;
@@ -1236,6 +1252,15 @@ export class Overlay {
     } finally {
       this.busy = "";
       this.render();
+    }
+  }
+
+  /** Cancels an ask that waits in the queue. It never started, so nothing changes. */
+  async cancel(run: RunId) {
+    try {
+      await this.client.call("POST cancel", { run });
+    } catch (e) {
+      this.showToast((e as Error).message);
     }
   }
 

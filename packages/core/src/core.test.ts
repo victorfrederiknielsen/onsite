@@ -4,8 +4,8 @@ import { createTools, FakeAgent, type Script } from "@onsite/agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { io } from "./atomic.ts";
 import type { CoreEvent, OnsiteCore, ThreadState } from "./contracts.ts";
-import { TMP_MARK } from "./contracts.ts";
-import { type CreateCoreOptions, createCore } from "./core.ts";
+import { MAX_QUEUE, TMP_MARK } from "./contracts.ts";
+import { CANCELED_REASON, CLOSED_REASON, type CreateCoreOptions, createCore } from "./core.ts";
 import { STOPPED_REASON } from "./fold.ts";
 import { Log } from "./log.ts";
 import { makeApp, ORIG, pageContext, readApp, writeApp } from "./testkit.ts";
@@ -137,12 +137,10 @@ describe("a run", () => {
     expect(during.state.live).toEqual({ run, text: "I will make the title big." });
   });
 
-  it("refuses a second ask while a run works (busy), and refuses bad asks", async () => {
+  it("refuses bad asks", async () => {
     const dir = app();
     const { core } = await open(dir, new FakeAgent({ steps: [{ wait: 5000 }] }));
     const { run } = await core.ask({ message: "one", context: pageContext() });
-    await expect(core.ask({ message: "two", context: pageContext() })).rejects.toMatchObject({ code: "busy" });
-    await expect(core.keep(`${run}-1`)).rejects.toMatchObject({ code: "busy" });
     await core.stop(run);
     await idle(core);
     await expect(core.ask({ message: "", context: pageContext() })).rejects.toMatchObject({ code: "bad_request" });
@@ -228,6 +226,136 @@ describe("a run", () => {
     const texts = events.filter((e) => e.type === "text").map((e) => (e as { text: string }).text);
     expect(texts.length).toBeLessThan(5);
     expect(texts[texts.length - 1]).toBe("a".repeat(20));
+  });
+});
+
+describe("the queue", () => {
+  const edit = (path: string, old: string, neu: string) => ({
+    tool: "src_edit" as const,
+    input: { path, old, new: neu },
+  });
+  const note = (body: string) => ({
+    tool: "src_write" as const,
+    input: { path: "src/components/Note.tsx", content: `export const Note = () => ${body};\n` },
+  });
+
+  it("queues asks while a run works and starts each when the one before ends, first in, first out", async () => {
+    const dir = app();
+    const agent = new FakeAgent((ask) =>
+      ask.message === "one"
+        ? { steps: [edit("src/App.tsx", "<h1>Hi</h1>", "<h1>One</h1>"), { wait: 200 }], reply: "One." }
+        : { steps: [note(ask.message === "two" ? "2" : "3")], reply: ask.message },
+    );
+    const { core } = await open(dir, agent);
+    const one = await core.ask({ message: "one", context: pageContext() });
+    await until(core, (s) => s.shown === `${one.run}-1`);
+    // The shown take is the working run's: the asks that wait take no base from it.
+    const two = await core.ask({ message: "two", context: pageContext() });
+    const three = await core.ask({ message: "three", context: pageContext() });
+    expect(one.queued).toBeUndefined();
+    expect(two.queued).toBe(1);
+    expect(three.queued).toBe(2);
+    let s = core.state();
+    expect(s.running).toBe(one.run);
+    expect(s.queue).toEqual([two.run, three.run]);
+
+    await until(core, (x) => x.running === two.run);
+    expect(core.state().queue).toEqual([three.run]);
+    s = await until(core, (x) => x.running === "" && x.queue === undefined && x.entries.length === 6);
+    expect(agent.calls.map((c) => c.ask.message)).toEqual(["one", "two", "three"]);
+    expect(agent.calls[1]!.ask.baseNo).toBeUndefined();
+    // Each ask numbers its takes from 1.
+    expect(s.takes.map((t) => [t.of, t.no])).toEqual([
+      [one.run, 1],
+      [two.run, 1],
+      [three.run, 1],
+    ]);
+    expect(core.take(`${two.run}-1`)!.files[0]!.before).toBe(null);
+  });
+
+  it("refuses an ask when the queue is full", async () => {
+    const dir = app();
+    const { core } = await open(dir, new FakeAgent({ steps: [{ wait: 5000 }] }));
+    const { run } = await core.ask({ message: "one", context: pageContext() });
+    for (const m of ["a", "b", "c"]) await core.ask({ message: m, context: pageContext() });
+    expect(core.state().queue).toHaveLength(MAX_QUEUE);
+    await expect(core.ask({ message: "d", context: pageContext() })).rejects.toMatchObject({ code: "busy" });
+    for (const r of [...core.state().queue!]) await core.cancel(r);
+    await core.stop(run);
+    await idle(core);
+  });
+
+  it("cancels an ask that waits: it never starts, and the thread says why", async () => {
+    const dir = app();
+    const agent = new FakeAgent({ steps: [{ wait: 5000 }] });
+    const { core } = await open(dir, agent);
+    const one = await core.ask({ message: "one", context: pageContext() });
+    const two = await core.ask({ message: "two", context: pageContext() });
+    await core.cancel(two.run);
+    const s = core.state();
+    expect(s.queue).toBeUndefined();
+    expect(s.running).toBe(one.run);
+    expect(s.entries.at(-1)).toMatchObject({ id: two.run, who: "error", text: CANCELED_REASON });
+    await expect(core.cancel(two.run)).rejects.toMatchObject({ code: "not_queued" });
+    await expect(core.cancel(one.run)).rejects.toMatchObject({ code: "not_queued" });
+    await core.stop(one.run);
+    await idle(core);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(agent.calls).toHaveLength(1);
+  });
+
+  it("keeps and skips other runs' takes while a run works, and waits only for the files it uses", async () => {
+    const dir = app();
+    const agent = new FakeAgent((ask) => {
+      if (ask.message === "title") return { steps: [edit("src/App.tsx", "<h1>Hi</h1>", "<h1>Title</h1>")], reply: "" };
+      if (ask.message === "note") return { steps: [note("null")], reply: "" };
+      return { steps: [{ tool: "src_read", input: { path: "src/App.tsx" } }, { wait: 5000 }], reply: "" };
+    });
+    const { core } = await open(dir, agent);
+    const title = await core.ask({ message: "title", context: pageContext() });
+    await idle(core);
+    // From the original, so the note's take holds only Note.tsx.
+    await core.show("");
+    const noteRun = await core.ask({ message: "note", context: pageContext() });
+    await idle(core);
+    const busy = await core.ask({ message: "busy", context: pageContext() });
+    await until(core, (s) => (s.entries.find((e) => e.id === busy.run)?.steps?.length ?? 0) > 0);
+
+    // The working run read App.tsx: a keep of a take that changes it waits.
+    await expect(core.keep(`${title.run}-1`)).rejects.toMatchObject({ code: "busy" });
+    expect(readApp(dir, "src/App.tsx")).toBe(ORIG);
+    // Note.tsx is free: it lands on disk while the run works.
+    await core.keep(`${noteRun.run}-1`);
+    expect(readApp(dir, "src/components/Note.tsx")).toBe("export const Note = () => null;\n");
+    expect(core.state().running).toBe(busy.run);
+    await core.stop(busy.run);
+    await idle(core);
+  });
+
+  it("refuses to keep or skip a take of the run that works", async () => {
+    const dir = app();
+    const { core } = await open(
+      dir,
+      new FakeAgent({ steps: [edit("src/App.tsx", "<h1>Hi</h1>", "<h1>X</h1>"), { wait: 5000 }] }),
+    );
+    const { run } = await core.ask({ message: "x", context: pageContext() });
+    await until(core, (s) => s.takes.length === 1);
+    await expect(core.keep(`${run}-1`)).rejects.toMatchObject({ code: "busy" });
+    await expect(core.skip(`${run}-1`)).rejects.toMatchObject({ code: "busy" });
+    await core.stop(run);
+    await idle(core);
+  });
+
+  it("fails the asks that wait when Onsite closes", async () => {
+    const dir = app();
+    const { core } = await open(dir, new FakeAgent({ steps: [{ wait: 5000 }] }));
+    await core.ask({ message: "one", context: pageContext() });
+    const two = await core.ask({ message: "two", context: pageContext() });
+    await core.close();
+    const again = await open(dir, new FakeAgent({ steps: [] }));
+    const s = again.core.state();
+    expect(s.running).toBe("");
+    expect(s.entries.find((e) => e.id === two.run && e.who === "error")?.text).toBe(CLOSED_REASON);
   });
 });
 

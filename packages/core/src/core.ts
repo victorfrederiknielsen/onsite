@@ -35,7 +35,7 @@ import type {
   Tool,
   Workspace,
 } from "./contracts.ts";
-import { MAX_TAKES, RUN_TIMEOUT_MS } from "./contracts.ts";
+import { MAX_QUEUE, MAX_TAKES, RUN_TIMEOUT_MS } from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
 import { buildChanges, buildDiff } from "./export/changes.ts";
 import { fileStat } from "./export/diff.ts";
@@ -77,6 +77,19 @@ const MAX_COMMENT = 4000;
 const TEXT_EVERY_MS = 50;
 
 type ShownReason = Extract<CoreEvent, { type: "shown" }>["reason"];
+
+/** The reason of an ask that the person canceled while it waited in the queue. */
+export const CANCELED_REASON = "You canceled this ask before it started.";
+/** The reason of an ask that waited in the queue when Onsite closed. */
+export const CLOSED_REASON = "Onsite closed before this ask started.";
+
+/** An ask that waits in the queue for the runs before it (T-016). It is in the log already. */
+interface Waiting {
+  run: RunId;
+  req: AskRequest;
+  count: number;
+  comments: CommentView[];
+}
 
 /** The run that works now. */
 interface Active {
@@ -142,6 +155,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   const listeners = new Set<(e: CoreEvent) => void>();
   let lastShown = fold.shown();
   let active: Active | undefined;
+  /** The asks that wait for the running run, first in, first out. */
+  const waiting: Waiting[] = [];
   let closed = false;
   let queue: Promise<unknown> = Promise.resolve();
   let shownCache: { seq: number; files: ReadonlyMap<string, string> } | undefined;
@@ -157,7 +172,10 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   }
 
   function state() {
-    return fold.state(active && !active.ended ? { run: active.run, text: active.live } : undefined);
+    return fold.state(
+      active && !active.ended ? { run: active.run, text: active.live } : undefined,
+      waiting.map((w) => w.run),
+    );
   }
 
   /** Logs one event, folds it, and tells the listeners: state, then shown when the shown take changed. */
@@ -245,8 +263,28 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     return t.take;
   }
 
-  function notBusy(): void {
-    if (active) throw new OnsiteError("busy", "a run is working; wait for it or stop it");
+  /**
+   * The files that the working run has read or written so far. A keep, a
+   * skip or an undo waits for them: the run reads the disk, and must see
+   * one version of each file. Other files stay free while it works.
+   */
+  function inUse(): Set<string> {
+    const out = new Set<string>();
+    if (!active || active.ended) return out;
+    const steps = state().entries.find((e) => e.id === active?.run && e.who === "person")?.steps ?? [];
+    for (const st of steps) if (st.tool !== "src_list" && st.path) out.add(st.path);
+    for (const t of active.ws?.takes() ?? []) for (const f of t.files) out.add(f.path);
+    return out;
+  }
+
+  /** Refuses a change of a take of the working run, or of a file that the working run uses. */
+  function notInUse(what: string, paths: string[], take?: Take): void {
+    if (active && !active.ended && take && fold.take(take.id)?.view.of === active.run) {
+      throw new OnsiteError("busy", "this take's run still works; wait for it or stop it");
+    }
+    const used = inUse();
+    const hit = paths.find((p) => used.has(p));
+    if (hit) throw new OnsiteError("busy", `the run that works uses ${hit}; ${what} after it ends`);
   }
 
   /** Writes a planned change, write-ahead: changing, then each file, then changed. */
@@ -390,6 +428,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     const ids = takes.map((t) => t.id);
     if (active === a) active = undefined;
     if (closed) return;
+    // The next ask in the queue starts once this run's outcome is in the log.
+    queueMicrotask(startNext);
     const usage = o.res?.usage;
     if (a.timedOut) {
       append("failed", { id: a.run, reason: `The run took longer than ${Math.round(runTimeout / 60000)} minutes.` });
@@ -409,6 +449,15 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       append("took", p);
       showFirstTake(a, ids);
     }
+  }
+
+  /** Starts the first ask that waits, when no run works. */
+  function startNext(): void {
+    if (closed || active) return;
+    const next = waiting.shift();
+    if (!next) return;
+    active = startRun(next.run, next.req, next.count, undefined, next.comments);
+    emit({ type: "state", state: state() });
   }
 
   /** When take 1 got no write, the run's end shows its first take. */
@@ -449,8 +498,14 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       if (req.base !== undefined && typeof req.base !== "string") bad("base must be a take ID");
       return serial(async (): Promise<AskResponse> => {
         await settle();
-        notBusy();
-        const baseId = req.base || fold.shown() || undefined;
+        // While a run works, the ask waits its turn, first in, first out.
+        const queued = Boolean(active) || waiting.length > 0;
+        if (queued && waiting.length >= MAX_QUEUE) {
+          throw new OnsiteError("busy", `${MAX_QUEUE} asks wait already; wait for one to start, or cancel one`);
+        }
+        // An ask that waits starts from the files on disk: the shown take may
+        // be the working run's, which is not done, or be kept or skipped by then.
+        const baseId = queued ? undefined : req.base || fold.shown() || undefined;
         let base: Take | undefined;
         if (baseId) {
           const t = fold.take(baseId);
@@ -473,6 +528,12 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         };
         if (baseId) p.base = baseId;
         if (comments.length > 0) p.comments = comments.map((c) => c.id);
+        if (queued) {
+          // In the queue before the log has it, so no state shows it working.
+          waiting.push({ run, req: { ...req, context }, count, comments });
+          append("asked", p);
+          return { run, queued: waiting.findIndex((w) => w.run === run) + 1 };
+        }
         append("asked", p);
         active = startRun(run, { ...req, context }, count, base, comments);
         return { run };
@@ -484,6 +545,15 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         throw new OnsiteError("not_running", "this run is not working");
       active.stopped = true;
       active.ctrl.abort();
+    },
+
+    async cancel(run) {
+      return serial(async () => {
+        const i = waiting.findIndex((w) => w.run === run);
+        if (i < 0) throw new OnsiteError("not_queued", "this ask does not wait in the queue");
+        waiting.splice(i, 1);
+        append("failed", { id: run, reason: CANCELED_REASON });
+      });
     },
 
     async show(take) {
@@ -500,8 +570,12 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     async keep(take) {
       return serial(async () => {
         await settle();
-        notBusy();
         const t = openTake(take);
+        notInUse(
+          "keep it",
+          t.files.map((f) => f.path),
+          t,
+        );
         const plan: FileChange[] = [];
         for (const f of t.files) {
           const cur = await readOpt(scope.writable(f.path));
@@ -510,9 +584,10 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
           }
           if (cur !== f.after) plan.push({ path: f.path, before: cur, after: f.after });
         }
+        // The working run's takes stay open: the run still writes them.
         const aside = fold
           .takeViews()
-          .filter((v) => v.state === "open" && v.id !== t.id)
+          .filter((v) => v.state === "open" && v.id !== t.id && v.of !== active?.run)
           .map((v) => v.id);
         const p: LogPayloads["changing"] = { id: newId("c"), kind: "keep", files: plan, takeId: t.id };
         if (aside.length > 0) p.aside = aside;
@@ -528,8 +603,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     async skip(take) {
       return serial(async () => {
         await settle();
-        notBusy();
         const t = openTake(take);
+        notInUse("skip it", [], t);
         return apply({ id: newId("c"), kind: "skip", files: [], takeId: t.id });
       });
     },
@@ -537,10 +612,13 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     async undo(change) {
       return serial(async () => {
         await settle();
-        notBusy();
         if (typeof change !== "string" || change === "") bad("name a change");
         const c = fold.change(change);
         if (!c) throw new OnsiteError("not_found", `no change with the id ${change}`);
+        notInUse(
+          "undo it",
+          c.change.files.map((f) => f.path),
+        );
         if (c.change.kind === "undo") bad("an undo cannot be undone; keep the take again");
         if (c.undone || fold.newestUndoable() !== change) {
           throw new OnsiteError("not_newest", "only the newest keep or skip can be undone");
@@ -663,6 +741,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
 
     async close() {
       if (closed) return;
+      // The asks that wait never start: the log says why.
+      for (const w of waiting.splice(0)) append("failed", { id: w.run, reason: CLOSED_REASON });
       const a = active;
       if (a && !a.ended) {
         a.stopped = true;

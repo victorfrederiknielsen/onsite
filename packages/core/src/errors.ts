@@ -7,6 +7,7 @@ export const STATUS: Record<ErrorCode, number> = {
   not_found: 404,
   busy: 409,
   not_running: 409,
+  not_queued: 409,
   not_open: 409,
   moved: 409,
   not_newest: 409,

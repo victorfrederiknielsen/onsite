@@ -123,4 +123,41 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     await expect.poll(() => o(".framebar").count()).toBe(0);
     await expect.poll(() => o(".box.frame").count()).toBe(0);
   });
+
+  it("queues a second ask while a run works, frames it as waiting, and runs it next (T-016)", async () => {
+    const lead = "Add a customer to send them invoices. You can change these details later.";
+    // The fake agent reads its script when a run starts: the first run gets the first script.
+    app.script({
+      steps: [
+        { tool: "src_edit", input: { path: FILE, old: "<h1>Take two</h1>", new: "<h1>Queued one</h1>" } },
+        { wait: 1500 },
+      ],
+      reply: "Done.",
+    });
+    await page.click("h1", { modifiers: ["Alt"] });
+    await o("[data-quick] textarea").fill("Change the heading");
+    await o("[data-quick] [data-send]").click();
+    await expect.poll(async () => (await state()).running).not.toBe("");
+    app.script({
+      steps: [{ tool: "src_edit", input: { path: FILE, old: lead, new: "Queued two." } }],
+      reply: "Done.",
+    });
+    // The second ask, from the quick chat on the lead paragraph, waits its turn.
+    await page.click("p.lead", { modifiers: ["Alt"] });
+    await o("[data-quick] textarea").fill("Shorter lead");
+    expect(await o("[data-quick] [data-send]").textContent()).toBe("Queue");
+    await o("[data-quick] [data-send]").click();
+    await o(".framequeue").waitFor();
+    expect(await o(".framequeue").textContent()).toContain("Queued · next");
+    await o(".box.frame.queued").waitFor();
+    await sameLayout();
+    // The first run ends, and the second starts and writes on its own.
+    await page.waitForFunction(() => document.querySelector("p.lead")?.textContent === "Queued two.", null, {
+      timeout: 10_000,
+    });
+    await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+    expect((await state()).queue).toBeUndefined();
+    await expect.poll(() => o(".framequeue").count()).toBe(0);
+    expect(disk()).toContain("<h1>Take two</h1>");
+  });
 });

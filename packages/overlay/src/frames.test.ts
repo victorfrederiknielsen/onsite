@@ -44,6 +44,19 @@ describe("which runs show a frame", () => {
     expect(f[0]?.selected).toEqual(["a.tsx:1:1"]);
   });
 
+  it("frames the asks that wait in the queue, with their place", () => {
+    const t = thread({
+      entries: [ask("r1"), ask("r2", ["b.tsx:2:1"]), ask("r3")],
+      running: "r1",
+      queue: ["r2", "r3"],
+    });
+    expect(frameRuns(t, new Set()).map((x) => [x.run, x.running, x.queued])).toEqual([
+      ["r1", true, 0],
+      ["r2", false, 1],
+      ["r3", false, 2],
+    ]);
+  });
+
   it("leaves out a run that the person hid", () => {
     const t = thread({ entries: [ask("r1")], takes: [take("r1", 1, 1)] });
     expect(frameRuns(t, new Set(["r1"]))).toEqual([]);
@@ -85,7 +98,7 @@ describe("what a frame outlines", () => {
 });
 
 describe("which bar is open", () => {
-  const f = (run: string, running = false) => ({ run, running, takes: [], selected: [], step: "" });
+  const f = (run: string, running = false, queued = 0) => ({ run, running, queued, takes: [], selected: [], step: "" });
 
   it("opens the newest finished run's bar, or the one the person chose, or none", () => {
     expect(barRun([f("r1"), f("r2")], undefined)).toBe("r2");
@@ -95,6 +108,10 @@ describe("which bar is open", () => {
     expect(barRun([f("r1"), f("r2", true)], undefined)).toBe("");
     // A run that is gone falls back to the newest.
     expect(barRun([f("r1"), f("r2")], "r9")).toBe("r2");
+    // An ask that waits has no bar: the finished run keeps its bar open.
+    expect(barRun([f("r1"), f("r2", false, 1)], undefined)).toBe("r1");
+    expect(barRun([f("r1"), f("r2", false, 1)], "r2")).toBe("r1");
+    expect(barRun([f("r1"), f("r2", true), f("r3", false, 1)], undefined)).toBe("");
   });
 });
 

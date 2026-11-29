@@ -30,6 +30,8 @@ export const OVERLAY_PATH = "/__onsite/overlay.js";
 
 /** The most takes one run makes. */
 export const MAX_TAKES = 3;
+/** The most asks that wait in the queue while a run works (T-016). */
+export const MAX_QUEUE = 3;
 /** The largest source file the tools read or write, in bytes. */
 export const MAX_FILE = 256 * 1024;
 /** The most tool calls one run makes. */
@@ -344,6 +346,12 @@ export interface ThreadState {
   shown: TakeId | "";
   /** The run that works now, or "". */
   running: RunId | "";
+  /**
+   * The asks that wait for the running run, first in, first out. Each
+   * starts when the run before it ends. Absent when none waits. In memory:
+   * a restart fails the asks that waited.
+   */
+  queue?: RunId[];
   /** The running run's reply so far. In memory only, so a reload during a run picks it up. */
   live?: { run: RunId; text: string };
   /** The seq of the log's last event. */
@@ -360,16 +368,26 @@ export interface AskRequest {
   message: string;
   /** 1 to MAX_TAKES; default 1. */
   count?: number;
-  /** Start from this take. Default: the shown take, if any. */
+  /**
+   * Start from this take. Default: the shown take, if any. An ask that
+   * waits in the queue starts from the files on disk and takes no base.
+   */
   base?: TakeId;
   context: PageContext;
   comments?: CommentId[];
 }
 export interface AskResponse {
   run: RunId;
+  /** The ask waits in the queue: its place, from 1. Absent when it started at once. */
+  queued?: number;
 }
 
 export interface StopRequest {
+  run: RunId;
+}
+
+/** Cancels an ask that waits in the queue. It never started, so it wrote nothing. */
+export interface CancelRequest {
   run: RunId;
 }
 
@@ -551,6 +569,7 @@ export type ErrorCode =
   | "not_found"
   | "busy"
   | "not_running"
+  | "not_queued"
   | "not_open"
   | "moved"
   | "not_newest"
@@ -570,6 +589,7 @@ export interface Routes {
   "GET state": { req: Record<string, never>; res: ThreadState };
   "POST ask": { req: AskRequest; res: AskResponse };
   "POST stop": { req: StopRequest; res: Record<string, never> };
+  "POST cancel": { req: CancelRequest; res: Record<string, never> };
   "POST show": { req: ShowRequest; res: ShowResponse };
   "POST keep": { req: TakeRequest; res: ChangeResponse };
   "POST skip": { req: TakeRequest; res: ChangeResponse };
@@ -773,9 +793,15 @@ export interface CoreOptions {
 export interface OnsiteCore {
   readonly scope: Scope;
   state(): ThreadState;
-  /** Starts a run and answers at once; the run streams through events. Throws "busy" when a run works. */
+  /**
+   * Starts a run and answers at once; the run streams through events. When
+   * a run works, the ask waits in the queue and starts when the runs before
+   * it end. Throws "busy" when MAX_QUEUE asks wait already.
+   */
   ask(req: AskRequest): Promise<AskResponse>;
   stop(run: RunId): Promise<void>;
+  /** Cancels an ask that waits in the queue. Throws "not_queued" when it does not wait. */
+  cancel(run: RunId): Promise<void>;
   show(take: TakeId | ""): Promise<void>;
   keep(take: TakeId): Promise<ChangeResponse>;
   skip(take: TakeId): Promise<ChangeResponse>;
