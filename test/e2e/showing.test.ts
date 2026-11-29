@@ -1,0 +1,114 @@
+// Two asks on different elements show a take each, at the same time, in a
+// real Chrome (T-019). The second ask waits in the queue while the first
+// works, so each starts from the disk. Each frame's bar toggles Original
+// for its own ask. The fake agent writes the takes; nothing leaves this
+// machine.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ThreadState } from "@onsite/core";
+import type { Browser, Locator, Page } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type App, chrome, HOST, launch, route, startApp, watchPage } from "./harness.ts";
+
+const PAGE = "src/pages/Customers.tsx";
+const FORM = "src/components/CustomerForm.tsx";
+
+describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agent)", () => {
+  let app: App;
+  let browser: Browser;
+  let page: Page;
+  const errors: string[] = [];
+
+  const o = (sel: string): Locator => page.locator(`${HOST} ${sel}`);
+  const state = () => route<ThreadState>(page, "GET", "state");
+  const text = (sel: string, t: string) =>
+    page.waitForFunction(([s, x]) => document.querySelector(s!)?.textContent?.trim() === x, [sel, t] as const, {
+      timeout: 15_000,
+    });
+  const h1 = (t: string) => text("h1", t);
+  const save = (t: string) => text("button[type=submit]", t);
+
+  beforeAll(async () => {
+    app = await startApp();
+    browser = await launch();
+    page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+    page.on("console", (m) => {
+      // The example app has no favicon: the browser's own request for it is not the app's error.
+      if (m.type() === "error" && !m.location().url.endsWith("/favicon.ico"))
+        errors.push(`${m.text()} ${m.location().url}`);
+    });
+    page.on("pageerror", (e) => errors.push(e.message));
+    await watchPage(page);
+    await page.goto(`${app.url}/#/customers/new`);
+    await page.waitForSelector("input[name=company]");
+    await o("[data-dock]").waitFor();
+  });
+  afterAll(async () => {
+    await browser?.close();
+    await app?.close();
+  });
+
+  it("shows both asks' takes at once, and toggles Original for one ask only", async () => {
+    // The first ask, on the heading. It works long enough for the second ask to wait.
+    app.script({
+      steps: [
+        { tool: "src_edit", input: { path: PAGE, old: "<h1>New customer</h1>", new: "<h1>Add a customer</h1>" } },
+        { wait: 3000 },
+      ],
+      reply: "Done.",
+    });
+    await page.click("h1", { modifiers: ["Alt"] });
+    await o("[data-quick] textarea").fill("Make the heading clearer");
+    await o("[data-quick] [data-send]").click();
+    // The fake agent reads its script when the run starts: the first edit proves it read this one.
+    await h1("Add a customer");
+
+    // The second ask, on the form's button in another file, waits its turn.
+    app.script({
+      steps: [{ tool: "src_edit", input: { path: FORM, old: ">Save customer<", new: ">Create customer<" } }],
+      reply: "Done.",
+    });
+    await page.click("button[type=submit]", { modifiers: ["Alt"] });
+    await o("[data-quick] textarea").fill("Say what the button makes");
+    await expect.poll(() => o("[data-quick] [data-send]").textContent()).toBe("Queue");
+    await o("[data-quick] [data-send]").click();
+
+    // Both runs end, and the page shows both changes.
+    await save("Create customer");
+    await expect
+      .poll(async () => {
+        const s = await state();
+        return s.running === "" && !s.queue ? s.showing.length : -1;
+      })
+      .toBe(2);
+    expect(await page.textContent("h1")).toBe("Add a customer");
+    const [first, second] = (await state()).showing;
+    expect(first?.endsWith("-1") && second?.endsWith("-1")).toBe(true);
+
+    // The newest ask's bar is open: Original for that ask brings back its
+    // button, and the heading of the first ask stays.
+    const bar = o(".framebar");
+    await bar.waitFor();
+    await bar.getByRole("button", { name: "Original", exact: true }).click();
+    await save("Save customer");
+    await expect.poll(async () => (await state()).showing).toEqual([first]);
+    expect(await page.textContent("h1")).toBe("Add a customer");
+
+    // The first ask's frame folds to a tag: open its bar and toggle its Original.
+    await o(`[data-framefold]`).first().click();
+    await o(".framebar").waitFor();
+    await o(".framebar").getByRole("button", { name: "Original", exact: true }).click();
+    await h1("New customer");
+    await expect.poll(async () => (await state()).showing).toEqual([]);
+    // And back: the first ask's take, with the second ask still on its original.
+    await o(".framebar").getByRole("button", { name: "Original", exact: true }).click();
+    await h1("Add a customer");
+    expect((await page.textContent("button[type=submit]"))?.trim()).toBe("Save customer");
+
+    // Nothing reached the disk, and the page logged no error.
+    expect(readFileSync(join(app.root, PAGE), "utf8")).toContain("<h1>New customer</h1>");
+    expect(readFileSync(join(app.root, FORM), "utf8")).toContain(">Save customer<");
+    expect(errors).toEqual([]);
+  });
+});

@@ -719,6 +719,144 @@ describe("a stale take", () => {
   });
 });
 
+describe("two asks that show a take each (T-019)", () => {
+  const at = "2026-11-28T10:00:00Z";
+  const stat = (path: string) => ({ path, status: "changed" as const, added: 2, removed: 1 });
+  /**
+   * Ask 1 on the budget with takes 1 and 2, ask 2 on the title with take 1.
+   * Ask 1 shows take 2, ask 2 shows take 1, and both change styles.css.
+   */
+  const both = (): ThreadState => {
+    const s = emptyState();
+    s.entries = [
+      {
+        id: "r1",
+        at,
+        who: "person",
+        kind: "takes",
+        text: "Two ideas for the budget",
+        selection: [{ src: PAGE_STAMPS.budget }],
+      },
+      { id: "r1", at, who: "agent", kind: "takes", text: "Done.", takes: [1, 2] },
+      { id: "r2", at, who: "person", kind: "ask", text: "Bigger title", selection: [{ src: PAGE_STAMPS.title }] },
+      { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
+    ];
+    s.takes = [
+      { id: "r1-1", no: 1, of: "r1", state: "open", files: [stat("src/components/ProjectCard.tsx")] },
+      {
+        id: "r1-2",
+        no: 2,
+        of: "r1",
+        state: "open",
+        files: [stat("src/components/ProjectCard.tsx"), stat("src/styles.css")],
+      },
+      { id: "r2-1", no: 1, of: "r2", state: "open", files: [stat("src/pages/Projects.tsx"), stat("src/styles.css")] },
+    ];
+    s.showing = ["r1-2", "r2-1"];
+    s.shown = "r2-1";
+    return s;
+  };
+  const bar = () => $("[data-takebar]");
+  const pressed = (sel: string) => $(sel)?.getAttribute("aria-pressed");
+
+  it("shows each ask's own take in the take bar, with its own Original, and names the ask that covers a file", async () => {
+    mount(both());
+    o!.setOpen(true);
+    await until(() => bar() !== null);
+    // The bar starts on the ask shown last.
+    expect(bar()!.getAttribute("data-takebar")).toBe("r2");
+    expect(pressed("[data-takebar] [data-original]")).toBe("false");
+    expect($("[data-takebar] [data-covered]")).toBeNull();
+    // Ask 1 shows its take 2 at the same time: its Original is off too.
+    $("[data-takebar] [data-askstep='-1']")!.click();
+    expect(bar()!.getAttribute("data-takebar")).toBe("r1");
+    expect(pressed("[data-takebar] [data-original]")).toBe("false");
+    expect(pressed("[data-takebar] [data-take='r1-2']")).toBe("true");
+    // Ask 2's take holds styles.css, so the page shows ask 2's version of it.
+    const note = $("[data-takebar] [data-covered]")!;
+    expect(note.textContent).toBe("Ask 2 holds styles.css");
+    expect(note.title).toBe(
+      "styles.css shows Take 1 of ask 2, which is newer. Show the original for ask 2 to see Take 2's version.",
+    );
+  });
+
+  it("toggles Original for one ask and leaves the other ask's take", async () => {
+    mount(both());
+    o!.setOpen(true);
+    await until(() => bar() !== null);
+    $("[data-takebar] [data-askstep='-1']")!.click();
+    $("[data-takebar] [data-original]")!.click();
+    await until(() => fake.state.showing.join() === "r2-1" && !o!.busy);
+    expect(bar()!.getAttribute("data-takebar")).toBe("r1");
+    expect(pressed("[data-takebar] [data-original]")).toBe("true");
+    // Take 2 stays chosen, so the toggle goes back to it.
+    expect(pressed("[data-takebar] [data-take='r1-2']")).toBe("true");
+    expect($("[data-takebar] [data-covered]")).toBeNull();
+    // Ask 2 still shows its take.
+    $("[data-takebar] [data-askstep='1']")!.click();
+    expect(pressed("[data-takebar] [data-original]")).toBe("false");
+    // Back on ask 1: Original again brings take 2 back, next to ask 2's take.
+    $("[data-takebar] [data-askstep='-1']")!.click();
+    $("[data-takebar] [data-original]")!.click();
+    await until(() => fake.state.showing.join() === "r1-2,r2-1" && !o!.busy);
+    // A take of ask 1 switches ask 1 only.
+    $("[data-takebar] [data-take='r1-1']")!.click();
+    await until(() => fake.state.showing.join() === "r1-1,r2-1" && !o!.busy);
+  });
+
+  it("toggles Original per ask on each frame's bar", async () => {
+    mount(both());
+    await until(() => $(".framebar") !== null);
+    // The newest ask's bar is open; ask 1 folds to a tag.
+    expect($(".framebar")!.getAttribute("data-framebar")).toBe("r2");
+    $("[data-framebar='r2'] [data-original]")!.click();
+    await until(() => fake.state.showing.join() === "r1-2" && !o!.busy);
+    expect(pressed("[data-framebar='r2'] [data-original]")).toBe("true");
+    // Ask 1's bar: its take still shows, and nothing covers it now.
+    $("[data-framefold='r1']")!.click();
+    await until(() => $("[data-framebar='r1']") !== null);
+    expect(pressed("[data-framebar='r1'] [data-original]")).toBe("false");
+    expect($("[data-framebar='r1'] [data-covered]")).toBeNull();
+    $("[data-framebar='r1'] [data-original]")!.click();
+    await until(() => fake.state.showing.length === 0 && !o!.busy);
+  });
+
+  it("keeps one ask's take and leaves the other ask's take shown", async () => {
+    mount(both());
+    o!.setOpen(true);
+    await until(() => bar() !== null);
+    $("[data-takebar] [data-askstep='-1']")!.click();
+    $("[data-takebar] [data-frame-keep]")!.click();
+    await until(() => fake.state.takes[1]?.state === "kept");
+    expect(fake.state.takes.map((t) => t.state)).toEqual(["aside", "kept", "open"]);
+    expect(fake.state.showing).toEqual(["r2-1"]);
+    await until(() => bar()?.getAttribute("data-takebar") === "r2");
+    expect(pressed("[data-takebar] [data-original]")).toBe("false");
+  });
+
+  it("shows the original for the newest ask of a group from the Alt view's version menu", async () => {
+    mount(both());
+    await until(() => o!.thread.takes.length === 3);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true }));
+    await until(() => $$(".altlabel").length === 2);
+    // The fake's first group holds every open take: ask 2's take is the one the page shows.
+    $$(".altlabel")[0]!.click();
+    const items = () => $$(".page .menu button");
+    expect(items().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Take 1 · ask 2");
+    items()[0]!.click();
+    await until(() => fake.state.showing.join() === "r1-2");
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", cancelable: true }));
+  });
+
+  it("exports the shown take of each ask by default", async () => {
+    mount(both());
+    o!.setOpen(true);
+    o!.setTab("export");
+    await until(() => $$('[aria-label="Takes to export"] button').length === 3);
+    expect(o!.exportChosen()).toEqual(["r1-2", "r2-1"]);
+  });
+});
+
 describe("the frame of a run", () => {
   const at = "2026-11-28T10:00:00Z";
   const frames = (run = "r1") => $$(`.box.frame[data-frame="${run}"]`);

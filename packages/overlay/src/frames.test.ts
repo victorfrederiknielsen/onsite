@@ -1,6 +1,20 @@
 import type { Entry, TakeView, ThreadState } from "@onsite/core";
 import { describe, expect, it } from "vitest";
-import { BAR_GAP, barRun, barSpot, clearOf, frameRuns, LABEL_GAP, labelSpots, runMarks, stepTag } from "./frames.ts";
+import {
+  BAR_GAP,
+  barRun,
+  barSpot,
+  chosenTake,
+  clearOf,
+  frameRuns,
+  LABEL_GAP,
+  labelSpots,
+  runMarks,
+  showingOf,
+  showsOriginal,
+  stepTag,
+} from "./frames.ts";
+import { coverNote } from "./words.ts";
 
 const at = "2026-11-28T10:00:00Z";
 const ask = (id: string, src: string[] = []): Entry => ({
@@ -97,6 +111,47 @@ describe("what a frame outlines", () => {
     expect(
       runMarks("r3", takes, { shown: "", groups: [{ takes: ["r3-1"], stamps: ["e"], selectors: [] }] }, []).all.stamps,
     ).toEqual(["e"]);
+  });
+});
+
+describe("the shown take of each run (T-019)", () => {
+  const r1 = [take("r1", 1, 1), take("r1", 2, 2)];
+  const r2 = [take("r2", 1, 1)];
+
+  it("chooses each run's own shown take, and toggles Original per run", () => {
+    const showing = ["r1-2", "r2-1"];
+    expect(chosenTake("r1", r1, showing, new Map())?.id).toBe("r1-2");
+    expect(chosenTake("r2", r2, showing, new Map())?.id).toBe("r2-1");
+    expect(showsOriginal(r1, showing)).toBe(false);
+    // Run 1 shows the original: its picked take stays chosen; run 2 is not touched.
+    expect(showsOriginal(r1, ["r2-1"])).toBe(true);
+    expect(chosenTake("r1", r1, ["r2-1"], new Map([["r1", "r1-2"]]))?.id).toBe("r1-2");
+    expect(showsOriginal(r2, ["r2-1"])).toBe(false);
+  });
+
+  it("reads the shown takes of a state from before T-019", () => {
+    expect(showingOf({ shown: "r1-1" } as ThreadState)).toEqual(["r1-1"]);
+    expect(showingOf({ shown: "" } as ThreadState)).toEqual([]);
+    expect(showingOf({ shown: "r2-1", showing: ["r1-1", "r2-1"] })).toEqual(["r1-1", "r2-1"]);
+  });
+
+  it("names the asks that cover a take's files", () => {
+    const all = [...r1, ...r2, take("r3", 1, 1)];
+    const t = { ...r1[1]!, covered: [{ path: "src/styles.css", by: "r2-1" }] };
+    expect(coverNote(t, all, ["r1", "r2", "r3"])?.text).toBe("Ask 2 holds styles.css");
+    const two = {
+      ...t,
+      covered: [
+        { path: "src/styles.css", by: "r2-1" },
+        { path: "src/App.tsx", by: "r3-1" },
+      ],
+    };
+    const note = coverNote(two, all, ["r1", "r2", "r3"])!;
+    expect(note.text).toBe("Newer asks hold styles.css and App.tsx");
+    expect(note.title).toBe(
+      "styles.css shows Take 1 of ask 2, which is newer. App.tsx shows Take 1 of ask 3, which is newer. Show the original for those asks to see Take 2's version.",
+    );
+    expect(coverNote(r1[0]!, all, ["r1", "r2"])).toBeNull();
   });
 });
 

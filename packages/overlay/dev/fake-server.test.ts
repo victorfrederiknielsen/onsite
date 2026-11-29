@@ -28,6 +28,21 @@ describe("FakeOnsite", () => {
     expect(sent.some((s) => s.event === "onsite:flash")).toBe(true);
     expect(fake.state.entries.at(-1)?.takes).toEqual([1, 2]);
   });
+  it("shows one take per ask, as the core does (T-019)", async () => {
+    const { fake } = make();
+    const a = await fake.routes["POST ask"]({ message: "a", context });
+    const b = await fake.routes["POST ask"]({ message: "b", context });
+    await until(() => fake.state.running === "" && !fake.state.queue);
+    expect(fake.state.showing).toEqual([`${a.run}-1`, `${b.run}-1`]);
+    expect(fake.state.shown).toBe(`${b.run}-1`);
+    // Both write the card and the style: the older take is covered by the newer.
+    expect(fake.state.takes[0]?.covered?.map((c) => c.by)).toEqual([`${b.run}-1`, `${b.run}-1`]);
+    const out = await fake.routes["POST show"]({ take: "", run: b.run });
+    expect(out).toMatchObject({ take: `${a.run}-1`, showing: [`${a.run}-1`] });
+    expect(fake.state.takes[0]?.covered).toBeUndefined();
+    await fake.routes["POST show"]({ take: "" });
+    expect(fake.state.showing).toEqual([]);
+  });
   it("keeps, then undoes", async () => {
     const { fake } = make();
     const { run } = await fake.routes["POST ask"]({ message: "x", context });
