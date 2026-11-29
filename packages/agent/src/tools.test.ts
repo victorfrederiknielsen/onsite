@@ -1,4 +1,5 @@
 import {
+  cleanNote,
   OnsiteError,
   type SkillInfo,
   type SkillReader,
@@ -39,7 +40,13 @@ function stub(count: number, files: Record<string, string> = {}) {
       if (!files[path]?.includes(old)) throw new OnsiteError("bad_request", `old does not occur in ${path}.`);
       return { path, from: 3, to: 3 };
     },
-    takes: (): Take[] => [],
+    async note(take, text) {
+      calls.push(["note", take, text]);
+      // As the core does: the real check cleans the text or refuses it.
+      return cleanNote(text);
+    },
+    takes: (): Take[] =>
+      [...takes.keys()].map((k) => Number(k.split(":")[0])).map((n) => ({ id: `r1-${n}`, n, files: [], writes: [] })),
   };
   return { ws, calls };
 }
@@ -83,9 +90,9 @@ type Schema = { required: string[]; properties: Record<string, { maximum?: numbe
 const schema = (t: Tool) => t.inputSchema as unknown as Schema;
 
 describe("createTools", () => {
-  it("returns the four tools with JSON Schemas", () => {
+  it("returns the four file tools and take_note with JSON Schemas", () => {
     const tools = createTools(stub(1).ws);
-    expect(tools.map((t) => t.name)).toEqual(["src_list", "src_read", "src_write", "src_edit"]);
+    expect(tools.map((t) => t.name)).toEqual(["src_list", "src_read", "src_write", "src_edit", "take_note"]);
     for (const t of tools) {
       expect(t.inputSchema.type).toBe("object");
       expect(t.inputSchema.additionalProperties).toBe(false);
@@ -185,7 +192,14 @@ describe("createTools", () => {
     const { ws } = stub(1);
     expect(createTools(ws, reader([])).map((t) => t.name)).not.toContain("skill_read");
     const tools = createTools(ws, reader([design]));
-    expect(tools.map((t) => t.name)).toEqual(["src_list", "src_read", "src_write", "src_edit", "skill_read"]);
+    expect(tools.map((t) => t.name)).toEqual([
+      "src_list",
+      "src_read",
+      "src_write",
+      "src_edit",
+      "take_note",
+      "skill_read",
+    ]);
     const s = byName(tools, "skill_read");
     expect(s.inputSchema).toMatchObject({
       additionalProperties: false,
@@ -232,6 +246,47 @@ describe("createTools", () => {
     r.calls.length = 0;
     expect((await s.call({ skill: "project:design-system" }, ac.signal)).isError).toBe(true);
     expect(r.calls).toEqual([]);
+  });
+
+  it("notes a take: checks and cleans the text, and names the take in a run of more (T-024)", async () => {
+    const idea = "A ring with the amount left in src/components/Budget.tsx, so the number reads first.";
+    const { ws, calls } = stub(2, { "src/App.tsx": "a" });
+    const tools = createTools(ws);
+    const note = byName(tools, "take_note");
+    expect(schema(note).required).toEqual(["take", "text"]);
+    expect(note.description).toContain("60 to 320 characters");
+    expect(note.description).toContain("No code, no paths, no class names.");
+
+    await byName(tools, "src_write").call({ path: "src/App.tsx", content: "x", take: 1 }, signal);
+    expect(await note.call({ take: 1, text: idea }, signal)).toEqual({
+      text: "Noted take 1: A ring with the amount left in Budget.tsx, so the number reads first.",
+    });
+    // A note for a take with no write yet is kept: it shows once the take has a write.
+    expect(await note.call({ take: 2, text: idea }, signal)).toEqual({
+      text: "Noted take 2: A ring with the amount left in Budget.tsx, so the number reads first. It shows once take 2 has a write.",
+    });
+    expect(await note.call({ text: idea }, signal)).toEqual({
+      text: "Name the take that the note is about: take 1 to 2.",
+      isError: true,
+    });
+    expect(await note.call({ take: 1, text: "Short." }, signal)).toEqual({
+      text: "The note is 6 characters; write 60 to 320. Say the idea of the take and why it helps, in one to three sentences.",
+      isError: true,
+    });
+    expect((await note.call({ take: 1, text: `\`\`\`tsx\n<Ring />\n\`\`\`\n${idea}` }, signal)).text).toContain(
+      "code block",
+    );
+    expect(await note.call({ take: 1, text: 3 }, signal)).toEqual({ text: "text must be a string.", isError: true });
+    expect((await note.call({ take: 1, text: "x".repeat(2001) }, signal)).isError).toBe(true);
+    expect(calls.filter((c) => c[0] === "note").map((c) => c[1])).toEqual([1, 2, 1, 1]);
+  });
+
+  it("does not ask for a take in a note with one take", async () => {
+    const { ws } = stub(1);
+    const note = byName(createTools(ws), "take_note");
+    expect(schema(note).required).toEqual(["text"]);
+    const text = "A calmer title, so the price is the first thing that people read on the page.";
+    expect((await note.call({ text }, signal)).text).toBe(`Noted take 1: ${text} It shows once take 1 has a write.`);
   });
 
   it("runs no workspace method after the signal aborts", async () => {

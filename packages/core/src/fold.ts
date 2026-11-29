@@ -116,6 +116,8 @@ export class Fold {
   private askedAt = new Map<RunId, number>();
   private asks = new Map<RunId, LogPayloads["asked"]>();
   private tooks = new Map<RunId, LogPayloads["took"]>();
+  /** The newest note of each take, also of a take that has no write yet (T-024). */
+  private notes = new Map<TakeId, string>();
   private openRuns = new Set<RunId>();
   private started = new Map<ChangeId, Changing>();
   private done = new Map<ChangeId, Changing>();
@@ -149,6 +151,14 @@ export class Fold {
       case "step":
         this.step(e.payload.run, { tool: e.payload.tool, path: e.payload.path });
         break;
+      case "noted": {
+        if (typeof e.payload.text !== "string") break;
+        // A note may come before the take's first write: wrote() puts it on the take.
+        this.notes.set(e.payload.take, e.payload.text);
+        const i = this.tv.get(e.payload.take);
+        if (i !== undefined) this.takes[i]!.note = e.payload.text;
+        break;
+      }
       case "took":
         this.took(e.at, e.payload);
         break;
@@ -239,7 +249,10 @@ export class Fold {
       this.builds.set(p.take, b);
       this.tv.set(p.take, this.takes.length);
       // Each run numbers its takes from 1: the run's frame and bar name them 1, 2, 3.
-      this.takes.push({ id: p.take, no: b.n, of: p.run, state: "open", files: [] });
+      const view: TakeView = { id: p.take, no: b.n, of: p.run, state: "open", files: [] };
+      const note = this.notes.get(p.take);
+      if (note !== undefined) view.note = note;
+      this.takes.push(view);
     }
     const old = b.files.get(p.path);
     if (!old) b.order.push(p.path);
