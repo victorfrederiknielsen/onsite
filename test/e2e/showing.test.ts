@@ -72,7 +72,7 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
     });
     await page.click("button[type=submit]", { modifiers: ["Alt"] });
     await o("[data-quick] textarea").fill("Say what the button makes");
-    await expect.poll(() => o("[data-quick] [data-send]").textContent()).toBe("Queue");
+    await expect.poll(() => o("[data-quick] [data-send]").getAttribute("aria-label")).toBe("Queue");
     await o("[data-quick] [data-send]").click();
 
     // Both runs end, and the page shows both changes.
@@ -148,8 +148,11 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
       reply: "Done.",
     });
     await page.click("h1", { modifiers: ["Alt"] });
-    // The hint names the shortcuts, then the take the ask builds on.
-    await expect.poll(() => o("[data-quick] .hint").textContent()).toMatch(/ pin · On Take 1 · ask 1$/);
+    // Send's tooltip and the placeholder name the take the ask builds on (T-025).
+    await expect.poll(() => o("[data-quick] [data-send]").getAttribute("data-tip-more")).toBe("On Take 1 · ask 1");
+    expect(await o("[data-quick] textarea").getAttribute("placeholder")).toBe(
+      "Refine Take 1 · ask 1, or ask for something else",
+    );
     await o("[data-quick] textarea").fill("Say it is new");
     await o("[data-quick] [data-send]").click();
 

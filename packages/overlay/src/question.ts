@@ -11,7 +11,7 @@
 import type { Box, Viewport } from "./dock.ts";
 import { h } from "./dom.ts";
 import { BAR_GAP } from "./frames.ts";
-import { quickSpot } from "./quick.ts";
+import { spotNear } from "./quick.ts";
 
 /** The card's width, in pixels, when the viewport has room. */
 export const QUESTION_W = 300;
@@ -40,7 +40,7 @@ export function questionSpot(
       side: "center",
     };
   }
-  if (control) return quickSpot(control, size, v);
+  if (control) return spotNear(control, size, v);
   return { left: clampX((v.w - size.w) / 2), top: clampY((v.h - size.h) / 2), side: "center" };
 }
 
