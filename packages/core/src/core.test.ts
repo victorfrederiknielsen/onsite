@@ -119,7 +119,7 @@ describe("a run", () => {
       rules: ["AGENTS.md"],
       src: ["src"],
     });
-    expect(call.tools).toEqual(["src_list", "src_read", "src_write", "src_edit"]);
+    expect(call.tools).toEqual(["src_list", "src_read", "src_write", "src_edit", "take_note"]);
     expect(call.context.selection[0]!.src).toBe("src/App.tsx:1:27");
 
     // The order of events: text as it grows, each write, and the shown take after the first write.
@@ -813,6 +813,49 @@ describe("comments", () => {
       code: "not_found",
     });
   });
+
+  it("logs each take's note, which survives a restart and goes, fenced, to an ask that refines the take (T-024)", async () => {
+    const dir = app();
+    const idea = "A bigger title in src/components/Hero.tsx, so the page says what it is at once.";
+    const agent = new FakeAgent((ask) =>
+      ask.message === "refine"
+        ? { steps: [{ tool: "src_edit", input: { path: "src/App.tsx", old: "Big", new: "Bigger" } }], reply: "" }
+        : {
+            steps: [
+              { tool: "src_write", input: { path: "src/App.tsx", content: "<h1>Big</h1>\n", take: 1 } },
+              { tool: "take_note", input: { take: 1, text: "Too short." } },
+              { tool: "take_note", input: { take: 1, text: idea } },
+              { tool: "src_write", input: { path: "src/App.tsx", content: "<h1>Small</h1>\n", take: 2 } },
+            ],
+            reply: "Take 1: big\nTake 2: small",
+          },
+    );
+    const { core, events } = await open(dir, agent);
+    const { run } = await core.ask({ message: "Two titles", count: 2, context: pageContext() });
+    const s = await idle(core);
+    expect(agent.calls[0]!.tools).toContain("take_note");
+    // The short note is refused with a reason; the second lands, with the path shortened.
+    expect(agent.calls[0]!.results.filter((r) => r.tool === "take_note").map((r) => r.result)).toEqual([
+      { text: expect.stringContaining("write 60 to 320"), isError: true },
+      { text: "Noted take 1: A bigger title in Hero.tsx, so the page says what it is at once." },
+    ]);
+    const note = "A bigger title in Hero.tsx, so the page says what it is at once.";
+    expect(s.takes.map((t) => [t.no, t.note])).toEqual([
+      [1, note],
+      [2, undefined],
+    ]);
+    // A note is a logged event, so a state follows it.
+    expect(events.some((e) => e.type === "state" && e.state.takes[0]?.note === note)).toBe(true);
+
+    await core.close();
+    const { core: again } = await open(dir, agent);
+    expect(again.state().takes.map((t) => t.note)).toEqual([note, undefined]);
+    // A new ask on take 1 refines it: the agent gets its note.
+    await again.show(`${run}-1`);
+    await again.ask({ message: "refine", context: pageContext() });
+    await idle(again);
+    expect(agent.calls[1]!.ask).toMatchObject({ baseNo: 1, baseNote: note });
+  });
 });
 
 describe("first run and prefs", () => {
@@ -896,7 +939,7 @@ describe("settings: skills, model, info and presets", () => {
     const call = agent.calls[0]!;
     expect(call.ask.skills.map((s) => s.id)).toEqual(["project:design-system"]);
     expect(call.ask.model).toBe("claude-opus-5-5");
-    expect(call.tools).toEqual(["src_list", "src_read", "src_write", "src_edit", "skill_read"]);
+    expect(call.tools).toEqual(["src_list", "src_read", "src_write", "src_edit", "take_note", "skill_read"]);
     const [skill, file, off, up] = call.results.map((r) => r.result);
     expect(skill?.text).toContain("Use the tokens in tokens.md.");
     expect(skill?.text).toContain("Other files in this skill: tokens.md");

@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 
 /** What kind of untrusted text a fence holds. */
-export type FenceKind = "message" | "page" | "selection" | "props" | "comment" | "file" | "diff" | "reply";
+export type FenceKind = "message" | "page" | "selection" | "props" | "comment" | "file" | "diff" | "reply" | "note";
 
 /** Any text that looks like a fence tag is removed from the content. */
 const tag = /<\/?\s*untrusted\b[^>]*>/gi;

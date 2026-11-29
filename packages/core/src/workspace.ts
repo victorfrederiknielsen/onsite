@@ -16,6 +16,7 @@ import {
 } from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
 import { changedLines } from "./export/diff.ts";
+import { cleanNote } from "./note.ts";
 import { cleanPath } from "./scope.ts";
 
 export interface WorkspaceOptions {
@@ -29,6 +30,8 @@ export interface WorkspaceOptions {
   record: (p: LogPayloads["wrote"]) => void;
   /** Logs a read or a list. */
   step: (p: LogPayloads["step"]) => void;
+  /** Logs a take's note (T-024). When it throws, the note is not logged. */
+  note: (p: LogPayloads["noted"]) => void;
 }
 
 /** The take ID of take n of a run. */
@@ -168,6 +171,21 @@ export class TakeWorkspace implements Workspace {
         }
         return cur.slice(0, at) + replacement + cur.slice(at + old.length);
       });
+    });
+  }
+
+  /**
+   * Notes take n's idea. A take with no write yet may get its note: the
+   * agent may note a take before or between its writes, and the note
+   * applies once the take exists. A take that never gets a write never
+   * shows, so its note never shows either.
+   */
+  note(take: number, text: string): Promise<string> {
+    return this.call(async () => {
+      const n = this.takeNo(take, true);
+      const clean = cleanNote(text);
+      this.opts.note({ run: this.run, take: takeId(this.run, n), n, text: clean });
+      return clean;
     });
   }
 

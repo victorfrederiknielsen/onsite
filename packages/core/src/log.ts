@@ -18,6 +18,7 @@ const TYPES: ReadonlySet<string> = new Set<LogType>([
   "asked",
   "step",
   "wrote",
+  "noted",
   "took",
   "failed",
   "changing",

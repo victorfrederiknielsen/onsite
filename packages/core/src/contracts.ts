@@ -38,6 +38,10 @@ export const MAX_FILE = 256 * 1024;
 export const MAX_CALLS = 60;
 /** The longest a run takes, in milliseconds. */
 export const RUN_TIMEOUT_MS = 5 * 60 * 1000;
+/** The shortest note of a take, in characters, after the check cleans it (T-024). */
+export const NOTE_MIN = 60;
+/** The longest note of a take, in characters, after the check cleans it (T-024). */
+export const NOTE_MAX = 320;
 /**
  * The mark in the name of a temporary file of an atomic write:
  * `<dir>/.<name>.onsite-tmp-<random>`, renamed over `<dir>/<name>`. The
@@ -209,6 +213,13 @@ export interface LogPayloads {
     from: number;
     to: number;
   };
+  /**
+   * The agent's note on a take: the idea and why it helps, in plain words
+   * (T-024). The take_note tool checked and cleaned the text. A later note
+   * for the same take replaces it. A note may come before the take's
+   * first write; it applies once the take exists.
+   */
+  noted: { run: RunId; take: TakeId; n: number; text: string };
   /** The end of a run that ran to its end or was stopped. */
   took: {
     id: RunId;
@@ -329,6 +340,12 @@ export interface TakeView {
   of: RunId;
   /** The take's concept, from a takes reply ("Take 2: a progress ring"). */
   label?: string;
+  /**
+   * The agent's note on the take: its idea and why it helps, one to three
+   * plain sentences (T-024). Untrusted text: show it as text only. Absent
+   * when the agent left no note, such as in an old log.
+   */
+  note?: string;
   state: TakeState;
   files: FileStat[];
   stopped?: boolean;
@@ -736,12 +753,23 @@ export interface Workspace {
   write(path: string, content: string, take: number): Promise<Write>;
   /** Replace one exact piece of a file in take n. `old` must occur exactly once. */
   edit(path: string, old: string, replacement: string, take: number): Promise<Write>;
+  /**
+   * Notes take n's idea (T-024). The text is checked and cleaned: NOTE_MIN
+   * to NOTE_MAX characters, no code block, each path shortened to its last
+   * part. A refusal throws an OnsiteError with a reason for the agent.
+   * Returns the text as logged. A later note for the take replaces it.
+   */
+  note(take: number, text: string): Promise<string>;
   /** The takes as they are now, also while the run works. */
   takes(): Take[];
 }
 
-/** The file tools, and `skill_read`, which returns a turned-on skill's SKILL.md (or another file in its folder). */
-export type ToolName = "src_list" | "src_read" | "src_write" | "src_edit" | "skill_read";
+/**
+ * The file tools; `take_note`, which notes a take's idea (T-024); and
+ * `skill_read`, which returns a turned-on skill's SKILL.md (or another file
+ * in its folder).
+ */
+export type ToolName = "src_list" | "src_read" | "src_write" | "src_edit" | "take_note" | "skill_read";
 
 export interface ToolResult {
   text: string;
@@ -763,6 +791,8 @@ export interface AgentAsk {
   count: number;
   /** The number of the base take within its own run, when the ask refines a take. */
   baseNo?: number;
+  /** The base take's note, when it has one (T-024). Agent text: fence it in the prompt. */
+  baseNote?: string;
   /** The comments sent with the ask. */
   comments: CommentView[];
   /** Rule files to read first, from Scope.rulesFor on the selected files. */

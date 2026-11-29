@@ -465,6 +465,10 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       step: (p) => {
         if (!a.ended) append("step", p);
       },
+      note: (p) => {
+        if (a.ended) throw new OnsiteError("not_running", "this run has ended");
+        append("noted", p);
+      },
     });
     a.ws = ws;
 
@@ -486,8 +490,11 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         skills: skills.map((s) => s.info),
       };
       if (prefs.model) ask.model = prefs.model;
-      const baseNo = base ? fold.take(base.id)?.view.no : undefined;
-      if (baseNo !== undefined) ask.baseNo = baseNo;
+      const baseView = base ? fold.take(base.id)?.view : undefined;
+      if (baseView) {
+        ask.baseNo = baseView.no;
+        if (baseView.note) ask.baseNote = baseView.note;
+      }
       const tools: Tool[] = opts.makeTools(ws, skillReader(skills));
       timer = setTimeout(() => {
         a.timedOut = true;

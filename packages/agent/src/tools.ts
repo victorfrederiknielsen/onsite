@@ -1,13 +1,16 @@
 // The tools of one run: the four file tools src_list, src_read, src_write
-// and src_edit, and skill_read when the run has turned-on skills. Each file
-// tool runs one Workspace method; skill_read runs the core's SkillReader. A
-// refused call is a result that the model reads, never a throw. Port of
-// Loupe's internal/inapp/tools.go.
+// and src_edit; take_note, which notes a take's idea (T-024, ADR 0008); and
+// skill_read when the run has turned-on skills. Each file tool and
+// take_note runs one Workspace method; skill_read runs the core's
+// SkillReader. A refused call is a result that the model reads, never a
+// throw. Port of Loupe's internal/inapp/tools.go.
 
 import {
   fence,
   MAX_FILE,
   MAX_TAKES,
+  NOTE_MAX,
+  NOTE_MIN,
   OnsiteError,
   type SkillReader,
   type Tool,
@@ -21,13 +24,15 @@ const MAX_PATH = 300;
 const MAX_OLD = 20_000;
 /** The longest `new` text of an edit. */
 const MAX_NEW = 40_000;
+/** The longest note text that the tool reads. The core's check then holds it to NOTE_MAX after it shortens paths. */
+const MAX_NOTE_INPUT = 2000;
 
 const pathProp = (description: string) => ({ type: "string", minLength: 1, maxLength: MAX_PATH, description });
 
 /**
- * Returns the four file tools over one run's workspace. With more than one
- * take, each write names its take. When `skills` holds turned-on skills, it
- * adds skill_read as the fifth tool.
+ * Returns the four file tools and take_note over one run's workspace. With
+ * more than one take, each write and each note names its take. When
+ * `skills` holds turned-on skills, it adds skill_read as the sixth tool.
  */
 export function createTools(ws: Workspace, skills?: SkillReader): Tool[] {
   const tools = fileTools(ws);
@@ -168,6 +173,30 @@ function fileTools(ws: Workspace): Tool[] {
           return { text: wrote(take, w.path, w.from, w.to) };
         }),
     },
+    {
+      name: "take_note",
+      description: `Leave a short note on a take, after its writes: the idea of the take and why it helps, in plain words for a designer. One to three sentences, ${NOTE_MIN} to ${NOTE_MAX} characters. Name a component or a file by its short name only, such as ProjectCard. No code, no paths, no class names. The developer reads the note on the take's frame in the page. A second note for the take replaces the first.`,
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: many ? ["take", "text"] : ["text"],
+        properties: {
+          take: { ...writeTake, description: "The take that the note is about." },
+          text: { type: "string", minLength: 1, maxLength: MAX_NOTE_INPUT, description: "The note." },
+        },
+      },
+      call: (input, signal) =>
+        guard(signal, async () => {
+          const raw = field(input, "text");
+          if (typeof raw !== "string") throw new BadInput("text must be a string.");
+          if (raw.length > MAX_NOTE_INPUT)
+            throw new BadInput(`text is too long; write ${NOTE_MIN} to ${NOTE_MAX} characters.`);
+          const take = many ? needTake(input, count, "Name the take that the note is about") : 1;
+          const text = await ws.note(take, raw);
+          const later = ws.takes().some((t) => t.n === take) ? "" : ` It shows once take ${take} has a write.`;
+          return { text: `Noted take ${take}: ${text}${later}` };
+        }),
+    },
   ];
 }
 
@@ -205,9 +234,9 @@ function optTake(input: unknown, count: number): number | undefined {
   return field(input, "take") === undefined ? undefined : needTake(input, count);
 }
 
-function needTake(input: unknown, count: number): number {
+function needTake(input: unknown, count: number, ask = "Name the take to write into"): number {
   const v = field(input, "take");
-  if (v === undefined) throw new BadInput(`Name the take to write into: take 1 to ${count}.`);
+  if (v === undefined) throw new BadInput(`${ask}: take 1 to ${count}.`);
   if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > count) {
     throw new BadInput(`take must be 1 to ${count}.`);
   }

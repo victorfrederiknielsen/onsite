@@ -1,6 +1,6 @@
 // The real agent: one Claude Agent SDK query per run, with Onsite's tools
-// served in process: the four file tools, and skill_read when the run has
-// turned-on skills. All use of the SDK is in this file.
+// served in process: the four file tools, take_note, and skill_read when the
+// run has turned-on skills. All use of the SDK is in this file.
 //
 // Lockdown: the session gets no built-in tool, no other MCP server, no
 // settings, hooks, plugins or skills from the developer's machine, and it

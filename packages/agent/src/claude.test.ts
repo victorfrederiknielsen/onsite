@@ -1,9 +1,10 @@
 import type { McpSdkServerConfigWithInstance, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { type AgentAsk, MAX_CALLS, type PageContext, type Tool } from "@onsite/core";
+import { type AgentAsk, cleanNote, MAX_CALLS, type PageContext, type Tool, type Workspace } from "@onsite/core";
 import { describe, expect, it } from "vitest";
 import { createClaudeAgent, finalReply, MAX_TURNS, type QueryFn } from "./claude.ts";
+import { createTools } from "./tools.ts";
 
 const context: PageContext = {
   selection: [],
@@ -414,6 +415,77 @@ describe("createClaudeAgent", () => {
     await expect(
       createClaudeAgent({ query: q3 }).run(ask, context, stubTools(), () => {}, new AbortController().signal),
     ).rejects.toThrow("tools that Onsite does not allow: mcp__onsite__skill_read");
+  });
+
+  it("allows take_note from createTools, serves it with its schema, and still refuses every other tool (T-024)", async () => {
+    const notes: unknown[][] = [];
+    const ws: Workspace = {
+      run: "r1",
+      count: 2,
+      list: async () => [],
+      read: async () => "",
+      write: async (path) => ({ path, from: 1, to: 1 }),
+      edit: async (path) => ({ path, from: 1, to: 1 }),
+      note: async (take, text) => {
+        notes.push([take, text]);
+        return cleanNote(text);
+      },
+      takes: () => [],
+    };
+    const tools = createTools(ws);
+    const all = [...allowed, "mcp__onsite__take_note"];
+    const idea = "A ring with the amount left in src/components/Budget.tsx, so the number reads first.";
+    let listed: Array<{ name: string; inputSchema: Record<string, unknown> }> = [];
+    let answers: unknown[] = [];
+    const { query, seen } = stubQuery(async function* (_o, mcp) {
+      yield init(all);
+      const client = await mcp();
+      listed = (await client.listTools()).tools as typeof listed;
+      answers = [
+        await client.callTool({ name: "take_note", arguments: { take: 2, text: idea } }),
+        await client.callTool({ name: "take_note", arguments: { take: 2, text: "Short." } }),
+      ];
+      yield success();
+    });
+    await createClaudeAgent({ query }).run(
+      { ...ask, count: 2 },
+      context,
+      tools,
+      () => {},
+      new AbortController().signal,
+    );
+    expect(seen.options?.allowedTools).toEqual(all);
+    expect(seen.options?.tools).toEqual([]);
+    expect(seen.options?.systemPrompt).toContain(
+      "You have five tools: src_list, src_read, src_write, src_edit and take_note.",
+    );
+    expect(listed.find((t) => t.name === "take_note")?.inputSchema).toMatchObject({
+      type: "object",
+      required: ["take", "text"],
+      properties: { take: { type: "integer", minimum: 1, maximum: 2 }, text: { type: "string" } },
+    });
+    expect(answers[0]).toEqual({
+      content: [
+        {
+          type: "text",
+          text: "Noted take 2: A ring with the amount left in Budget.tsx, so the number reads first. It shows once take 2 has a write.",
+        },
+      ],
+    });
+    expect(answers[1]).toMatchObject({ isError: true });
+    expect(notes).toEqual([
+      [2, idea],
+      [2, "Short."],
+    ]);
+
+    // With take_note, another tool still fails the run.
+    const { query: q2 } = stubQuery(async function* () {
+      yield init([...all, "Bash"]);
+      yield success();
+    });
+    await expect(
+      createClaudeAgent({ query: q2 }).run(ask, context, tools, () => {}, new AbortController().signal),
+    ).rejects.toThrow("tools that Onsite does not allow: Bash");
   });
 
   it("uses the model from the ask over its own default", async () => {

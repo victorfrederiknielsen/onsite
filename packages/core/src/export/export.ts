@@ -259,11 +259,18 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
         facts.push(`It starts from ${takeRef(take.base) ?? "an earlier take"}, and holds its changes too.`);
       }
       md.push(facts.join(" "), "");
-      // A run of one take replies with a summary; a run of several takes
-      // replies with one concept line per take, which is the take's label.
+      // The take's note is its idea and why it helps (T-024). Without a
+      // note: a run of one take replies with a summary; a run of several
+      // takes replies with one concept line per take, which is the label.
       const took = fold.reply(view.of);
-      const summary = view.label ?? ((took?.takeIds.length ?? 0) > 1 ? "" : (took?.reply ?? ""));
-      if (summary) md.push("The drafting agent's summary:", "", block("reply", take.id, summary, "text"), "");
+      if (view.note) {
+        // The label is agent text too: it goes inside the fence, as the note's title.
+        const idea = view.label ? `${view.label}\n\n${view.note}` : view.note;
+        md.push("The idea of this take, in the drafting agent's words:", "", block("note", take.id, idea, "text"), "");
+      } else {
+        const summary = view.label ?? ((took?.takeIds.length ?? 0) > 1 ? "" : (took?.reply ?? ""));
+        if (summary) md.push("The drafting agent's summary:", "", block("reply", take.id, summary, "text"), "");
+      }
       md.push("Its files, each with its diff against the disk version that the take started from:", "");
       for (const f of take.files) {
         const d = unifiedDiff(f.path, f.before, f.after);

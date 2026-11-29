@@ -218,6 +218,39 @@ describe("fold", () => {
     expect(s.entries[2]).toMatchObject({ kind: "keep", take: 1, text: "left src/App.tsx" });
   });
 
+  it("folds each take's newest note, also a note that came before the take's first write (T-024)", () => {
+    const l = new TLog().add("asked", asked("q1", 3));
+    l.add("wrote", wrote("q1", 1, "a"));
+    l.add("noted", { run: "q1", take: "q1-1", n: 1, text: "First idea." });
+    // Take 2 is noted before its write; take 3 is noted and never written.
+    l.add("noted", { run: "q1", take: "q1-2", n: 2, text: "Second idea." });
+    l.add("noted", { run: "q1", take: "q1-3", n: 3, text: "Third idea." });
+    // While the run works, the note shows on its take.
+    expect(
+      l
+        .fold()
+        .state()
+        .takes.map((t) => t.note),
+    ).toEqual(["First idea."]);
+    l.add("wrote", wrote("q1", 2, "b"));
+    l.add("noted", { run: "q1", take: "q1-1", n: 1, text: "First idea, again." });
+    l.add("took", { id: "q1", reply: "Take 1: A\nTake 2: B", takeIds: ["q1-1", "q1-2"] });
+    const s = l.fold().state();
+    expect(s.takes.map((t) => [t.id, t.label, t.note])).toEqual([
+      ["q1-1", "A", "First idea, again."],
+      ["q1-2", "B", "Second idea."],
+    ]);
+    expect(l.fold().take("q1-2")?.view.note).toBe("Second idea.");
+  });
+
+  it("folds a log with no note to takes with no note", () => {
+    const l = new TLog().add("asked", asked("q1"));
+    l.add("wrote", wrote("q1", 1, "x"));
+    l.add("took", { id: "q1", reply: "Done.", takeIds: ["q1-1"] });
+    const t = l.fold().state().takes[0]!;
+    expect(t).not.toHaveProperty("note");
+  });
+
   it("takes the first concept line of each take, short and without Markdown (T-005 reply)", () => {
     // The reply of the T-005 real run, with the concept lines at the top and again in the summary.
     const reply = [

@@ -6,6 +6,9 @@ import { createScope } from "./scope.ts";
 import { makeApp, ORIG, readApp, testTools } from "./testkit.ts";
 import { TakeWorkspace } from "./workspace.ts";
 
+/** A note of the right length. */
+const IDEA = "A bar that fills as the budget is used, so the amount left reads at a glance.";
+
 let done: () => void = () => {};
 afterEach(() => done());
 
@@ -14,6 +17,7 @@ function setup(count = 1, base?: Take) {
   done = a.done;
   const wrote: LogPayloads["wrote"][] = [];
   const steps: LogPayloads["step"][] = [];
+  const notes: LogPayloads["noted"][] = [];
   const ws = new TakeWorkspace({
     scope: createScope(a.dir),
     run: "r1",
@@ -21,13 +25,14 @@ function setup(count = 1, base?: Take) {
     ...(base ? { base } : {}),
     record: (p) => wrote.push(p),
     step: (p) => steps.push(p),
+    note: (p) => notes.push(p),
   });
   const tools = testTools(ws);
   const call = async (name: string, input: Record<string, unknown>) => {
     const r = await tools.find((t) => t.name === name)!.call(input, new AbortController().signal);
     return r;
   };
-  return { dir: a.dir, ws, wrote, steps, call };
+  return { dir: a.dir, ws, wrote, steps, notes, call };
 }
 
 describe("workspace", () => {
@@ -149,10 +154,46 @@ describe("workspace", () => {
         throw new Error("disk full");
       },
       step: () => {},
+      note: () => {},
     });
     await expect(ws.write("src/App.tsx", "x", 1)).rejects.toThrow("disk full");
     expect(ws.takes()).toEqual([]);
     ws.close();
     await expect(ws.read("src/App.tsx")).rejects.toMatchObject({ code: "not_running" });
+    await expect(ws.note(1, IDEA)).rejects.toMatchObject({ code: "not_running" });
+  });
+
+  it("notes a take's idea, cleaned, also before its first write, and names the take in a run of more", async () => {
+    const { ws, notes } = setup(2);
+    expect(
+      await ws.note(
+        2,
+        `  The ${"`"}Hero${"`"} in src/components/Hero.tsx\n gets a calmer title, so the price reads first.  `,
+      ),
+    ).toBe("The Hero in Hero.tsx gets a calmer title, so the price reads first.");
+    expect(notes).toEqual([
+      { run: "r1", take: "r1-2", n: 2, text: "The Hero in Hero.tsx gets a calmer title, so the price reads first." },
+    ]);
+    // In a run of 2 takes, a note names its take.
+    await expect(ws.note(undefined as unknown as number, IDEA)).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ws.note(3, IDEA)).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ws.note(1, "Too short.")).rejects.toThrow(/write 60 to 320/);
+    expect(notes).toHaveLength(1);
+  });
+
+  it("logs no note when the log refuses it", async () => {
+    const a = makeApp();
+    done = a.done;
+    const ws = new TakeWorkspace({
+      scope: createScope(a.dir),
+      run: "r1",
+      count: 1,
+      record: () => {},
+      step: () => {},
+      note: () => {
+        throw new Error("disk full");
+      },
+    });
+    await expect(ws.note(1, IDEA)).rejects.toThrow("disk full");
   });
 });

@@ -32,6 +32,7 @@ function memoryWorkspace(disk: Record<string, string>) {
       if (cur.split(old).length !== 2) throw new OnsiteError("bad_request", "old must occur exactly once.");
       return put(path, cur.replace(old, replacement));
     },
+    note: async (_take, text) => text,
     takes: () => [],
   };
   return { ws, take };
