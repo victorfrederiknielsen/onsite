@@ -78,16 +78,16 @@ describe("fold", () => {
     expect(s.entries.find((e) => e.id === "u1")).toMatchObject({ kind: "undo", undoes: "k1", take: 2 });
     expect(f.newestUndoable()).toBe("s1");
 
-    // A second run's reply numbers its takes as the switcher does.
+    // A second run numbers its takes from 1 again, as its reply does.
     l.add("asked", asked("q2", 2));
     ["d", "e"].forEach((c, i) => {
       l.add("wrote", wrote("q2", i + 1, c));
     });
     l.add("took", { id: "q2", reply: "Take 1: D\nTake 2: E", takeIds: ["q2-1", "q2-2"] });
     s = l.fold().state();
-    expect(s.entries[s.entries.length - 1]!.text).toBe("Take 4: D\nTake 5: E");
-    expect(s.takes[3]).toMatchObject({ no: 4, label: "D", of: "q2" });
-    expect(s.entries[s.entries.length - 1]!.takes).toEqual([4, 5]);
+    expect(s.entries[s.entries.length - 1]!.text).toBe("Take 1: D\nTake 2: E");
+    expect(s.takes[3]).toMatchObject({ no: 1, label: "D", of: "q2" });
+    expect(s.entries[s.entries.length - 1]!.takes).toEqual([1, 2]);
   });
 
   // Loupe's TestFoldNamesTheRunningRun.

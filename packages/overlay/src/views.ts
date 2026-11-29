@@ -3,8 +3,9 @@
 // bar and the composer. Layout and copy follow the design canvas
 // ("Prototype"). Text from the server goes in as text, never as HTML.
 
-import type { ChangedFile, Entry, TakeView } from "@onsite/core";
+import type { ChangedFile, Entry } from "@onsite/core";
 import { altKey, h, isMac, svg } from "./dom.ts";
+import { type FrameActions, renderTakeSwitch } from "./frames.ts";
 import { ICONS, mark } from "./icons.ts";
 import type { Overlay } from "./overlay.ts";
 import { renderReply } from "./text.ts";
@@ -19,12 +20,9 @@ import {
   stampWhere,
   stepText,
   stoppedMeta,
-  takeLabel,
   takeName,
+  takeRef,
 } from "./words.ts";
-
-/** The most takes the take bar shows before it folds the rest into a menu. */
-export const BAR_TAKES = 3;
 
 // ─── Dock ──────────────────────────────────────────────────────────────
 
@@ -391,12 +389,11 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
   return turn;
 }
 
-/** The number the next take gets. */
+/** The number of the take that the running run writes now: each run numbers its takes from 1. */
 function nextTakeNo(o: Overlay): number {
   const run = o.thread.running;
   const mine = o.thread.takes.filter((t) => t.of === run);
-  if (mine.length) return Math.max(...mine.map((t) => t.no));
-  return o.thread.takes.reduce((n, t) => Math.max(n, t.no), 0) + 1;
+  return mine.length ? Math.max(...mine.map((t) => t.no)) : 1;
 }
 
 function renderChange(o: Overlay, e: Entry, undoable: boolean): HTMLElement {
@@ -522,7 +519,7 @@ function renderFile(o: Overlay, f: ChangedFile): HTMLElement {
         { class: "line" },
         h("span", { class: "fdir" }, dirName(f.path)),
         h("span", { class: "grow" }),
-        f.takes.map((t) => h("span", { class: "chip" }, takeName(t.no))),
+        f.takes.map((t) => h("span", { class: "chip" }, nameIn(o, t.take))),
       ),
       f.comps.length || f.comments.length
         ? h(
@@ -549,7 +546,7 @@ function renderFile(o: Overlay, f: ChangedFile): HTMLElement {
             "aria-pressed": String(shown),
             on: { click: () => void o.openDiff(f.path, t.take) },
           },
-          `${takeName(t.no)} `,
+          `${nameIn(o, t.take)} `,
           h("span", { class: "add" }, `+${t.added}`),
           h("span", { class: "del" }, `−${t.removed}`),
         );
@@ -585,13 +582,25 @@ function renderFile(o: Overlay, f: ChangedFile): HTMLElement {
                 disabled: isShown || Boolean(o.busy),
                 on: { click: () => void o.show(d.take) },
               },
-              isShown ? `${takeName(t.no)} shows` : `Show ${takeName(t.no)}`,
+              isShown ? `${nameIn(o, t.id)} shows` : `Show ${nameIn(o, t.id)}`,
             ),
           ),
         );
     }
   }
   return card;
+}
+
+/**
+ * A take's name in the Changes and Export views, which list the open and
+ * kept takes of every ask: "Take 2", or "Take 2 · ask 3" when they span
+ * more than one ask (words.ts, takeRef).
+ */
+function nameIn(o: Overlay, id: string): string {
+  const t = o.thread.takes.find((x) => x.id === id);
+  if (!t) return "Take";
+  const asks = o.thread.entries.filter((e) => e.who === "person").map((e) => e.id);
+  return takeRef(t, o.exportable(), asks);
 }
 
 // ─── Export ────────────────────────────────────────────────────────────
@@ -624,7 +633,7 @@ function renderExport(o: Overlay): HTMLElement {
               title: [t.label, t.state === "kept" ? "kept" : ""].filter(Boolean).join(" · ") || null,
               on: { click: () => o.toggleExportTake(t.id) },
             },
-            `${takeName(t.no)}${t.state === "kept" ? " · kept" : ""}`,
+            `${nameIn(o, t.id)}${t.state === "kept" ? " · kept" : ""}`,
           ),
         ),
       ),
@@ -690,134 +699,43 @@ function renderExport(o: Overlay): HTMLElement {
 // ─── Take bar ──────────────────────────────────────────────────────────
 
 /**
- * The takes the bar shows. Up to BAR_TAKES takes show as they are. Past
- * that, the bar shows the newest two and a "+N" button for the rest, so it
- * keeps the width of three takes. The shown take always stays in view.
+ * The take bar above the composer: the takes of one ask (Overlay.takeRun),
+ * with the Original toggle apart from them, as on the frame's bar. When
+ * more than one ask has open takes, a label names the ask, and its frame
+ * on the page reaches the others.
  */
-export function barTakes(open: TakeView[], shown: string): { visible: TakeView[]; folded: TakeView[] } {
-  if (open.length <= BAR_TAKES) return { visible: open, folded: [] };
-  let visible = open.slice(-(BAR_TAKES - 1));
-  const s = open.find((t) => t.id === shown);
-  if (s && !visible.includes(s)) visible = [s, ...visible.slice(1)].sort((a, b) => a.no - b.no);
-  return { visible, folded: open.filter((t) => !visible.includes(t)) };
-}
-
 function renderTakeBar(o: Overlay): HTMLElement | null {
+  const run = o.takeRun();
+  if (!run) return null;
   const open = o.openTakes();
-  if (!open.length) return null;
-  const shown = o.thread.shown;
-  const { visible, folded } = barTakes(open, shown);
-  const item = (id: string, label: string, title: string) =>
-    h(
-      "button",
-      {
-        type: "button",
-        "aria-pressed": String(shown === id),
-        title,
-        disabled: Boolean(o.busy),
-        on: { click: () => void o.show(id) },
-      },
-      label,
-    );
-  const seg = h(
+  const takes = open.filter((t) => t.of === run).sort((a, b) => a.no - b.no);
+  const runs = new Set(open.map((t) => t.of)).size;
+  const asks = o.thread.entries.filter((e) => e.who === "person");
+  const k = asks.findIndex((e) => e.id === run) + 1;
+  const act: FrameActions = {
+    show: (id) => void o.show(id),
+    toggleOriginal: (r) => o.toggleOriginal(r),
+    keep: (t) => void o.keep(t),
+    skip: (t) => void o.skip(t),
+    hideFrame: (r) => o.hideFrame(r),
+    openFrame: (r) => o.openFrame(r),
+  };
+  const bar = h(
     "div",
-    { class: "seg", role: "group", "aria-label": "Shown version", "data-takebar": "" },
-    item("", "Original", "Your code as it is on disk"),
-    visible.map((t) =>
-      item(t.id, takeName(t.no), [takeLabel(t, true), t.stopped ? "stopped" : ""].filter(Boolean).join(" · ")),
-    ),
+    {
+      class: "takebar",
+      role: "group",
+      "aria-label": runs > 1 && k ? `Takes of ask ${k}` : "Takes",
+      "aria-busy": o.busy ? "true" : null,
+      "data-takebar": run,
+    },
+    runs > 1 && k ? h("span", { class: "takeof", title: asks[k - 1]?.text ?? "" }, `Ask ${k}`) : null,
   );
-  if (folded.length) {
-    const on = folded.some((t) => t.id === shown);
-    seg.append(
-      h(
-        "button",
-        {
-          type: "button",
-          "aria-pressed": String(on),
-          "aria-haspopup": "menu",
-          "aria-expanded": String(o.moreOpen),
-          "data-more": "",
-          title: `${plural(folded.length, "more take")}`,
-          on: {
-            click: () => {
-              o.moreOpen = !o.moreOpen;
-              o.render();
-            },
-          },
-        },
-        `+${folded.length}`,
-        svg(ICONS.more),
-      ),
-    );
-  }
-  const bar = h("div", { class: "takebar" }, seg);
-  const take = o.shownTake();
-  if (take && take.state === "open" && take.of !== o.thread.running) {
-    bar.append(
-      h(
-        "button",
-        {
-          class: "btn ghost",
-          type: "button",
-          disabled: Boolean(o.busy),
-          title: `Drop ${takeName(take.no)}. No file changes.`,
-          on: { click: () => void o.skip(take) },
-        },
-        "Skip",
-      ),
-      h(
-        "button",
-        {
-          class: "btn primary",
-          type: "button",
-          disabled: Boolean(o.busy),
-          title: `Write ${takeName(take.no)} to your files`,
-          on: { click: () => void o.keep(take) },
-        },
-        "Keep",
-      ),
-    );
-  }
+  bar.append(renderTakeSwitch(run, takes, o.thread.shown, o.picked, act, `p:${run}`));
+  // The run that works still writes its takes: they switch, but keep and skip wait.
+  if (run === o.thread.running)
+    for (const b of bar.querySelectorAll("[data-frame-skip], [data-frame-keep]")) b.remove();
   return bar;
-}
-
-/** The menu of the takes that the bar folds, above the bar's "+N" button. */
-export function renderMoreMenu(o: Overlay): HTMLElement | null {
-  const { folded } = barTakes(o.openTakes(), o.thread.shown);
-  if (!folded.length) return null;
-  const btn = o.ui.querySelector<HTMLElement>("[data-more]");
-  const r = btn?.getBoundingClientRect();
-  const menu = h(
-    "div",
-    { class: "menu", role: "menu", "aria-label": "More takes" },
-    folded.map((t) =>
-      h(
-        "button",
-        {
-          type: "button",
-          role: "menuitemradio",
-          "aria-checked": String(o.thread.shown === t.id),
-          on: {
-            click: () => {
-              o.moreOpen = false;
-              void o.show(t.id);
-            },
-          },
-        },
-        h("span", null, takeLabel(t, true)),
-        h("span", { class: "on" }, o.thread.shown === t.id ? "Shown" : ""),
-      ),
-    ),
-  );
-  // Placed once it is in the page, above the button.
-  requestAnimationFrame(() => {
-    const b = o.ui.querySelector<HTMLElement>("[data-more]")?.getBoundingClientRect() ?? r;
-    if (!b) return;
-    menu.style.left = `${Math.max(8, Math.min(b.right - 220, innerWidth - 228))}px`;
-    menu.style.top = `${Math.max(8, b.top - menu.offsetHeight - 6)}px`;
-  });
-  return menu;
 }
 
 // ─── Composer ──────────────────────────────────────────────────────────

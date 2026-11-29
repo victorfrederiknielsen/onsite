@@ -122,7 +122,7 @@ export function buildPrompt(ask: AgentAsk, context: PageContext): string {
   if (ask.comments.length > 0) parts.push(commentsText(ask.comments));
   if (ask.baseNo !== undefined) {
     parts.push(
-      `The page shows take ${ask.baseNo}. Your ${many ? "takes start" : "take starts"} from it: src_read shows its version of each file that it changed.`,
+      `The page shows take ${ask.baseNo} of an earlier ask. Your ${many ? "takes start" : "take starts"} from it: src_read shows its version of each file that it changed.`,
     );
   }
   const rules = ask.rules.filter(safePath);

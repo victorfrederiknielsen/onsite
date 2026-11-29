@@ -45,13 +45,13 @@ import {
   type Viewport,
 } from "./dock.ts";
 import { altKey, frame, h, isTyping, reducedMotion, sleep } from "./dom.ts";
-import { addMarks, barRun, type FrameRun, frameRuns, takeOf } from "./frames.ts";
+import { addMarks, barRun, chosenTake, type FrameRun, frameRuns, showsOriginal, takeOf } from "./frames.ts";
 import { findMarked, hasLayout, PageLayer, stamped } from "./layer.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
 import { quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
 import { css, MOTION } from "./styles.ts";
-import { NOT_A_HANDLE, renderDock, renderMoreMenu, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
+import { NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
 import { changeLine, plural, takeName } from "./words.ts";
 
 /** The tag of the overlay's host element. */
@@ -185,7 +185,6 @@ export class Overlay {
   exportOut: ExportResponse | null = null;
   copied = false;
   toast: { text: string; undo?: ChangeId } | null = null;
-  moreOpen = false;
   /** The person's anchor for the dock and the panel, kept in prefs. */
   saved: DockAnchor = anchorFrom(store.get("dock"));
   /** Where the dock shows now: the saved anchor, or for a while one that keeps the panel off the person's targets. */
@@ -209,6 +208,10 @@ export class Overlay {
   readonly hiddenFrames = new Set<RunId>(readList(store.get("hidden-frames")));
   /** The run whose bar the person opened; "" when they closed every bar; undefined for the newest. */
   chosenBar: RunId | "" | undefined = undefined;
+  /** The take of each run that the person showed last. Original toggles back to it (frames.ts, chosenTake). */
+  readonly picked = new Map<RunId, TakeId>();
+  /** The run of the take that the person showed last: the panel's take switch shows its takes. */
+  lastRun: RunId | "" = "";
 
   /** Keys of the thread lines already drawn, so only new lines animate in. */
   readonly drawn = new Set<string>();
@@ -285,6 +288,7 @@ export class Overlay {
       altKeyName: altKey,
       keep: (t) => void this.keep(t),
       skip: (t) => void this.skip(t),
+      toggleOriginal: (run) => this.toggleOriginal(run),
       hideFrame: (run) => this.hideFrame(run),
       openFrame: (run) => this.openFrame(run),
       // After the draw that changed them: the panel checks its targets again.
@@ -379,6 +383,12 @@ export class Overlay {
   private onState(s: ThreadState) {
     const before = this.thread;
     this.thread = s;
+    // The shown take is its run's chosen take, wherever the switch came from.
+    const shownTake = s.takes.find((t) => t.id === s.shown);
+    if (shownTake) {
+      this.picked.set(shownTake.of, shownTake.id);
+      this.lastRun = shownTake.of;
+    }
     if (!s.running) this.live = null;
     else if (s.live?.run === s.running && (this.live?.run !== s.running || s.live.text.length >= this.live.text.length))
       this.live = { run: s.running, text: s.live.text };
@@ -652,7 +662,6 @@ export class Overlay {
     }
     if (e.key === "Escape") {
       if (this.openComment) this.openComment = "";
-      else if (this.moreOpen) this.moreOpen = false;
       else if (this.altMenu) this.altMenu = "";
       else if (this.mode !== "idle") this.setMode("idle");
       else if (this.quick) {
@@ -854,7 +863,6 @@ export class Overlay {
     if (!open) {
       this.mode = "idle";
       this.commentTarget = null;
-      this.moreOpen = false;
       if (this.alt === "pinned") {
         this.alt = "off";
         this.altMarks = null;
@@ -1135,7 +1143,6 @@ export class Overlay {
   setTab(tab: Tab) {
     this.tab = tab;
     store.set("tab", tab);
-    this.moreOpen = false;
     if (tab === "export") {
       this.copied = false;
       this.loadExportSoon(0);
@@ -1242,9 +1249,38 @@ export class Overlay {
     }
   }
 
+  /**
+   * Original, apart from the takes: shows the code on disk, or, when the
+   * page shows none of the run's takes, the run's chosen take again.
+   */
+  toggleOriginal(run: RunId) {
+    const takes = this.openTakes().filter((t) => t.of === run);
+    if (!showsOriginal(takes, this.thread.shown)) return void this.show("");
+    const t = chosenTake(run, takes, this.thread.shown, this.picked);
+    if (t) void this.show(t.id);
+  }
+
+  /**
+   * The run whose takes the panel's switch shows: the shown take's run,
+   * else the run the person showed last, else the newest run with an open
+   * take. "" when no take is open.
+   */
+  takeRun(): RunId | "" {
+    const open = this.openTakes();
+    const shown = open.find((t) => t.id === this.thread.shown);
+    if (shown) return shown.of;
+    if (this.lastRun && open.some((t) => t.of === this.lastRun)) return this.lastRun;
+    return open.at(-1)?.of ?? "";
+  }
+
   /** Shows a take, or the original, by HMR. The elements it switches get a short unblur. */
   async show(take: TakeId | "") {
     if (this.busy || take === this.thread.shown) return;
+    const chosen = this.thread.takes.find((t) => t.id === take);
+    if (chosen) {
+      this.picked.set(chosen.of, chosen.id);
+      this.lastRun = chosen.of;
+    }
     const prev = this.thread.shown;
     this.busy = "show";
     this.render();
@@ -1538,6 +1574,8 @@ export class Overlay {
       frameMarks: this.frameMarks,
       liveMarks: this.liveMarks,
       busy: Boolean(this.busy),
+      picked: this.picked,
+      asks: this.thread.entries.filter((e) => e.who === "person").map((e) => e.id),
     };
   }
 
@@ -1553,11 +1591,8 @@ export class Overlay {
     if (this.drag || this.snapTimer) this.stale = true;
     else this.renderMover();
     this.renderQuick();
-    this.extras.replaceChildren(
-      ...[renderToast(this), this.open && this.moreOpen ? renderMoreMenu(this) : null].filter(
-        (el): el is HTMLElement => el !== null,
-      ),
-    );
+    const toast = renderToast(this);
+    this.extras.replaceChildren(...(toast ? [toast] : []));
     this.place();
     this.layer.draw();
     this.goBack();

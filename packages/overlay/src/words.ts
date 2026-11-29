@@ -48,6 +48,18 @@ export function takeLabel(t: TakeView, withConcept = false): string {
   return withConcept && t.label ? `${takeName(t.no)} · ${t.label}` : takeName(t.no);
 }
 
+/**
+ * A take's name in a list that can hold takes of more than one ask. Each
+ * run numbers its takes from 1, so the name says the ask when the list
+ * holds more than one: "Take 2", or "Take 2 · ask 3". `asks` holds the
+ * runs in thread order.
+ */
+export function takeRef(t: TakeView, list: TakeView[], asks: string[]): string {
+  const many = new Set(list.map((x) => x.of)).size > 1;
+  const k = asks.indexOf(t.of) + 1;
+  return many && k > 0 ? `${takeName(t.no)} · ask ${k}` : takeName(t.no);
+}
+
 /** One step line: "Read ProjectCard.tsx", "ProjectCard.tsx · lines 21–27". */
 export function stepText(s: StepView, manyTakes: boolean): string {
   if (s.tool === "src_read") return `Read ${baseName(s.path)}`;
@@ -83,7 +95,8 @@ export function fileCount(takes: TakeView[]): number {
 /** The line under a finished run: "Take 1 · 3 files · 9.4 s · $0.07". */
 export function doneMeta(reply: Entry, ask: Entry | undefined, takes: TakeView[]): string {
   const nos = reply.takes ?? [];
-  const made = takes.filter((t) => nos.includes(t.no));
+  // The reply's ID is its run's: each run numbers its takes from 1.
+  const made = takes.filter((t) => t.of === reply.id && nos.includes(t.no));
   const files = reply.files?.length ?? fileCount(made);
   const parts = [nos.length ? takesName(nos) : "No take", files ? plural(files, "file") : ""];
   parts.push(duration(ask?.at, reply.at), cost(reply.costUSD));
@@ -93,7 +106,7 @@ export function doneMeta(reply: Entry, ask: Entry | undefined, takes: TakeView[]
 /** The line under a stopped run. */
 export function stoppedMeta(reply: Entry, takes: TakeView[]): string {
   const nos = reply.takes ?? [];
-  const files = fileCount(takes.filter((t) => nos.includes(t.no)));
+  const files = fileCount(takes.filter((t) => t.of === reply.id && nos.includes(t.no)));
   if (!nos.length || !files) return "Stopped before any change";
   const who = nos.length === 1 ? takeName(nos[0]!) : "The takes";
   const keep = nos.length === 1 ? "keeps" : "keep";

@@ -272,7 +272,7 @@ export type LogEvent = {
 export interface StepView {
   tool: "src_list" | "src_read" | "src_write" | "src_edit";
   path: string;
-  /** The thread's number of the take a write went into. */
+  /** The run's number of the take a write went into, from 1. */
   take?: number;
   from?: number;
   to?: number;
@@ -294,9 +294,9 @@ export interface Entry {
   undoes?: ChangeId;
   /** A later undo undid this change. */
   undone?: boolean;
-  /** The thread's numbers of the takes that a run made. */
+  /** The numbers of the takes that a run made, from 1 in each run. */
   takes?: number[];
-  /** The thread's number of the take that a keep or a skip acted on. */
+  /** The number, within its run, of the take that a keep or a skip acted on. */
   take?: number;
   /** A run's reads and writes, on the person's entry. */
   steps?: StepView[];
@@ -309,7 +309,7 @@ export interface Entry {
 /** One take as the overlay shows it. */
 export interface TakeView {
   id: TakeId;
-  /** The thread numbers its takes from 1, in the order they came. */
+  /** Each run numbers its takes from 1: the run's frame and bar say 1, 2, 3. */
   no: number;
   /** The run that made it. */
   of: RunId;
@@ -330,7 +330,7 @@ export interface CommentView {
   file: string;
   line: number;
   take: TakeId | "";
-  /** The thread's number of that take. */
+  /** The number of that take within its run. */
   takeNo?: number;
   resolved: boolean;
 }
@@ -692,7 +692,7 @@ export interface AgentAsk {
   run: RunId;
   message: string;
   count: number;
-  /** The thread's number of the base take, when the ask refines a take. */
+  /** The number of the base take within its own run, when the ask refines a take. */
   baseNo?: number;
   /** The comments sent with the ask. */
   comments: CommentView[];

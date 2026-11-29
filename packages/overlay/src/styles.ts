@@ -354,10 +354,14 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* Take bar */
 .takebar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--os-line);
   background: var(--os-soft); min-width: 0; }
-.takebar .seg { flex: 1 1 auto; overflow: hidden; }
-.takebar .seg button { flex: 1 0 auto; padding: 0 8px; }
+.takebar .seg { flex: 0 1 auto; overflow: hidden; }
+.takebar .seg button { flex: 0 0 auto; min-width: 32px; padding: 0 8px; }
 .takebar .btn { padding: 0 10px; }
-.takebar .stopped { font-size: 11px; color: var(--os-muted); white-space: nowrap; }
+.takebar [data-frame-skip] { margin-left: auto; }
+.takebar .takeof { font-size: 11.5px; font-weight: 600; color: var(--os-muted); white-space: nowrap; }
+/* The take switch (frames.ts): Original is a toggle apart from the takes. While it is on, the chosen take keeps a quiet mark. */
+.origin[aria-pressed="true"] { background: var(--os-ink); border-color: var(--os-ink); color: var(--os-panel); }
+.seg.dim button[aria-pressed="true"] { background: transparent; box-shadow: inset 0 0 0 1px var(--os-line); color: var(--os-ink); }
 
 /* Composer */
 .composer { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 14px; border-top: 1px solid var(--os-line); background: var(--os-surface); }
@@ -448,7 +452,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   animation: os-in ${MOTION.step}ms ${EASE}; }
 .framebar .framemark { display: inline-flex; padding: 0 4px 0 5px; }
 .framebar .seg { padding: 2px; border-radius: 7px; }
-.framebar .seg button { flex: 0 0 auto; min-height: 26px; padding: 0 9px; border-radius: 5px; font-size: 12px; }
+.framebar .seg button { flex: 0 0 auto; min-width: 28px; min-height: 26px; padding: 0 9px; border-radius: 5px; font-size: 12px; }
 .framebar .btn { min-height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
 .framebar .icon { width: 30px; padding: 0; font-size: 16px; color: var(--os-muted); }
 .framebar [aria-disabled="true"] { opacity: .45; cursor: default; }

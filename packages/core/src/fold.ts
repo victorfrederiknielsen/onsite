@@ -41,8 +41,6 @@ interface Building {
 
 /** Reads "Take N: <concept>" lines of a takes reply. */
 const LABEL = /^\s*\**take\s+(\d+)\**\s*[:.—-]\s*(.+?)\s*$/gim;
-/** Finds "Take N" in a reply. */
-const TAKE_NO = /\b(take\s+)(\d+)\b/gi;
 /** Reads "<file>:<line>:<col>". */
 const STAMP = /^(.+):(\d+):(\d+)$/;
 
@@ -178,7 +176,8 @@ export class Fold {
       }
       this.builds.set(p.take, b);
       this.tv.set(p.take, this.takes.length);
-      this.takes.push({ id: p.take, no: this.takes.length + 1, of: p.run, state: "open", files: [] });
+      // Each run numbers its takes from 1: the run's frame and bar name them 1, 2, 3.
+      this.takes.push({ id: p.take, no: b.n, of: p.run, state: "open", files: [] });
     }
     const old = b.files.get(p.path);
     if (!old) b.order.push(p.path);
@@ -198,7 +197,7 @@ export class Fold {
     if (p.stopped) en.stopped = true;
     const many = p.takeIds.length > 1;
     const names = many ? labels(p.reply) : new Map<number, string>();
-    const no = new Map<number, number>(); // The run's take number -> the thread's.
+    // The reply and the switcher both number the run's takes from 1.
     const nos: number[] = [];
     for (const id of p.takeIds) {
       const i = this.tv.get(id);
@@ -208,18 +207,9 @@ export class Fold {
       const label = names.get(b.n);
       if (label) view.label = label;
       if (p.stopped) view.stopped = true;
-      no.set(b.n, view.no);
       nos.push(view.no);
     }
     if (nos.length > 0) en.takes = nos;
-    // The reply numbers the takes from 1; the switcher numbers them across
-    // the thread. The reply says what the switcher says.
-    if (many) {
-      en.text = en.text.replace(TAKE_NO, (s, word: string, n: string) => {
-        const to = no.get(Number(n));
-        return to === undefined ? s : word + String(to);
-      });
-    }
     if (p.takeIds.length === 1) {
       const b = this.builds.get(p.takeIds[0]!);
       if (b) en.files = stats(b).map((f) => ({ ...f }));

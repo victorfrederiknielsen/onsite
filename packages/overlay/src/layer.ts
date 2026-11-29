@@ -11,8 +11,8 @@ import type { Box } from "./dock.ts";
 import { h, place, reducedMotion } from "./dom.ts";
 import {
   addMarks,
-  barOrder,
   barSpot,
+  chosenTake,
   clearOf,
   type FrameActions,
   type FrameRun,
@@ -22,7 +22,7 @@ import {
   runMarks,
 } from "./frames.ts";
 import { MOTION } from "./styles.ts";
-import { baseName, fileOf, stampChip, stampWhere, takeLabel, takeName } from "./words.ts";
+import { baseName, fileOf, stampChip, stampWhere, takeName, takeRef } from "./words.ts";
 
 /** The most elements one stamp or selector marks. */
 export const MAX_PER_MARK = 30;
@@ -88,6 +88,10 @@ export interface LayerState {
   liveMarks: ReadonlyMap<RunId, Marks>;
   /** The overlay waits for the server: the bar's controls do nothing. */
   busy: boolean;
+  /** The take of each run that the person showed last (frames.ts, chosenTake). */
+  picked: ReadonlyMap<RunId, TakeId>;
+  /** The runs in thread order, to name a take with its ask when a list holds more than one ask. */
+  asks: RunId[];
 }
 
 /** What the layer asks the overlay to do. */
@@ -234,7 +238,7 @@ export class PageLayer {
       const ctl = f.running
         ? renderWorkTag(f)
         : f.run === s.barRun
-          ? renderFrameBar(f, s.shown, s.busy, this.act)
+          ? renderFrameBar(f, s.shown, s.picked, s.busy, this.act)
           : renderFoldTag(f, this.act);
       this.root.append(ctl);
       this.frames.push({ run: f.run, els, main, ctl });
@@ -256,9 +260,9 @@ export class PageLayer {
   }
 
   /**
-   * A key press in a frame's bar: Left and Right switch the version, Enter
-   * keeps the shown take, Escape closes the bar. Returns true when it used
-   * the key.
+   * A key press in a frame's bar: Left and Right switch the take, O shows
+   * the original or goes back, Enter keeps the chosen take, Escape closes
+   * the bar. Returns true when it used the key.
    */
   frameKey(e: KeyboardEvent): boolean {
     const bar = e
@@ -268,18 +272,24 @@ export class PageLayer {
     const s = this.read();
     const f = s.frames.find((x) => x.run === bar.getAttribute("data-framebar"));
     if (!f) return false;
-    const order = barOrder(f);
-    const i = Math.max(0, order.indexOf(s.shown));
+    const take = chosenTake(f.run, f.takes, s.shown, s.picked);
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      const next = order[Math.max(0, Math.min(order.length - 1, i + (e.key === "ArrowLeft" ? -1 : 1)))] ?? "";
-      if (next !== s.shown && !s.busy) this.act.show(next);
+      const i = Math.max(
+        0,
+        f.takes.findIndex((t) => t.id === take?.id),
+      );
+      const next = f.takes[Math.max(0, Math.min(f.takes.length - 1, i + (e.key === "ArrowLeft" ? -1 : 1)))];
+      if (next && next.id !== s.shown && !s.busy) this.act.show(next.id);
+      return true;
+    }
+    if (e.key === "o" || e.key === "O") {
+      if (!s.busy) this.act.toggleOriginal(f.run);
       return true;
     }
     if (e.key === "Enter") {
-      // Enter on Skip or × does what that button does.
+      // Enter on a button of the bar other than Keep does what that button does.
       const target = e.composedPath()[0];
-      if (target instanceof HTMLElement && target.matches("[data-frame-skip], [data-frame-hide]")) return false;
-      const take = f.takes.find((t) => t.id === s.shown);
+      if (target instanceof HTMLElement && target.matches("button:not([data-frame-keep])")) return false;
       if (take && !s.busy) this.act.keep(take);
       return true;
     }
@@ -419,7 +429,7 @@ export class PageLayer {
       "div",
       { class: "menu", role: "menu", "aria-label": "Versions" },
       item("", "Original"),
-      views.map((t) => item(t.id, takeLabel(t, true))),
+      views.map((t) => item(t.id, [takeRef(t, views, s.asks), t.label].filter(Boolean).join(" · "))),
       s.alt === "held" ? h("div", { class: "hint" }, `Release ${this.act.altKeyName()} to close`) : null,
     );
   }

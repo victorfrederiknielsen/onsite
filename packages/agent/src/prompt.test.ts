@@ -187,7 +187,7 @@ describe("buildPrompt", () => {
     expect(p).toContain("in a 1280 × 800 px window, dark scheme");
     expect(p).toContain("The outline or the text was cut short.");
     expect(p).toContain("1. A comment in src/components/Card.tsx, line 12, made while take 2 showed:");
-    expect(p).toContain("The page shows take 4. Your takes start from it");
+    expect(p).toContain("The page shows take 4 of an earlier ask. Your takes start from it");
     expect(p).toContain("Read these rule files first: AGENTS.md, src/CLAUDE.md.");
     expect(p).not.toContain("secret.md");
     expect(p).toContain("The source folders: src, lib. You write only there.");

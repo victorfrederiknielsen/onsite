@@ -172,13 +172,20 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
   if (chosen.length === 0 && comments.length === 0) {
     throw new OnsiteError("bad_request", "choose a take or a comment to export");
   }
-  const takeNo = (id: string) => fold.take(id)?.view.no;
-
   // The rule files and docs of the repository: names only, never their text.
   const runs = runsOf(
     fold,
     chosen.map((c) => c.take),
   );
+  // Each run numbers its takes from 1, so a take is named with its ask
+  // when the export holds more than one ask: "Take 2 of Ask 1".
+  const takeRef = (id: string): string | undefined => {
+    const v = fold.take(id)?.view;
+    if (!v) return undefined;
+    const k = runs.indexOf(v.of) + 1;
+    if (k === 0) return `Take ${v.no} of an earlier ask`;
+    return runs.length > 1 ? `Take ${v.no} of Ask ${k}` : `Take ${v.no}`;
+  };
   const files = new Set<string>();
   for (const c of chosen) for (const f of c.take.files) files.add(f.path);
   for (const r of runs) {
@@ -236,8 +243,7 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
     md.push(`### Ask ${i + 1}`, "");
     if (ask.count > 1) md.push(`The person asked for ${ask.count} takes.`, "");
     if (ask.base) {
-      const no = takeNo(ask.base);
-      md.push(`This ask refined ${no !== undefined ? `Take ${no}` : "an earlier take"}.`, "");
+      md.push(`This ask refined ${takeRef(ask.base) ?? "an earlier take"}.`, "");
     }
     md.push(block("message", run, ask.message || "(no message)", "text"), "");
     md.push("The page as the person saw it:", "", block("page", run, pageText(ask.context.page), "text"), "");
@@ -247,11 +253,10 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
   if (chosen.length > 0) {
     md.push("## Takes", "");
     for (const { take, view, state } of chosen) {
-      md.push(`### Take ${view.no}`, "");
+      md.push(`### ${takeRef(take.id) ?? `Take ${view.no}`}`, "");
       const facts = [`It is ${state}${view.stopped ? ", and its run was stopped" : ""}.`];
       if (take.base) {
-        const no = takeNo(take.base);
-        facts.push(`It starts from ${no !== undefined ? `Take ${no}` : "an earlier take"}, and holds its changes too.`);
+        facts.push(`It starts from ${takeRef(take.base) ?? "an earlier take"}, and holds its changes too.`);
       }
       md.push(facts.join(" "), "");
       // A run of one take replies with a summary; a run of several takes
@@ -277,7 +282,7 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
     comments.forEach((c, i) => {
       const f = checkedFile(c.file);
       const where = f ? `on ${code(f)}, line ${c.line}` : "on an element in an unknown file";
-      const on = c.take === "" ? "the original" : c.takeNo !== undefined ? `Take ${c.takeNo}` : "a take";
+      const on = c.take === "" ? "the original" : (takeRef(c.take) ?? "a take");
       md.push(
         `### Comment ${i + 1}`,
         "",

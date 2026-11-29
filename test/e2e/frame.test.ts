@@ -118,7 +118,7 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     await h1("Take two");
     // The frame finds the heading again after each update.
     await expect.poll(() => o(".box.frame").count()).toBeGreaterThan(0);
-    await o(".framebar").getByRole("button", { name: "Keep", exact: true }).click();
+    await o(".framebar").getByRole("button", { name: "Keep 2", exact: true }).click();
     await expect.poll(disk).toContain("<h1>Take two</h1>");
     await expect.poll(() => o(".framebar").count()).toBe(0);
     await expect.poll(() => o(".box.frame").count()).toBe(0);

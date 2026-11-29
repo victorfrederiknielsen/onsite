@@ -124,17 +124,24 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     await o('[aria-label="Takes to make"]').getByRole("button", { name: "2", exact: true }).click();
     await ask("Two ideas for the heading");
     await idle();
-    // Take 1 came back with the undo; the new run made takes 2 and 3.
+    // The first ask's take came back with the undo. The new ask numbers its takes from 1 again,
+    // and the take bar shows the new ask's takes, named with the ask.
     await h1("Take one");
-    await bar("Take 3").click();
+    expect(await o("[data-takebar] .takeof").textContent()).toBe("Ask 2");
+    await bar("Take 2").click();
+    await h1("Take two");
+    // Original is a toggle apart from the takes: it shows the disk, then goes back to take 2.
+    await bar("Original").click();
+    await h1("New customer");
+    await bar("Original").click();
     await h1("Take two");
     await o(".takebar").getByRole("button", { name: "Skip", exact: true }).click();
     await h1("New customer");
     const s = await state();
-    expect(s.takes.map((t) => [t.no, t.state])).toEqual([
-      [1, "open"],
-      [2, "open"],
-      [3, "skipped"],
+    expect(s.takes.map((t) => [t.of === s.entries[0]?.id ? "ask 1" : "ask 2", t.no, t.state])).toEqual([
+      ["ask 1", 1, "open"],
+      ["ask 2", 1, "open"],
+      ["ask 2", 2, "skipped"],
     ]);
     expect(await marker()).toBe(42);
   });

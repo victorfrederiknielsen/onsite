@@ -69,7 +69,7 @@ A frame on the element shows each step while the agent works. For more room, ope
 
 ### Compare, keep or skip
 
-- **Switch** between Original and each take in the take bar. Your page keeps its state, such as text in a form.
+- **Switch** between the takes of an ask: each ask numbers its takes 1, 2, 3. **Original** is a toggle apart from them: press it to see your code as it is on disk, and press it again to go back to the take you chose. Your page keeps its state, such as text in a form.
 - **Hold ⌥** to see every element that a take changed. Click a label to switch versions right there.
 - **Keep** writes the take to your files. **Skip** drops it. **Undo** puts back your last keep or skip.
 - Ask again while a take shows, and the next take builds on it.
@@ -112,8 +112,9 @@ Turn each skill on or off in the Onsite menu. The agent sees the name and descri
 | <kbd>C</kbd> | Comment mode (panel open) |
 | <kbd>⇧</kbd> + arrow key | Move Onsite to the next corner or middle (Onsite button or panel header focused) |
 | Right-click the Onsite button, or **⋯** | Open the menu: Changes, Export, Skills, Presets, Settings, Hide icon |
-| <kbd>←</kbd> / <kbd>→</kbd> on a frame's bar | Switch between Original and the takes |
-| <kbd>Enter</kbd> on a frame's bar | Keep the shown take |
+| <kbd>←</kbd> / <kbd>→</kbd> on a frame's bar | Switch between the takes |
+| <kbd>O</kbd> on a frame's bar | Show the original, or go back to the chosen take |
+| <kbd>Enter</kbd> on a frame's bar | Keep the chosen take |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Send |
 | <kbd>Esc</kbd> | Leave a mode, close the quick chat, or close the panel |
 

@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
-import type { TakeView, ThreadState, WsEventName, WsEvents } from "@onsite/core";
+import type { ThreadState, WsEventName, WsEvents } from "@onsite/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../src/client.ts";
 import { Overlay } from "../src/overlay.ts";
 import { css } from "../src/styles.ts";
-import { BAR_TAKES, barTakes } from "../src/views.ts";
 import { emptyState, FakeHot, FakeOnsite, fakeFetch, PAGE_STAMPS } from "./fake-server.ts";
 
 const until = async (f: () => boolean, ms = 3000) => {
@@ -83,9 +82,10 @@ describe("the overlay", () => {
     await until(() => $("[data-live]")?.textContent?.includes("budget") === true);
     await until(() => o!.thread.running === "" && o!.thread.takes.length === 2);
     await until(() => $("[data-takebar]") !== null);
-    const labels = $$("[data-takebar] button").map((b) => b.textContent);
-    expect(labels).toEqual(["Original", "Take 1", "Take 2"]);
-    expect(button("Keep")).toBeDefined();
+    // Each ask numbers its takes from 1; Original is a toggle apart from them.
+    expect($$("[data-takebar] [data-take]").map((b) => b.textContent)).toEqual(["1", "2"]);
+    expect($("[data-takebar] [data-original]")).not.toBeNull();
+    expect(button("Keep 1")).toBeDefined();
     expect(button("Skip")).toBeDefined();
     expect($(".status")?.textContent).toContain("Takes 1 and 2");
     expect(o!.count).toBe(1);
@@ -466,31 +466,72 @@ describe("the panel keeps off the selection", () => {
 });
 
 describe("the take bar", () => {
-  const take = (no: number): TakeView => ({ id: `r${no}-1`, no, of: `r${no}`, state: "open", files: [] });
+  const at = "2026-11-28T10:00:00Z";
+  /** Two asks: r1 with takes 1 and 2, r2 with take 1. Each ask numbers its takes from 1. */
+  const twoAsks = (): ThreadState => {
+    const s = emptyState();
+    s.entries = [
+      { id: "r1", at, who: "person", kind: "takes", text: "Two ideas for the budget" },
+      { id: "r1", at, who: "agent", kind: "takes", text: "Done.", takes: [1, 2] },
+      { id: "r2", at, who: "person", kind: "ask", text: "Bigger heading" },
+      { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
+    ];
+    s.takes = [
+      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
+      { id: "r1-2", no: 2, of: "r1", state: "open", files: [] },
+      { id: "r2-1", no: 1, of: "r2", state: "open", files: [] },
+    ];
+    s.shown = "r1-2";
+    return s;
+  };
+  const bar = () => $("[data-takebar]");
+  const nums = () => $$("[data-takebar] [data-take]").map((b) => b.textContent);
 
-  it("shows up to three takes; past three, two takes and a menu of the rest", () => {
-    const open = [1, 2, 3, 4, 5].map(take);
-    expect(barTakes(open.slice(0, 3), "")).toEqual({ visible: open.slice(0, 3), folded: [] });
-    expect(barTakes(open, "").visible.map((t) => t.no)).toEqual([4, 5]);
-    expect(barTakes(open, "").folded.map((t) => t.no)).toEqual([1, 2, 3]);
-    // The shown take always stays in view.
-    expect(barTakes(open, "r1-1").visible.map((t) => t.no)).toEqual([1, 5]);
+  it("shows the takes of the shown take's ask as 1, 2, with Original apart and the ask named", async () => {
+    mount(twoAsks());
+    o!.setOpen(true);
+    await until(() => bar() !== null);
+    expect(bar()!.getAttribute("data-takebar")).toBe("r1");
+    expect(nums()).toEqual(["1", "2"]);
+    expect($("[data-takebar] .takeof")?.textContent).toBe("Ask 1");
+    expect($("[data-takebar] [data-original]")?.getAttribute("aria-pressed")).toBe("false");
+    expect($("[data-takebar] [data-take='r1-2']")?.getAttribute("aria-pressed")).toBe("true");
+    expect($("[data-takebar] [data-frame-keep]")?.textContent).toBe("Keep 2");
+    expect(css).toMatch(/\.takebar \{[^}]*flex-wrap: nowrap/);
   });
 
-  it("draws one row that does not wrap", async () => {
-    const s = emptyState();
-    s.takes = [1, 2, 3, 4, 5].map(take);
-    s.shown = "r5-1";
-    mount(s);
+  it("toggles Original and back to the chosen take, which stays marked and can be kept", async () => {
+    mount(twoAsks());
     o!.setOpen(true);
-    await until(() => $("[data-takebar]") !== null);
-    const buttons = $$("[data-takebar] button");
-    // Original, two takes and the "+3" menu button: the width of three takes.
-    expect(buttons).toHaveLength(BAR_TAKES + 1);
-    expect(buttons.at(-1)?.textContent).toBe("+3");
-    expect(css).toMatch(/\.takebar \.seg button \{ flex: 1 0 auto;/);
-    expect(css).toMatch(/\.takebar \{[^}]*flex-wrap: nowrap/);
-    expect(css).toMatch(/\.seg \{[^}]*flex-wrap: nowrap/);
+    await until(() => bar() !== null);
+    $("[data-takebar] [data-original]")!.click();
+    await until(() => fake.state.shown === "");
+    await until(() => $("[data-takebar] [data-original]")?.getAttribute("aria-pressed") === "true");
+    // Original shows: take 2 stays chosen, so Keep and the toggle still know it.
+    expect(bar()!.getAttribute("data-takebar")).toBe("r1");
+    expect($("[data-takebar] .seg.dim [data-take='r1-2']")?.getAttribute("aria-pressed")).toBe("true");
+    expect($("[data-takebar] [data-frame-keep]")?.textContent).toBe("Keep 2");
+    $("[data-takebar] [data-original]")!.click();
+    await until(() => fake.state.shown === "r1-2");
+    // Take 1, then Original, then back: the toggle goes back to take 1.
+    $("[data-takebar] [data-take='r1-1']")!.click();
+    await until(() => fake.state.shown === "r1-1");
+    $("[data-takebar] [data-original]")!.click();
+    await until(() => fake.state.shown === "");
+    $("[data-takebar] [data-original]")!.click();
+    await until(() => fake.state.shown === "r1-1");
+  });
+
+  it("names takes with their ask in the Changes and Export views when several asks have takes", async () => {
+    mount(twoAsks());
+    o!.setOpen(true);
+    o!.setTab("export");
+    await until(() => $$('[aria-label="Takes to export"] button').length === 3);
+    expect($$('[aria-label="Takes to export"] button').map((b) => b.textContent)).toEqual([
+      "Take 1 · ask 1",
+      "Take 2 · ask 1",
+      "Take 1 · ask 2",
+    ]);
   });
 });
 
@@ -498,7 +539,7 @@ describe("the frame of a run", () => {
   const at = "2026-11-28T10:00:00Z";
   const frames = (run = "r1") => $$(`.box.frame[data-frame="${run}"]`);
   const framed = (run = "r1") => frames(run).length;
-  const seg = (name: string) => $$(".framebar [data-take]").find((b) => b.textContent === name);
+  const seg = (name: string) => $$(".framebar [data-take]").find((b) => b.getAttribute("aria-label") === name);
   const key = (el: HTMLElement, k: string) =>
     el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true }));
 
@@ -587,7 +628,8 @@ describe("the frame of a run", () => {
     expect(frames().length).toBeGreaterThan(0);
     expect(frames().every((b) => b.classList.contains("done"))).toBe(true);
     expect($(".frametag")).toBeNull();
-    expect($$(".framebar [data-take]").map((b) => b.textContent)).toEqual(["Original", "Take 1", "Take 2"]);
+    expect($$(".framebar [data-take]").map((b) => b.textContent)).toEqual(["1", "2"]);
+    expect($(".framebar [data-original]")?.getAttribute("aria-pressed")).toBe("false");
     expect(seg("Take 2")?.title).toBe("Take 2 · a ring with the amount left");
     // Only the selected element is framed, not the elements the takes changed (the fake server's marks).
     await sleep(100);
@@ -600,16 +642,15 @@ describe("the frame of a run", () => {
     );
     $("[data-frame-skip]")!.click();
     await until(() => fake.state.takes[1]?.state === "skipped");
-    await until(() => $$(".framebar [data-take]").length === 2);
-    // Original shows now: Keep and Skip wait for a take.
-    expect($("[data-frame-keep]")?.getAttribute("aria-disabled")).toBe("true");
-    $("[data-frame-keep]")!.click();
-    await sleep(20);
-    expect(fake.state.takes[0]?.state).toBe("open");
-    seg("Take 1")!.click();
-    await until(
-      () => fake.state.shown === "r1-1" && !o!.busy && $("[data-frame-keep]")?.getAttribute("aria-disabled") === null,
-    );
+    await until(() => $$(".framebar [data-take]").length === 1 && !o!.busy);
+    // Original shows now, and take 1 is the chosen take: Original toggles back to it, and Keep writes it.
+    expect($(".framebar [data-original]")?.getAttribute("aria-pressed")).toBe("true");
+    expect(seg("Take 1")?.getAttribute("aria-pressed")).toBe("true");
+    $(".framebar [data-original]")!.click();
+    await until(() => fake.state.shown === "r1-1" && !o!.busy);
+    $(".framebar [data-original]")!.click();
+    await until(() => fake.state.shown === "" && !o!.busy);
+    expect($("[data-frame-keep]")?.getAttribute("aria-disabled")).toBeNull();
     $("[data-frame-keep]")!.click();
     await until(() => fake.state.takes[0]?.state === "kept");
     await until(() => framed() === 0 && $(".framebar") === null);
@@ -640,7 +681,7 @@ describe("the frame of a run", () => {
     expect(framed()).toBe(0);
   });
 
-  it("switches with Left and Right, keeps with Enter, and closes with Escape", async () => {
+  it("switches takes with Left and Right, shows the original with O, keeps with Enter, and closes with Escape", async () => {
     mount(done(3));
     await until(() => $(".framebar") !== null);
     $(".framebar")!.focus();
@@ -651,12 +692,14 @@ describe("the frame of a run", () => {
     expect(o!.shadow.activeElement?.hasAttribute("data-framebar")).toBe(true);
     key($(".framebar")!, "ArrowLeft");
     await until(() => fake.state.shown === "r1-1" && !o!.busy);
-    key($(".framebar")!, "ArrowLeft");
-    await until(() => fake.state.shown === "" && !o!.busy);
-    // At the left end, Left does nothing.
+    // At the left end, Left does nothing: Original is not one of the takes.
     key($(".framebar")!, "ArrowLeft");
     await sleep(20);
-    expect(fake.state.shown).toBe("");
+    expect(fake.state.shown).toBe("r1-1");
+    key($(".framebar")!, "o");
+    await until(() => fake.state.shown === "" && !o!.busy);
+    key($(".framebar")!, "o");
+    await until(() => fake.state.shown === "r1-1" && !o!.busy);
     key($(".framebar")!, "Escape");
     expect($(".framebar")).toBeNull();
     expect(framed()).toBeGreaterThan(0);

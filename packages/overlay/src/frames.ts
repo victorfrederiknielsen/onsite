@@ -157,6 +157,8 @@ export function clearOf(b: Box, placed: Box[], v: Viewport): Box {
 /** What the bar asks the overlay to do. */
 export interface FrameActions {
   show(take: TakeId | ""): void;
+  /** Shows the original, or back to the run's chosen take when the original shows. */
+  toggleOriginal(run: RunId): void;
   keep(take: TakeView): void;
   skip(take: TakeView): void;
   hideFrame(run: RunId): void;
@@ -164,8 +166,23 @@ export interface FrameActions {
   openFrame(run: RunId | ""): void;
 }
 
-/** The versions the bar switches between, in order: "" (Original), then the run's takes. */
-export const barOrder = (f: FrameRun): Array<TakeId | ""> => ["", ...f.takes.map((t) => t.id)];
+/**
+ * The run's chosen take: the shown take when it is one of the run's, else
+ * the take of the run that the person showed last, else the first. The
+ * bar keeps it chosen while the original shows, so Original toggles back
+ * to it, and Keep and Skip act on it.
+ */
+export function chosenTake(
+  run: RunId,
+  takes: TakeView[],
+  shown: TakeId | "",
+  picked: ReadonlyMap<RunId, TakeId>,
+): TakeView | undefined {
+  return takes.find((t) => t.id === shown) ?? takes.find((t) => t.id === picked.get(run)) ?? takes[0];
+}
+
+/** True when the page shows none of the run's takes: the original, or another run's take. */
+export const showsOriginal = (takes: TakeView[], shown: TakeId | "") => !takes.some((t) => t.id === shown);
 
 /** The tag on the main element while the run works. */
 export function renderWorkTag(f: FrameRun): HTMLElement {
@@ -202,75 +219,35 @@ export function renderFoldTag(f: FrameRun, act: FrameActions): HTMLElement {
 }
 
 /**
- * The bar of a finished run: Original and the run's takes, Keep and Skip
- * for the shown take, and × to hide the frame. While the overlay waits for
- * the server, the bar is aria-busy and its controls do nothing (the
- * overlay's actions check that). Nothing fades, so a switch does not
- * flicker, and the focus stays on the control.
+ * The bar of a finished run: an Original toggle, the run's takes as 1, 2,
+ * 3, Keep and Skip for the chosen take, and × to hide the frame. Original
+ * is apart from the takes: it shows the code on disk, and a second press
+ * goes back to the chosen take, so the person can compare any take with
+ * the original. While the overlay waits for the server, the bar is
+ * aria-busy and its controls do nothing (the overlay's actions check
+ * that). Nothing fades, so a switch does not flicker, and the focus stays
+ * on the control.
  */
-export function renderFrameBar(f: FrameRun, shown: TakeId | "", busy: boolean, act: FrameActions): HTMLElement {
-  const take = f.takes.find((t) => t.id === shown);
-  const many = f.takes.length > 1;
-  const seg = (id: TakeId | "", label: string, title: string) =>
-    h(
-      "button",
-      {
-        type: "button",
-        "aria-pressed": String(shown === id),
-        title,
-        "data-fkey": `seg:${f.run}:${id}`,
-        "data-take": id,
-        on: { click: () => act.show(id) },
-      },
-      label,
-    );
-  const noTake = "Show one of these takes to keep or skip it";
+export function renderFrameBar(
+  f: FrameRun,
+  shown: TakeId | "",
+  picked: ReadonlyMap<RunId, TakeId>,
+  busy: boolean,
+  act: FrameActions,
+): HTMLElement {
   return h(
     "div",
     {
       class: "framebar",
       role: "toolbar",
       tabindex: 0,
-      "aria-label": `${many ? "Takes" : "Take"} of this change. Left and Right switch, Enter keeps, Escape closes.`,
+      "aria-label": `${f.takes.length > 1 ? "Takes" : "Take"} of this change. Left and Right switch takes, O shows the original, Enter keeps, Escape closes.`,
       "data-framebar": f.run,
       "aria-busy": busy ? "true" : null,
       "data-fkey": `bar:${f.run}`,
     },
     h("span", { class: "framemark", "aria-hidden": "true" }, svg(mark(14, 3.2))),
-    h(
-      "div",
-      { class: "seg", role: "group", "aria-label": "Shown version" },
-      seg("", "Original", "Your code as it is on disk"),
-      f.takes.map((t) =>
-        seg(t.id, takeName(t.no), [takeLabel(t, true), t.stopped ? "stopped" : ""].filter(Boolean).join(" · ")),
-      ),
-    ),
-    h(
-      "button",
-      {
-        class: "btn ghost",
-        type: "button",
-        "aria-disabled": take ? null : "true",
-        title: take ? `Drop ${takeName(take.no)}. No file changes.` : noTake,
-        "data-fkey": `skip:${f.run}`,
-        "data-frame-skip": "",
-        on: { click: () => take && act.skip(take) },
-      },
-      "Skip",
-    ),
-    h(
-      "button",
-      {
-        class: "btn primary",
-        type: "button",
-        "aria-disabled": take ? null : "true",
-        title: take ? `Write ${takeName(take.no)} to your files` : noTake,
-        "data-fkey": `keep:${f.run}`,
-        "data-frame-keep": "",
-        on: { click: () => take && act.keep(take) },
-      },
-      "Keep",
-    ),
+    renderTakeSwitch(f.run, f.takes, shown, picked, act, `f:${f.run}`),
     h(
       "button",
       {
@@ -285,4 +262,86 @@ export function renderFrameBar(f: FrameRun, shown: TakeId | "", busy: boolean, a
       "×",
     ),
   );
+}
+
+/**
+ * The switch of a run's takes, in the frame's bar and in the panel: the
+ * Original toggle, the takes as 1, 2, 3, then Skip and Keep for the chosen
+ * take. While the original shows, the chosen take stays marked, so the
+ * person sees what Original toggles back to and what Keep writes.
+ */
+export function renderTakeSwitch(
+  run: RunId,
+  takes: TakeView[],
+  shown: TakeId | "",
+  picked: ReadonlyMap<RunId, TakeId>,
+  act: FrameActions,
+  key: string,
+): DocumentFragment {
+  const take = chosenTake(run, takes, shown, picked);
+  const original = showsOriginal(takes, shown);
+  const out = document.createDocumentFragment();
+  out.append(
+    h(
+      "button",
+      {
+        class: "btn origin",
+        type: "button",
+        "aria-pressed": String(original),
+        title: original
+          ? `Showing your code as it is on disk. Press to show ${take ? takeName(take.no) : "the take"} again.`
+          : "Show your code as it is on disk",
+        "data-fkey": `orig:${key}`,
+        "data-original": "",
+        on: { click: () => act.toggleOriginal(run) },
+      },
+      "Original",
+    ),
+    h(
+      "div",
+      { class: `seg${original ? " dim" : ""}`, role: "group", "aria-label": "Takes" },
+      takes.map((t) =>
+        h(
+          "button",
+          {
+            type: "button",
+            "aria-pressed": String(t.id === take?.id),
+            "aria-label": takeName(t.no),
+            title: [takeLabel(t, true), t.stopped ? "stopped" : ""].filter(Boolean).join(" · "),
+            "data-fkey": `seg:${key}:${t.id}`,
+            "data-take": t.id,
+            on: { click: () => act.show(t.id) },
+          },
+          String(t.no),
+        ),
+      ),
+    ),
+    h(
+      "button",
+      {
+        class: "btn ghost",
+        type: "button",
+        "aria-disabled": take ? null : "true",
+        title: take ? `Drop ${takeName(take.no)}. No file changes.` : "No take to skip",
+        "data-fkey": `skip:${key}`,
+        "data-frame-skip": "",
+        on: { click: () => take && act.skip(take) },
+      },
+      "Skip",
+    ),
+    h(
+      "button",
+      {
+        class: "btn primary",
+        type: "button",
+        "aria-disabled": take ? null : "true",
+        title: take ? `Write ${takeName(take.no)} to your files` : "No take to keep",
+        "data-fkey": `keep:${key}`,
+        "data-frame-keep": "",
+        on: { click: () => take && act.keep(take) },
+      },
+      take && takes.length > 1 ? `Keep ${take.no}` : "Keep",
+    ),
+  );
+  return out;
 }
