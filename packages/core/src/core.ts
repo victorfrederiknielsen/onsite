@@ -605,6 +605,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     // the selected elements' files, the newest when they show takes of more
     // than one ask (T-022); when only unfinished runs serve them, it starts
     // from the disk. When no shown take serves them, on the take shown last.
+    // The overlay picks by the same rule (overlay/src/base.ts; ADR 0007).
     let wanted: TakeId | undefined;
     if (!fromDisk) {
       const serving = req.base ? [] : servers(req.context.selection.map((s) => parseStamp(s.src).file));

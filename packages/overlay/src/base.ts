@@ -1,5 +1,5 @@
 // The take that a new ask builds on (T-022). The core picks by the same
-// rule when an ask names no base (core.ts, submit).
+// rule when an ask names no base (core.ts, submit; ADR 0007).
 
 import type { TakeId, TakeView, ThreadState } from "@onsite/core";
 import { fileOf, takeName } from "./words.ts";

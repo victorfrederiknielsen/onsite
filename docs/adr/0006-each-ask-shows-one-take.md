@@ -34,5 +34,5 @@ Options for one file in two shown takes: merge the two versions, refuse to show 
 - Two asks on different elements show together, and each has its own Original. The person can compare each ask with the code on disk without hiding the other.
 - Old logs fold to the same visible result. A log written after T-019 has `run` on its switches; an Onsite from before T-019 would read them as one take for the app.
 - When two asks change one file, only the newer ask's version of that file shows. The older ask's other files still show, and its bar says which ask holds the file. A page can then render the older take's files with the newer take's version of the shared file, which may not fit; showing the original for the newer ask fixes it.
-- A new ask still builds on one take: the one shown last. It does not carry the other asks' shown takes, so its take can cover an older ask's file. A base made of every shown take would need a merge.
+- A new ask still builds on one take: the one shown last. It does not carry the other asks' shown takes, so its take can cover an older ask's file. A base made of every shown take would need a merge. (ADR 0007 picks the take that serves the selected elements instead of the take shown last.)
 - A keep no longer clears the other asks' takes, so the switcher keeps more open takes after a keep.

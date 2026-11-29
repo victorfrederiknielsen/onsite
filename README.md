@@ -69,7 +69,7 @@ A frame on the element shows each step while the agent works. For more room, ope
 
 ### Ask again while the agent works
 
-Ask while a run works, and the new ask waits in a queue: the Send button reads **Queue**. Up to three asks wait, first in, first out. Each one starts when the run before it ends. It builds on the take that showed when you asked, if that take's run had finished; else it starts from the files on disk. That take stays open until the ask starts: keep or skip it after.
+Ask while a run works, and the new ask waits in a queue: the Send button reads **Queue**. Up to three asks wait, first in, first out. Each one starts when the run before it ends. It builds on the take of the elements you selected (see [Compare, keep or skip](#compare-keep-or-skip)), if that take's run had finished; else it starts from the files on disk. That take stays open until the ask starts: keep or skip it after.
 
 - A waiting element shows a faint dashed frame and its place, such as "Queued · next". Choose × on the frame, or **Cancel** in the chat, to cancel it.
 - While a run works, you can still switch, keep and skip the takes of other asks. A keep waits only for a file that the working run has read or written.
@@ -82,7 +82,7 @@ Ask while a run works, and the new ask waits in a queue: the Send button reads *
 - When two asks change the same file, the page shows the newer ask's version of that file. The older ask's bar says which ask holds the file, such as "Ask 2 holds styles.css".
 - **Hold ⌥** to see every element that a take changed. Click a label to switch versions right there.
 - **Keep** writes the take to your files. **Skip** drops it. **Undo** puts back your last keep or skip. A keep ends its own ask; your other asks keep their takes. A take of another ask that changes a kept file was made on the old code, so its ask shows the original.
-- Ask again while a take shows, and the next take builds on the take that showed last.
+- Ask again while takes show, and the next take builds on the take of the elements you selected: the take that the page shows for their files. When you select elements of two asks, it builds on the newer ask's take, and the chat says so, such as "On Take 1 of ask 2, the newer ask". When no shown take changes the selected elements' files, it builds on the take that showed last.
 
 ### Comment
 
@@ -222,7 +222,7 @@ Your code and page content go to Claude through your own account when you ask fo
 - While a take shows, a hand edit to one of its files makes the take stale: its ask shows the original, with your edit. Ask again to redo the take on the new code.
 - One agent run works at a time. Asks you send meanwhile wait in a queue of up to three, and start in order.
 - Each ask shows one take. When two asks change the same file, only the newer ask's version of that file shows. Onsite does not merge them.
-- An ask that you send while takes show builds on the take that showed last, not on every shown take. To start a new ask from your files on disk, press **Original** for each ask first.
+- An ask builds on one take, not on every shown take. When you select elements of two asks, the new take carries the newer ask's change, not the older ask's. If it changes a file of the older ask, the page shows the new take's version of that file, without the older ask's change. To start a new ask from your files on disk, press **Original** for each ask first.
 - An ask that waits in the queue never builds on a take of a run that is still working or waiting. It starts from your files on disk then.
 
 ## Contributing
