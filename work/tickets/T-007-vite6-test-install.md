@@ -1,8 +1,8 @@
 ---
 id: T-007
 title: The Vite 6 test setup installs without a nested npm call
-status: backlog
-owner: unassigned
+status: done
+owner: lead
 adr: 0001
 ---
 
@@ -22,9 +22,9 @@ The cost:
 
 ## Done when
 
-- [ ] The Vite 6 run installs with the root `npm ci` alone, or the lead decides the current setup is fine and documents it in AGENTS.md.
-- [ ] `node_modules/.bin/vite` stays the latest Vite after `npm ci` and after `npm i`.
-- [ ] Tests in `npm run check`, offline.
+- [x] The Vite 6 run installs with the root `npm ci` alone, or the lead decides the current setup is fine and documents it in AGENTS.md.
+- [x] `node_modules/.bin/vite` stays the latest Vite after `npm ci` and after `npm i`.
+- [x] Tests in `npm run check`, offline.
 
 ## Notes
 
@@ -33,3 +33,15 @@ The cost:
 ### Tests
 
 ### Rough edges
+
+### What changed
+
+The lead kept the current setup and wrote the decision down: `docs/adr/0004-vite-6-tests-install-in-their-own-folder.md`, with the options tried and how to update the second lockfile. AGENTS.md points at it. No code changed.
+
+### Tests
+
+`npx vite --version` at the root reports 8.4.0 after `npm ci`. The Vite 6 real-server test runs in `npm run check`.
+
+### Rough edges
+
+The second lockfile and the nested install stay. Revisit if npm stops linking alias bins over the real package's bin.
