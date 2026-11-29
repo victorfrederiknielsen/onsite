@@ -10,7 +10,7 @@ import type { AltMarks, Marks, RunId, StepView, TakeId, TakeView, ThreadState } 
 import type { Box, Viewport } from "./dock.ts";
 import { h, svg } from "./dom.ts";
 import { ICONS, mark } from "./icons.ts";
-import { baseName, queuedTag, takeLabel, takeName, takesName } from "./words.ts";
+import { baseName, fileNames, queuedTag, STALE_TIP, takeLabel, takeName, takesName } from "./words.ts";
 
 /** One run that shows a frame. */
 export interface FrameRun {
@@ -266,6 +266,8 @@ export interface FrameActions {
   openFrame(run: RunId | ""): void;
   /** Cancels an ask that waits in the queue. */
   cancel(run: RunId): void;
+  /** Asks again, on the code on disk, for a stale take (T-014). */
+  again(take: TakeView): void;
 }
 
 /**
@@ -433,9 +435,13 @@ export function renderTakeSwitch(
           "button",
           {
             type: "button",
+            // A stale take is muted: its files changed on disk after it was made.
+            ...(t.stale?.length ? { class: "stale" } : {}),
             "aria-pressed": String(t.id === take?.id),
-            "aria-label": takeName(t.no),
-            title: [takeLabel(t, true), t.stopped ? "stopped" : ""].filter(Boolean).join(" · "),
+            "aria-label": t.stale?.length ? `${takeName(t.no)}, ${STALE_TIP.toLowerCase()}` : takeName(t.no),
+            title: [takeLabel(t, true), t.stopped ? "stopped" : "", t.stale?.length ? STALE_TIP : ""]
+              .filter(Boolean)
+              .join(" · "),
             "data-fkey": `seg:${key}:${t.id}`,
             "data-take": t.id,
             on: { click: () => act.show(t.id) },
@@ -444,6 +450,23 @@ export function renderTakeSwitch(
         ),
       ),
     ),
+    // A stale take cannot be kept: offer its asks again, on the new code.
+    ...(take?.stale?.length
+      ? [
+          h(
+            "button",
+            {
+              class: "btn ghost",
+              type: "button",
+              title: `Ask again on the new code. ${takeName(take.no)} was made on an older version of ${fileNames(take.stale)}.`,
+              "data-fkey": `again:${key}`,
+              "data-frame-again": "",
+              on: { click: () => act.again(take) },
+            },
+            "Ask again",
+          ),
+        ]
+      : []),
     h(
       "button",
       {

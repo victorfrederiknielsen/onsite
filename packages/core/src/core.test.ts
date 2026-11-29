@@ -63,15 +63,14 @@ async function idle(core: OnsiteCore): Promise<ThreadState> {
   return core.state();
 }
 
-/** The events without state, as short strings, for order checks. */
+/** The events without state and without a change's writes, as short strings, for order checks. */
 function trail(events: CoreEvent[]): string[] {
-  return events
-    .filter((e) => e.type !== "state")
-    .map((e) => {
-      if (e.type === "shown") return `shown ${e.take || "original"} ${e.reason}`;
-      if (e.type === "wrote") return `wrote ${e.take} ${e.path}`;
-      return `text ${e.text}`;
-    });
+  return events.flatMap((e) => {
+    if (e.type === "shown") return [`shown ${e.take || "original"} ${e.reason}`];
+    if (e.type === "wrote") return [`wrote ${e.take} ${e.path}`];
+    if (e.type === "text") return [`text ${e.text}`];
+    return [];
+  });
 }
 
 const big = 'export const App = () => <h1 className="big">Hi</h1>;\n';
@@ -491,6 +490,50 @@ describe("keep, skip and undo", () => {
     expect(u.takes.map((t) => t.state)).toEqual(["open", "open"]);
     expect(u.shown).toBe("");
     expect(u.entries.find((e) => e.id === res.change)?.undone).toBe(true);
+  });
+
+  it("tells the plugin which files a keep and an undo write, before the first and after the last (T-011)", async () => {
+    const { dir, core, run } = await twoTakes();
+    const seen: string[] = [];
+    core.on((e) => {
+      const disk = `App ${readApp(dir, "src/App.tsx") === ORIG ? "old" : "new"}`;
+      if (e.type === "writing") seen.push(`writing ${e.files.join(" ")}, ${disk}`);
+      if (e.type === "written") seen.push(`written, ${disk}`);
+      if (e.type === "shown") seen.push(`shown ${e.reason}`);
+    });
+    const k = await core.keep(`${run}-1`);
+    const id = (e: CoreEvent) => (e.type === "writing" || e.type === "written" ? e.change : "");
+    expect(seen).toEqual(["writing src/App.tsx src/components/Note.tsx, App old", "shown keep", "written, App new"]);
+    seen.length = 0;
+    const ids: string[] = [];
+    core.on((e) => {
+      if (id(e)) ids.push(id(e));
+    });
+    const u = await core.undo(k.change);
+    expect(seen).toEqual(["writing src/App.tsx src/components/Note.tsx, App new", "written, App old"]);
+    expect(ids).toEqual([u.change, u.change]);
+    // A skip writes no file: no writing.
+    seen.length = 0;
+    await core.skip(`${run}-2`);
+    expect(seen.filter((s) => s.startsWith("writ"))).toEqual([]);
+  });
+
+  it("says written also when a write fails", async () => {
+    const { core, run } = await twoTakes();
+    const types: string[] = [];
+    core.on((e) => {
+      if (e.type === "writing" || e.type === "written") types.push(e.type);
+    });
+    const rename = io.rename;
+    io.rename = async () => {
+      throw new Error("disk full");
+    };
+    try {
+      await expect(core.keep(`${run}-1`)).rejects.toMatchObject({ code: "internal" });
+    } finally {
+      io.rename = rename;
+    }
+    expect(types).toEqual(["writing", "written"]);
   });
 
   it("refuses a keep when a file on disk moved, and writes nothing", async () => {

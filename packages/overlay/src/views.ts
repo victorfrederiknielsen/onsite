@@ -767,6 +767,7 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
     hideFrame: (r) => o.hideFrame(r),
     openFrame: (r) => o.openFrame(r),
     cancel: (r) => void o.cancel(r),
+    again: (t) => void o.again(t),
   };
   const bar = h(
     "div",

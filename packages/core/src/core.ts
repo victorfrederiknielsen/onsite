@@ -160,6 +160,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   let closed = false;
   let queue: Promise<unknown> = Promise.resolve();
   let shownCache: { seq: number; files: ReadonlyMap<string, string> } | undefined;
+  /** The paths of each open take whose disk version is not the take's `before` (T-014). */
+  let stale = new Map<TakeId, string[]>();
 
   function emit(e: CoreEvent): void {
     for (const l of [...listeners]) {
@@ -175,6 +177,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     return fold.state(
       active && !active.ended ? { run: active.run, text: active.live } : undefined,
       waiting.map((w) => w.run),
+      stale,
     );
   }
 
@@ -216,31 +219,14 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
    * the change unfinished for the next request.
    */
   async function settle(): Promise<void> {
-    for (const c of fold.unfinished()) {
+    const todo = fold.unfinished();
+    for (const c of todo) {
       const moved: string[] = [];
-      for (const f of c.files) {
-        let abs: string;
-        let cur: string | null;
-        try {
-          abs = scope.writable(f.path);
-          cur = await readOpt(abs);
-        } catch {
-          moved.push(f.path);
-          continue;
-        }
-        if (cur === f.after) continue;
-        if (cur === f.before) {
-          try {
-            await writeAtomic(abs, f.after);
-          } catch (e) {
-            throw new OnsiteError(
-              "internal",
-              `Onsite could not finish a ${c.kind}: ${f.path}: ${(e as Error).message}. It tries again on the next request.`,
-            );
-          }
-        } else {
-          moved.push(f.path);
-        }
+      if (c.files.length > 0) emit({ type: "writing", change: c.id, files: c.files.map((f) => f.path) });
+      try {
+        await finishFiles(c, moved);
+      } finally {
+        if (c.files.length > 0) emit({ type: "written", change: c.id });
       }
       const done: LogPayloads["changed"] = { id: c.id };
       if (moved.length > 0) {
@@ -248,11 +234,95 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       }
       append("changed", done, c.kind);
     }
+    if (todo.length > 0) await checkStale(new Set(todo.flatMap((c) => c.files.map((f) => f.path))));
+  }
+
+  /** Writes the files of an unfinished change that are as before; notes the ones changed by hand in moved. */
+  async function finishFiles(c: LogPayloads["changing"], moved: string[]): Promise<void> {
+    for (const f of c.files) {
+      let abs: string;
+      let cur: string | null;
+      try {
+        abs = scope.writable(f.path);
+        cur = await readOpt(abs);
+      } catch {
+        moved.push(f.path);
+        continue;
+      }
+      if (cur === f.after) continue;
+      if (cur === f.before) {
+        try {
+          await writeAtomic(abs, f.after);
+        } catch (e) {
+          throw new OnsiteError(
+            "internal",
+            `Onsite could not finish a ${c.kind}: ${f.path}: ${(e as Error).message}. It tries again on the next request.`,
+          );
+        }
+      } else {
+        moved.push(f.path);
+      }
+    }
+  }
+
+  /** The files of a take whose disk version is not the take's `before`. A file that cannot be read counts as moved. */
+  async function movedFiles(t: Take): Promise<string[]> {
+    const out: string[] = [];
+    for (const f of t.files) {
+      let cur: string | null;
+      try {
+        cur = await readOpt(scope.writable(f.path));
+      } catch {
+        out.push(f.path);
+        continue;
+      }
+      if (cur !== f.before) out.push(f.path);
+    }
+    return out;
+  }
+
+  /** The root-relative paths that the open takes hold. */
+  function heldFiles(): Set<string> {
+    const out = new Set<string>();
+    for (const v of fold.takeViews()) {
+      if (v.state !== "open") continue;
+      for (const f of fold.take(v.id)?.take.files ?? []) out.add(f.path);
+    }
+    return out;
+  }
+
+  /**
+   * Reads the disk for every open take and notes the stale ones (T-014).
+   * When the shown take is stale, the app shows the original: at start
+   * (changed undefined) always, later only when one of the changed paths
+   * is the shown take's. So a person who chose to show a stale take keeps
+   * it until a file of it changes again. The state goes out when it changed.
+   */
+  async function checkStale(changed?: ReadonlySet<string>): Promise<void> {
+    const next = new Map<TakeId, string[]>();
+    for (const v of fold.takeViews()) {
+      if (v.state !== "open") continue;
+      const t = fold.take(v.id)?.take;
+      const moved = t ? await movedFiles(t) : [];
+      if (moved.length > 0) next.set(v.id, moved);
+    }
+    const before = JSON.stringify([...stale]);
+    stale = next;
+    const shown = fold.shown();
+    const hit =
+      shown !== "" &&
+      next.has(shown) &&
+      (changed === undefined || (fold.take(shown)?.take.files ?? []).some((f) => changed.has(f.path)));
+    if (hit) append("shown", { take: "" }, "stale");
+    else if (JSON.stringify([...next]) !== before) emit({ type: "state", state: state() });
   }
 
   // Recovery at start. No listener exists yet.
   for (const run of fold.open()) append("failed", { id: run, reason: STOPPED_REASON });
   await settle();
+  // Before the plugin serves anything: a shown take whose files moved on
+  // disk while Onsite was off is never served, also not for one frame.
+  await checkStale();
   lastShown = fold.shown();
 
   function openTake(id: unknown): Take {
@@ -290,18 +360,27 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   /** Writes a planned change, write-ahead: changing, then each file, then changed. */
   async function apply(p: LogPayloads["changing"], beforeWrites?: () => void): Promise<ChangeResponse> {
     append("changing", p);
-    beforeWrites?.();
-    for (const f of p.files) {
-      try {
-        await writeAtomic(scope.writable(f.path), f.after);
-      } catch (e) {
-        throw new OnsiteError(
-          "internal",
-          `Onsite could not write ${f.path}: ${(e as Error).message}. It finishes the ${p.kind} on the next request.`,
-        );
+    // The plugin sends the files that land in one HMR round (T-011).
+    const writes = p.files.length > 0;
+    if (writes) emit({ type: "writing", change: p.id, files: p.files.map((f) => f.path) });
+    try {
+      beforeWrites?.();
+      for (const f of p.files) {
+        try {
+          await writeAtomic(scope.writable(f.path), f.after);
+        } catch (e) {
+          throw new OnsiteError(
+            "internal",
+            `Onsite could not write ${f.path}: ${(e as Error).message}. It finishes the ${p.kind} on the next request.`,
+          );
+        }
       }
+      append("changed", { id: p.id }, p.kind);
+      // The files on disk changed: an open take made on the old code is stale now.
+      await checkStale(new Set(p.files.map((f) => f.path)));
+    } finally {
+      if (writes) emit({ type: "written", change: p.id });
     }
-    append("changed", { id: p.id }, p.kind);
     return { change: p.id, files: p.files.map(fileStat) };
   }
 
@@ -430,6 +509,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     if (closed) return;
     // The next ask in the queue starts once this run's outcome is in the log.
     queueMicrotask(startNext);
+    // A take that refines a stale take carries its moved files: note them.
+    serial(() => checkStale(new Set())).catch(() => {});
     const usage = o.res?.usage;
     if (a.timedOut) {
       append("failed", { id: a.run, reason: `The run took longer than ${Math.round(runTimeout / 60000)} minutes.` });
@@ -460,10 +541,10 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     emit({ type: "state", state: state() });
   }
 
-  /** When take 1 got no write, the run's end shows its first take. */
+  /** When take 1 got no write, the run's end shows its first take; never a stale one. */
   function showFirstTake(a: Active, ids: TakeId[]): void {
     if (a.autoShown || a.personShowed || ids.length === 0) return;
-    if (fold.take(ids[0]!)?.state !== "open") return;
+    if (fold.take(ids[0]!)?.state !== "open" || stale.has(ids[0]!)) return;
     append("shown", { take: ids[0]! }, "run");
   }
 
@@ -471,6 +552,52 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   function showOriginalAfterFailure(ids: TakeId[]): void {
     const shown = fold.shown();
     if (shown !== "" && ids.includes(shown)) append("shown", { take: "" }, "run");
+  }
+
+  /**
+   * Logs an ask and starts its run, or puts it in the queue. Runs inside
+   * serial. fromDisk starts from the files on disk, not from the shown take.
+   */
+  function submit(req: AskRequest & { context: PageContext }, count: number, fromDisk: boolean): AskResponse {
+    // While a run works, the ask waits its turn, first in, first out.
+    const queued = Boolean(active) || waiting.length > 0;
+    if (queued && waiting.length >= MAX_QUEUE) {
+      throw new OnsiteError("busy", `${MAX_QUEUE} asks wait already; wait for one to start, or cancel one`);
+    }
+    // An ask that waits starts from the files on disk: the shown take may
+    // be the working run's, which is not done, or be kept or skipped by then.
+    const baseId = queued || fromDisk ? undefined : req.base || fold.shown() || undefined;
+    let base: Take | undefined;
+    if (baseId) {
+      const t = fold.take(baseId);
+      if (!t) throw new OnsiteError("not_found", `no take with the id ${baseId}`);
+      base = t.take;
+    }
+    const comments: CommentView[] = [];
+    for (const id of req.comments ?? []) {
+      const c = fold.commentView(id);
+      if (!c) throw new OnsiteError("not_found", `no comment with the id ${id}`);
+      comments.push(c);
+    }
+    const run = newId("r");
+    const p: LogPayloads["asked"] = {
+      id: run,
+      kind: count > 1 ? "takes" : "ask",
+      message: req.message,
+      count,
+      context: req.context,
+    };
+    if (baseId) p.base = baseId;
+    if (comments.length > 0) p.comments = comments.map((c) => c.id);
+    if (queued) {
+      // In the queue before the log has it, so no state shows it working.
+      waiting.push({ run, req, count, comments });
+      append("asked", p);
+      return { run, queued: waiting.findIndex((w) => w.run === run) + 1 };
+    }
+    append("asked", p);
+    active = startRun(run, req, count, base, comments);
+    return { run };
   }
 
   // ─── The core ───────────────────────────────────────────────────────
@@ -498,46 +625,42 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       if (req.base !== undefined && typeof req.base !== "string") bad("base must be a take ID");
       return serial(async (): Promise<AskResponse> => {
         await settle();
-        // While a run works, the ask waits its turn, first in, first out.
-        const queued = Boolean(active) || waiting.length > 0;
-        if (queued && waiting.length >= MAX_QUEUE) {
-          throw new OnsiteError("busy", `${MAX_QUEUE} asks wait already; wait for one to start, or cancel one`);
-        }
-        // An ask that waits starts from the files on disk: the shown take may
-        // be the working run's, which is not done, or be kept or skipped by then.
-        const baseId = queued ? undefined : req.base || fold.shown() || undefined;
-        let base: Take | undefined;
-        if (baseId) {
-          const t = fold.take(baseId);
-          if (!t) throw new OnsiteError("not_found", `no take with the id ${baseId}`);
-          base = t.take;
-        }
-        const comments: CommentView[] = [];
-        for (const id of req.comments ?? []) {
-          const c = fold.commentView(id);
-          if (!c) throw new OnsiteError("not_found", `no comment with the id ${id}`);
-          comments.push(c);
-        }
-        const run = newId("r");
-        const p: LogPayloads["asked"] = {
-          id: run,
-          kind: count > 1 ? "takes" : "ask",
-          message: req.message,
-          count,
-          context,
-        };
-        if (baseId) p.base = baseId;
-        if (comments.length > 0) p.comments = comments.map((c) => c.id);
-        if (queued) {
-          // In the queue before the log has it, so no state shows it working.
-          waiting.push({ run, req: { ...req, context }, count, comments });
-          append("asked", p);
-          return { run, queued: waiting.findIndex((w) => w.run === run) + 1 };
-        }
-        append("asked", p);
-        active = startRun(run, { ...req, context }, count, base, comments);
-        return { run };
+        return submit({ ...req, context }, count, false);
       });
+    },
+
+    async again(take) {
+      return serial(async (): Promise<AskResponse> => {
+        await settle();
+        const t = openTake(take);
+        // The asks that made the take, oldest first: its run's, and those of
+        // the takes it refined.
+        const runs: RunId[] = [];
+        const seen = new Set<TakeId>();
+        for (let id: TakeId | undefined = t.id; id && !seen.has(id); id = fold.take(id)?.take.base) {
+          seen.add(id);
+          const of = fold.take(id)?.view.of;
+          if (of && !runs.includes(of)) runs.unshift(of);
+        }
+        const asks = runs.map((r) => fold.ask(r)?.message.trim() ?? "").filter((m) => m !== "");
+        let message =
+          asks.length === 0
+            ? "Show me a different take on what I selected."
+            : asks.length === 1
+              ? asks[0]!
+              : `Do these asks, in order:\n\n${asks.map((m, i) => `${i + 1}. ${m}`).join("\n\n")}`;
+        if (message.length > MAX_MESSAGE) message = message.slice(0, MAX_MESSAGE);
+        const context = fold.ask(fold.take(t.id)!.view.of)!.context;
+        return submit({ message, count: 1, context }, 1, true);
+      });
+    },
+
+    async diskChanged(paths) {
+      if (!Array.isArray(paths) || paths.some((p) => typeof p !== "string")) bad("paths must be a list of paths");
+      // Most changes touch no take: those need no read and no wait.
+      const held = heldFiles();
+      if (!paths.some((p) => held.has(p))) return;
+      return serial(() => checkStale(new Set(paths)));
     },
 
     async stop(run) {

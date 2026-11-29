@@ -610,6 +610,114 @@ describe("the take bar", () => {
   });
 });
 
+describe("a stale take", () => {
+  const at = "2026-11-28T10:00:00Z";
+  /** One ask with takes 1 and 2; take 2 shows. */
+  const oneAsk = (): ThreadState => {
+    const s = emptyState();
+    s.entries = [
+      { id: "r1", at, who: "person", kind: "takes", text: "Two ideas for the invoices" },
+      { id: "r1", at, who: "agent", kind: "takes", text: "Done.", takes: [1, 2] },
+    ];
+    s.takes = [
+      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
+      { id: "r1-2", no: 2, of: "r1", state: "open", files: [] },
+    ];
+    s.shown = "r1-2";
+    return s;
+  };
+  /** The server sends a new state, as after a check of the disk. */
+  const serverSends = (change: (s: ThreadState) => void) => {
+    const s = structuredClone(fake.state);
+    change(s);
+    s.seq += 1;
+    fake.state = s;
+    hot.emit("onsite:state", structuredClone(s));
+  };
+  const goStale = (s: ThreadState) => {
+    s.takes[1]!.stale = ["src/pages/Invoices.tsx"];
+    s.shown = "";
+  };
+  const TOAST = "Take 2 was made on an older version of Invoices.tsx, so Onsite shows the original.";
+
+  const confirmBefore = window.confirm;
+  afterEach(() => {
+    window.confirm = confirmBefore;
+  });
+
+  it("says why once, as a toast, when the shown take gives way to the original", async () => {
+    mount(oneAsk());
+    o!.setOpen(true);
+    await until(() => $("[data-takebar]") !== null && o!.thread.shown === "r1-2");
+    serverSends(goStale);
+    await until(() => o!.toast !== null);
+    expect(o!.toast?.text).toBe(TOAST);
+    expect($(".toast")?.textContent).toBe(TOAST);
+    // Later states do not say it again.
+    o!.toast = null;
+    serverSends(() => {});
+    await sleep(20);
+    expect(o!.toast).toBeNull();
+  });
+
+  it("says why after a reload, when the dev server restarted with the take stale", async () => {
+    // The tab showed take 2 before the reload.
+    sessionStorage.setItem("onsite:shown", "r1-2");
+    const s = oneAsk();
+    goStale(s);
+    mount(s);
+    await until(() => o!.toast !== null);
+    expect(o!.toast?.text).toBe(TOAST);
+  });
+
+  it("says nothing when the person shows the original", async () => {
+    const s = oneAsk();
+    s.takes[1]!.stale = ["src/pages/Invoices.tsx"];
+    mount(s);
+    o!.setOpen(true);
+    await until(() => $("[data-takebar]") !== null);
+    await o!.show("");
+    expect(fake.state.shown).toBe("");
+    expect(o!.toast).toBeNull();
+  });
+
+  it("is muted with “Older code”, asks before it shows, and offers Ask again", async () => {
+    const s = oneAsk();
+    s.takes[0]!.stale = ["src/pages/Invoices.tsx"];
+    mount(s);
+    o!.setOpen(true);
+    await until(() => $("[data-takebar]") !== null);
+    const one = $("[data-takebar] [data-take='r1-1']")!;
+    expect(one.classList.contains("stale")).toBe(true);
+    expect(one.getAttribute("title")).toContain("Older code");
+    expect($("[data-takebar] [data-take='r1-2']")!.classList.contains("stale")).toBe(false);
+    expect(css).toMatch(/\.seg button\.stale \{[^}]*opacity/);
+    // Take 2 is not stale: no Ask again.
+    expect($("[data-takebar] [data-frame-again]")).toBeNull();
+
+    // The person says no: nothing changes.
+    const ask = vi.fn((_q?: string) => false);
+    window.confirm = ask;
+    one.click();
+    await sleep(20);
+    expect(ask).toHaveBeenCalledWith("This take was made on older code and may break the page. Show it anyway?");
+    expect(fake.state.shown).toBe("r1-2");
+
+    // The person says yes: the take shows.
+    ask.mockReturnValue(true);
+    $("[data-takebar] [data-take='r1-1']")!.click();
+    await until(() => fake.state.shown === "r1-1");
+
+    // Ask again starts a new run with the take's ask.
+    await until(() => $("[data-takebar] [data-frame-again]") !== null);
+    $("[data-takebar] [data-frame-again]")!.click();
+    await until(() => fake.state.entries.filter((e) => e.who === "person").length === 2);
+    expect(fake.state.entries.at(-1)?.text).toBe("Two ideas for the invoices");
+    await until(() => o!.toast !== null);
+    expect(o!.toast?.text).toBe("Asked again for Take 1 on the new code");
+  });
+});
+
 describe("the frame of a run", () => {
   const at = "2026-11-28T10:00:00Z";
   const frames = (run = "r1") => $$(`.box.frame[data-frame="${run}"]`);

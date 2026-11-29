@@ -366,6 +366,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .askstep:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
 /* The take switch (frames.ts): Original is a toggle apart from the takes. While it is on, the chosen take keeps a quiet mark. */
 .origin[aria-pressed="true"] { background: var(--os-ink); border-color: var(--os-ink); color: var(--os-panel); }
+.seg button.stale { opacity: .5; }
+.seg button.stale[aria-pressed="true"] { opacity: .7; }
 .seg.dim button[aria-pressed="true"] { background: transparent; box-shadow: inset 0 0 0 1px var(--os-line); color: var(--os-ink); }
 
 /* Composer */

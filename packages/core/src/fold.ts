@@ -358,9 +358,17 @@ export class Fold {
     return { take: result(b), state: view.state, view: { ...view, files: stats(b).map((f) => ({ ...f })) } };
   }
 
-  /** The take views, in thread order. */
-  takeViews(): TakeView[] {
-    return this.takes.map((t) => ({ ...t, files: stats(this.builds.get(t.id)!).map((f) => ({ ...f })) }));
+  /**
+   * The take views, in thread order. stale holds the paths of each take
+   * whose disk version moved; the core reads the disk for it.
+   */
+  takeViews(stale?: ReadonlyMap<TakeId, readonly string[]>): TakeView[] {
+    return this.takes.map((t) => {
+      const v: TakeView = { ...t, files: stats(this.builds.get(t.id)!).map((f) => ({ ...f })) };
+      const s = t.state === "open" ? stale?.get(t.id) : undefined;
+      if (s && s.length > 0) v.stale = [...s];
+      return v;
+    });
   }
 
   /** A done change, and whether a later undo undid it. */
@@ -409,13 +417,18 @@ export class Fold {
   /**
    * The thread state, a copy. live is the running run's reply so far, held
    * by the core. queue holds the asks that wait: they have no outcome in
-   * the log either, but they do not work.
+   * the log either, but they do not work. stale holds the paths of each
+   * open take that moved on disk.
    */
-  state(live?: { run: RunId; text: string }, queue: RunId[] = []): ThreadState {
+  state(
+    live?: { run: RunId; text: string },
+    queue: RunId[] = [],
+    stale?: ReadonlyMap<TakeId, readonly string[]>,
+  ): ThreadState {
     const working = this.open().filter((r) => !queue.includes(r));
     const s: ThreadState = {
       entries: structuredClone(this.entries),
-      takes: this.takeViews(),
+      takes: this.takeViews(stale),
       comments: this.commentViews(),
       shown: this.shown(),
       running: working.at(-1) ?? "",
