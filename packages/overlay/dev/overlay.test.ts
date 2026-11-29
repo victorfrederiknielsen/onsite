@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../src/client.ts";
 import { Overlay } from "../src/overlay.ts";
 import { css } from "../src/styles.ts";
-import { emptyState, FakeHot, FakeOnsite, fakeFetch, PAGE_STAMPS } from "./fake-server.ts";
+import { emptyState, FAKE_NOTES, FakeHot, FakeOnsite, fakeFetch, PAGE_STAMPS } from "./fake-server.ts";
 
 const until = async (f: () => boolean, ms = 3000) => {
   for (let t = 0; t < ms && !f(); t += 5) await new Promise((r) => setTimeout(r, 5));
@@ -1108,7 +1108,8 @@ describe("the frame of a run", () => {
     expect($(".frametag")).toBeNull();
     expect($$(".framebar [data-take]").map((b) => b.textContent)).toEqual(["1", "2"]);
     expect($(".framebar [data-original]")?.getAttribute("aria-pressed")).toBe("false");
-    expect(seg("Take 2")?.title).toBe("Take 2 · a ring with the amount left");
+    // The take's note goes on its own line of the tooltip (T-024).
+    expect(seg("Take 2")?.title).toBe(`Take 2 · a ring with the amount left\n${FAKE_NOTES[1]}`);
     // Only the selected element is framed, not the elements the takes changed (the fake server's marks).
     await sleep(100);
     expect(frames()).toHaveLength(1);

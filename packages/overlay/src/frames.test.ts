@@ -9,6 +9,10 @@ import {
   frameRuns,
   LABEL_GAP,
   labelSpots,
+  NOTE_PIN,
+  noteCardSpot,
+  noteSpot,
+  noteTake,
   runMarks,
   showingOf,
   showsOriginal,
@@ -313,5 +317,57 @@ describe("where the hold-Alt labels sit", () => {
     const [at] = labelSpots([label(first, 180, [first, above])], v);
     expect(hit(at!, first)).toBe(false);
     expect(hit(at!, above)).toBe(false);
+  });
+});
+
+describe("the note of a take (T-024)", () => {
+  const v = { w: 1000, h: 800 };
+  const el = { left: 100, top: 300, width: 200, height: 50 };
+  const hit = (a: { left: number; top: number; width: number; height: number }, b: typeof a) =>
+    a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
+
+  it("shows the note of the run's chosen take, and none for a take without one or an ask that waits", () => {
+    const f = frameRuns(thread({ entries: [ask("r1")], takes: [take("r1", 1, 1), take("r1", 2, 2)] }), new Set())[0]!;
+    f.takes[1]!.note = "The ring idea.";
+    expect(noteTake(f, ["r1-2"], new Map())?.id).toBe("r1-2");
+    expect(noteTake(f, ["r1-1"], new Map())).toBeUndefined();
+    // The run shows the original: the take the person picked last is the chosen one.
+    expect(noteTake(f, [], new Map([["r1", "r1-2"]]))?.id).toBe("r1-2");
+    expect(noteTake({ ...f, queued: 1 }, ["r1-2"], new Map())).toBeUndefined();
+  });
+
+  it("puts the pin on the top left corner, half outside, clear of the bar and the comment pins", () => {
+    expect(noteSpot(el, [], v)).toEqual({ left: 88, top: 288, width: NOTE_PIN, height: NOTE_PIN });
+    // A bar over the top left corner: the pin goes to the bottom left corner.
+    const bar = { left: 92, top: 260, width: 300, height: 40 };
+    expect(noteSpot(el, [bar], v)).toEqual({ left: 88, top: 338, width: NOTE_PIN, height: NOTE_PIN });
+    // A bar on top, and comment pins along the bottom: the pin goes to the top right corner.
+    const avoid = [
+      { ...bar, width: 150 },
+      { left: 80, top: 330, width: 240, height: 40 },
+    ];
+    const last = noteSpot(el, avoid, v);
+    expect(last).toEqual({ left: 288, top: 288, width: NOTE_PIN, height: NOTE_PIN });
+    for (const a of avoid) expect(hit(last, a)).toBe(false);
+  });
+
+  it("stays inside the viewport, and moves off the boxes when no corner is free", () => {
+    expect(noteSpot({ left: 0, top: 0, width: 1000, height: 800 }, [], v)).toEqual({
+      left: 4,
+      top: 4,
+      width: NOTE_PIN,
+      height: NOTE_PIN,
+    });
+    const all = { left: 0, top: 0, width: 400, height: 400 };
+    expect(hit(noteSpot(el, [all], v), all)).toBe(false);
+  });
+
+  it("puts the card below the pin, else above it, clear of the panel", () => {
+    const pin = { left: 88, top: 288, width: 24, height: 24 };
+    expect(noteCardSpot(pin, { w: 260, h: 120 }, v, null)).toEqual({ left: 88, top: 316 });
+    expect(noteCardSpot({ ...pin, top: 700 }, { w: 260, h: 120 }, v, null)).toEqual({ left: 88, top: 576 });
+    const panel = { left: 50, top: 0, width: 400, height: 800 };
+    expect(noteCardSpot({ ...pin, left: 500 }, { w: 260, h: 120 }, v, panel).left).toBe(500);
+    expect(noteCardSpot({ ...pin, left: 300 }, { w: 260, h: 120 }, v, panel).left).toBe(8);
   });
 });

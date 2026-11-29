@@ -461,9 +461,15 @@ export function renderTakeSwitch(
             ...(t.stale?.length ? { class: "stale" } : {}),
             "aria-pressed": String(t.id === take?.id),
             "aria-label": t.stale?.length ? `${takeName(t.no)}, ${STALE_TIP.toLowerCase()}` : takeName(t.no),
-            title: [takeLabel(t, true), t.stopped ? "stopped" : "", t.stale?.length ? STALE_TIP : ""]
+            // The take's note, when it has one, goes on its own line (T-024).
+            title: [
+              [takeLabel(t, true), t.stopped ? "stopped" : "", t.stale?.length ? STALE_TIP : ""]
+                .filter(Boolean)
+                .join(" · "),
+              t.note ?? "",
+            ]
               .filter(Boolean)
-              .join(" · "),
+              .join("\n"),
             "data-fkey": `seg:${key}:${t.id}`,
             "data-take": t.id,
             on: { click: () => act.show(t.id) },
@@ -521,4 +527,114 @@ export function renderTakeSwitch(
     ),
   );
   return out;
+}
+
+// ─── The note of a take (T-024) ─────────────────────────────────────────
+
+/** The size of a take's note pin, in pixels: the size of a comment pin. */
+export const NOTE_PIN = 24;
+
+/**
+ * The take whose note the frame shows: the run's chosen take, when it has
+ * a note. A run that waits in the queue has no take yet.
+ */
+export function noteTake(
+  f: FrameRun,
+  showing: readonly TakeId[],
+  picked: ReadonlyMap<RunId, TakeId>,
+): TakeView | undefined {
+  if (f.queued) return undefined;
+  const take = chosenTake(f.run, f.takes, showing, picked);
+  return take?.note ? take : undefined;
+}
+
+/**
+ * The pin of a take's note: a speech bubble in the mark colour, the shape
+ * of a comment pin and with no number. A click opens or closes the card.
+ */
+export function renderNotePin(f: FrameRun, take: TakeView, open: boolean, toggle: () => void): HTMLElement {
+  const name = takeName(take.no);
+  return h(
+    "button",
+    {
+      class: `notepin${open ? " on" : ""}`,
+      type: "button",
+      "aria-label": `Note on ${name}`,
+      "aria-expanded": String(open),
+      title: open ? `Close the note on ${name}` : `Read the idea of ${name}`,
+      "data-notepin": f.run,
+      "data-fkey": `note:${f.run}`,
+      on: {
+        click: (e) => {
+          e.stopPropagation();
+          toggle();
+        },
+      },
+    },
+    svg(ICONS.comment),
+  );
+}
+
+/**
+ * The card of a take's note: "Take 2 · <label>", then the note. The note
+ * is the agent's text, so it goes in as text only.
+ */
+export function renderNoteCard(f: FrameRun, take: TakeView): HTMLElement {
+  return h(
+    "div",
+    { class: "popover notecard", role: "dialog", "aria-label": `Note on ${takeName(take.no)}`, "data-notecard": f.run },
+    h("div", { class: "head" }, takeLabel(take, true)),
+    h("div", { class: "text" }, take.note ?? ""),
+  );
+}
+
+/**
+ * Where a note pin sits on its element's outline. It sits on a corner,
+ * half outside, like a comment pin: the top left corner first, as comment
+ * pins take the top right one. Then the bottom left, the bottom right and
+ * the top right corners. It takes the first corner that is free of the
+ * boxes to avoid (the bars, the tags and the comment pins), inside the
+ * viewport. When no corner is free, it moves off the boxes from the top
+ * left corner (clearOf).
+ */
+export function noteSpot(el: Box, avoid: Box[], v: Viewport, size = NOTE_PIN): Box {
+  const half = size / 2;
+  const box = (left: number, top: number): Box => ({
+    left: Math.max(BAR_GAP / 2, Math.min(left, v.w - size - BAR_GAP / 2)),
+    top: Math.max(BAR_GAP / 2, Math.min(top, v.h - size - BAR_GAP / 2)),
+    width: size,
+    height: size,
+  });
+  const right = el.left + el.width;
+  const bottom = el.top + el.height;
+  const corners = [
+    box(el.left - half, el.top - half),
+    box(el.left - half, bottom - half),
+    box(right - half, bottom - half),
+    box(right - half, el.top - half),
+  ];
+  const free = corners.find((c) => !avoid.some((a) => overlaps(c, a)));
+  return free ?? clearOf(corners[0]!, avoid, v);
+}
+
+/**
+ * Where a note's card sits for its pin: below the pin, lined up with its
+ * left edge, else above it. It stays inside the viewport and keeps clear
+ * of the panel when it can.
+ */
+export function noteCardSpot(
+  pin: Box,
+  size: { w: number; h: number },
+  v: Viewport,
+  panel: Box | null,
+): { left: number; top: number } {
+  const g = BAR_GAP;
+  let left = Math.max(g, Math.min(pin.left, v.w - size.w - g));
+  if (panel && left + size.w > panel.left && left < panel.left + panel.width) {
+    left = Math.max(g, panel.left - size.w - g);
+  }
+  const below = pin.top + pin.height + g / 2;
+  const above = pin.top - g / 2 - size.h;
+  const top = below + size.h <= v.h - g || above < g ? below : above;
+  return { left, top: Math.max(g, Math.min(top, v.h - size.h - g)) };
 }

@@ -18,8 +18,14 @@ import {
   type FrameRun,
   type LabelAsk,
   labelSpots,
+  NOTE_PIN,
+  noteCardSpot,
+  noteSpot,
+  noteTake,
   renderFoldTag,
   renderFrameBar,
+  renderNoteCard,
+  renderNotePin,
   renderQueueTag,
   renderWorkTag,
   runMarks,
@@ -120,6 +126,9 @@ interface DrawnFrame {
   els: Element[];
   main: Element;
   ctl: HTMLElement;
+  /** The pin of the chosen take's note, and its card when it is open (T-024). */
+  note?: HTMLElement;
+  noteCard?: HTMLElement;
 }
 
 interface Drawn {
@@ -144,6 +153,23 @@ export class PageLayer {
   /** The elements each run's frame has outlined, so only new ones fade in. */
   private readonly seen = new Map<RunId, WeakSet<Element>>();
   private redrawId = 0;
+  /** The run whose note card is open, or "" (T-024). The layer holds it: only the note pin opens it. */
+  private openNote: RunId | "" = "";
+  /** While a note card is open: closes it on a press outside the card and its pin. */
+  private readonly outside = (e: PointerEvent) => {
+    const path = e.composedPath();
+    const f = this.frames.find((x) => x.run === this.openNote);
+    if ([f?.note, f?.noteCard].some((el) => el && path.includes(el))) return;
+    this.toggleNote("");
+  };
+
+  /** Opens the note card of a run, or closes it with "". */
+  private toggleNote(run: RunId | "") {
+    this.openNote = run;
+    if (run) window.addEventListener("pointerdown", this.outside, true);
+    else window.removeEventListener("pointerdown", this.outside, true);
+    this.draw();
+  }
 
   constructor(
     private readonly host: Element,
@@ -162,7 +188,11 @@ export class PageLayer {
     const focusKey = active && this.root.contains(active) ? active.getAttribute("data-fkey") : null;
     for (const d of this.drawn) d.box.remove();
     for (const g of this.altGroups) g.label.remove();
-    for (const f of this.frames) f.ctl.remove();
+    for (const f of this.frames) {
+      f.ctl.remove();
+      f.note?.remove();
+      f.noteCard?.remove();
+    }
     this.menu?.remove();
     this.card?.box.remove();
     this.drawn = [];
@@ -214,7 +244,8 @@ export class PageLayer {
    * are not outlined; the hold-Alt view does that. An ask with no selection
    * frames one element, the first one its takes change, to carry the bar.
    * While the run works, the border moves and a tag names the step. After
-   * it, the main element carries the bar or a small tag.
+   * it, the main element carries the bar or a small tag. When the chosen
+   * take has a note, the main element also carries a note pin (T-024).
    */
   private drawFrames(s: LayerState) {
     // One clock for every moving border, so a new draw does not restart it.
@@ -251,7 +282,21 @@ export class PageLayer {
             ? renderFrameBar(f, { showing: s.showing, picked: s.picked, all: s.takes, asks: s.asks }, s.busy, this.act)
             : renderFoldTag(f, this.act);
       this.root.append(ctl);
-      this.frames.push({ run: f.run, els, main, ctl });
+      const drawn: DrawnFrame = { run: f.run, els, main, ctl };
+      // The chosen take's note: a pin on the main element, and its card when open (T-024).
+      const take = noteTake(f, s.showing, s.picked);
+      if (take) {
+        const open = this.openNote === f.run;
+        drawn.note = renderNotePin(f, take, open, () => this.toggleNote(open ? "" : f.run));
+        this.root.append(drawn.note);
+        if (open) drawn.noteCard = this.root.appendChild(renderNoteCard(f, take));
+      }
+      this.frames.push(drawn);
+    }
+    // The open note's take lost its note, or its frame went: the card closes.
+    if (this.openNote && !this.frames.some((x) => x.run === this.openNote && x.note)) {
+      this.openNote = "";
+      window.removeEventListener("pointerdown", this.outside, true);
     }
   }
 
@@ -275,6 +320,16 @@ export class PageLayer {
    * the bar. Returns true when it used the key.
    */
   frameKey(e: KeyboardEvent): boolean {
+    // Escape on a note's pin or card closes the card (T-024).
+    if (e.key === "Escape" && this.openNote) {
+      const onNote = e
+        .composedPath()
+        .some((n) => n instanceof HTMLElement && (n.hasAttribute("data-notepin") || n.hasAttribute("data-notecard")));
+      if (onNote) {
+        this.toggleNote("");
+        return true;
+      }
+    }
     const bar = e
       .composedPath()
       .find((n): n is HTMLElement => n instanceof HTMLElement && n.hasAttribute("data-framebar"));
@@ -585,11 +640,55 @@ export class PageLayer {
       f.ctl.style.top = `${at.top}px`;
       f.ctl.dataset.side = spot.side;
     }
+    this.positionNotes(rect, placed, v);
     if (gone && !this.redrawId) {
       this.redrawId = requestAnimationFrame(() => {
         this.redrawId = 0;
         this.draw();
       });
+    }
+  }
+
+  /**
+   * Puts each note pin on a corner of its frame's main element (frames.ts,
+   * noteSpot), clear of the bars and tags in `placed` and of the comment
+   * pins. The open note's card goes below its pin, or above it.
+   */
+  private positionNotes(rect: (el: Element) => DOMRect, placed: Box[], v: { w: number; h: number }) {
+    const pinBox = (el: HTMLElement): Box => ({
+      left: Number.parseFloat(el.style.left) || 0,
+      top: Number.parseFloat(el.style.top) || 0,
+      width: el.offsetWidth || NOTE_PIN,
+      height: el.offsetHeight || NOTE_PIN,
+    });
+    const avoid = [
+      ...placed,
+      ...this.drawn.filter((d) => d.box.classList.contains("cpin") && !d.box.hidden).map((d) => pinBox(d.box)),
+    ];
+    const panel = this.read().avoid;
+    const pad = 4;
+    for (const f of [...this.frames].reverse()) {
+      if (!f.note) continue;
+      const el = f.ctl.hidden ? undefined : [f.main, ...f.els].find((x) => x.isConnected && shows(rect(x)));
+      f.note.hidden = !el;
+      if (f.noteCard) f.noteCard.hidden = !el;
+      if (!el) continue;
+      const r = rect(el);
+      const at = noteSpot(
+        { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 },
+        avoid,
+        v,
+      );
+      avoid.push(at);
+      f.note.style.left = `${at.left}px`;
+      f.note.style.top = `${at.top}px`;
+      if (f.noteCard) {
+        const size = { w: f.noteCard.offsetWidth || 260, h: f.noteCard.offsetHeight || 120 };
+        const box = panel ? { left: panel.left, top: panel.top, width: panel.width, height: panel.height } : null;
+        const c = noteCardSpot(at, size, v, box);
+        f.noteCard.style.left = `${c.left}px`;
+        f.noteCard.style.top = `${c.top}px`;
+      }
     }
   }
 

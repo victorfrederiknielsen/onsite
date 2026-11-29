@@ -72,6 +72,13 @@ export const PAGE_STAMPS = {
   button: "src/pages/Projects.tsx:18:9",
 };
 
+/** The note of each take of a scripted run (T-024), as take_note cleans it: short names, no paths. */
+export const FAKE_NOTES: readonly string[] = [
+  "A bar in ProjectCard fills as the budget is used, so you see at a glance how much is left before you read a number.",
+  "A ring with the amount left in the middle puts the one number that matters first, and keeps the card calm.",
+  "A bigger title on the Projects page makes the page easier to scan, so each card reads as part of one list.",
+];
+
 const DOCKS: readonly DockAnchor[] = [
   "top-left",
   "top-center",
@@ -559,6 +566,13 @@ export class FakeOnsite {
         this.send("onsite:flash", { take: id, path, from, to, marks: { stamps: [stamp], selectors: [] } });
       }
     };
+    // The note of each take, as the agent leaves it with take_note after the take's writes (T-024).
+    const note = (n: number) => {
+      const take = this.state.takes.find((t) => t.id === takeIds[n - 1]);
+      if (!take) return;
+      take.note = FAKE_NOTES[n - 1];
+      this.push();
+    };
     const plan: Array<() => void> = [
       () => {
         person()?.steps?.push({ tool: "src_read", path: "src/components/ProjectCard.tsx" });
@@ -573,13 +587,15 @@ export class FakeOnsite {
       () => write(1, "src/components/ProjectCard.tsx", 21, 27, PAGE_STAMPS.budget),
       () => say("and the amount left next to it."),
       () => write(1, "src/styles.css", 186, 203, PAGE_STAMPS.card),
+      () => note(1),
       ...(count > 1
         ? [
             () => write(2, "src/components/ProjectCard.tsx", 20, 31, PAGE_STAMPS.budget),
             () => write(2, "src/styles.css", 186, 210, PAGE_STAMPS.card),
+            () => note(2),
           ]
         : []),
-      ...(count > 2 ? [() => write(3, "src/pages/Projects.tsx", 14, 16, PAGE_STAMPS.title)] : []),
+      ...(count > 2 ? [() => write(3, "src/pages/Projects.tsx", 14, 16, PAGE_STAMPS.title), () => note(3)] : []),
       () => this.finish(run, false),
     ];
     const next = (i: number) => {
