@@ -87,7 +87,15 @@ Ask while a run works, and the new ask waits in a queue: the Send button reads *
 
 ### Comment
 
-Press <kbd>C</kbd> with the panel open, then click an element to pin a comment on it. Comments stay across reloads. Send them to the agent as one ask, or put them in an export.
+A comment is a note that you pin on an element for later. It starts no run.
+
+1. <kbd>⌥</kbd>-click the element. The quick chat opens beside it.
+2. Type the note.
+3. Choose **Pin as comment**, or press <kbd>⌥</kbd> + <kbd>Enter</kbd>. The quick chat closes, and a numbered pin stays on the element.
+
+The panel's chat has **Pin as comment** too. With more than one element selected, the comment pins on the first one, and the chat says which. A comment works while a run works: it never waits in the queue.
+
+Click a pin to read the comment. Choose **Add to the ask** to send it with your next ask, or **Resolve** when it is done. Comments stay across reloads. The **Changes** view lists them, and you can put them in an export.
 
 ### See what changed
 
@@ -120,13 +128,13 @@ Turn each skill on or off in the Onsite menu. The agent sees the name and descri
 | <kbd>⌥</kbd> + click | Select an element and open the quick chat beside it |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧</kbd> + <kbd>Enter</kbd> | Open the quick chat in the full chat |
 | Hold <kbd>⌥</kbd> | Show what the takes changed |
-| <kbd>C</kbd> | Comment mode (panel open) |
 | <kbd>⇧</kbd> + arrow key | Move Onsite to the next corner or middle (Onsite button or panel header focused) |
 | Right-click the Onsite button, or **⋯** | Open the menu: Changes, Export, Show the original everywhere, Skills, Presets, Settings, Hide icon |
 | <kbd>←</kbd> / <kbd>→</kbd> on a frame's bar | Switch between the takes |
 | <kbd>O</kbd> on a frame's bar | Show the original, or go back to the chosen take |
 | <kbd>Enter</kbd> on a frame's bar | Keep the chosen take |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Send |
+| <kbd>⌥</kbd> + <kbd>Enter</kbd> | Pin the chat's text as a comment on the selected element |
 | <kbd>Esc</kbd> | Leave a mode, close the quick chat, or close the panel |
 
 ## API
