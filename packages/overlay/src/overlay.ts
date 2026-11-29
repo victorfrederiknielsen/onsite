@@ -52,7 +52,7 @@ import { quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
 import { css, MOTION } from "./styles.ts";
 import { NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
-import { changeLine, plural, takeName } from "./words.ts";
+import { changeLine, plural, queuedTag, STALE_CONFIRM, staleToast, takeName } from "./words.ts";
 
 /** The tag of the overlay's host element. */
 export const HOST_TAG = "onsite-overlay";
@@ -120,6 +120,15 @@ const store = {
     }
   },
 };
+
+/** Asks the person a yes-or-no question with the browser's own dialog. No dialog counts as no. */
+function askFirst(question: string): boolean {
+  try {
+    return window.confirm(question) === true;
+  } catch {
+    return false;
+  }
+}
 
 /** A per-browser convenience: hints that show once. */
 const local = {
@@ -230,6 +239,8 @@ export class Overlay {
   /** Holds the quick chat's card. */
   readonly quickBox: HTMLElement;
 
+  /** A state from the server arrived since the mount. */
+  private stateSeen = false;
   private wasOpen = false;
   private quickWas = false;
   private tipTimer = 0;
@@ -290,6 +301,7 @@ export class Overlay {
       skip: (t) => void this.skip(t),
       toggleOriginal: (run) => this.toggleOriginal(run),
       cancel: (run) => void this.cancel(run),
+      again: (t) => void this.again(t),
       hideFrame: (run) => this.hideFrame(run),
       openFrame: (run) => this.openFrame(run),
       // After the draw that changed them: the panel checks its targets again.
@@ -384,6 +396,7 @@ export class Overlay {
   private onState(s: ThreadState) {
     const before = this.thread;
     this.thread = s;
+    this.sayStale(before, s);
     // The shown take is its run's chosen take, wherever the switch came from.
     const shownTake = s.takes.find((t) => t.id === s.shown);
     if (shownTake) {
@@ -407,6 +420,21 @@ export class Overlay {
     this.render();
     this.loadChangesSoon();
     if (this.open && this.tab === "export") this.loadExportSoon();
+  }
+
+  /**
+   * The server showed the original because the shown take went stale: say
+   * why, once. The first state compares with the take that this tab showed
+   * before a reload, since a restart of the dev server reloads the page.
+   */
+  private sayStale(before: ThreadState, s: ThreadState) {
+    const prev = this.stateSeen ? before.shown : (store.get("shown") ?? "");
+    this.stateSeen = true;
+    store.set("shown", s.shown || null);
+    // The person's own switch to the original is no news.
+    if (!prev || s.shown || this.busy === "show") return;
+    const t = s.takes.find((x) => x.id === prev && x.state === "open" && x.stale?.length);
+    if (t) this.showToast(staleToast(t));
   }
 
   /** A write of the shown take landed: wait for Vite's update, then flash. */
@@ -1302,6 +1330,8 @@ export class Overlay {
   async show(take: TakeId | "") {
     if (this.busy || take === this.thread.shown) return;
     const chosen = this.thread.takes.find((t) => t.id === take);
+    // A stale take was made on older code: showing it may break the page.
+    if (chosen?.stale?.length && !askFirst(STALE_CONFIRM)) return;
     if (chosen) {
       this.picked.set(chosen.of, chosen.id);
       this.lastRun = chosen.of;
@@ -1357,6 +1387,24 @@ export class Overlay {
     try {
       const out = await this.client.call("POST skip", { take: take.id });
       this.showToast(`${takeName(take.no)} skipped · no file changed${out.note ? `. ${out.note}` : ""}`);
+    } catch (e) {
+      this.showToast((e as Error).message);
+    } finally {
+      this.busy = "";
+      this.render();
+    }
+  }
+
+  /** Asks again for a stale take: its asks, on the code on disk. The take stays open. */
+  async again(take: TakeView) {
+    if (this.busy) return;
+    this.busy = "again";
+    this.render();
+    try {
+      const out = await this.client.call("POST again", { take: take.id });
+      this.showToast(
+        `Asked again for ${takeName(take.no)} on the new code${out.queued ? ` · ${queuedTag(out.queued - 1)}` : ""}`,
+      );
     } catch (e) {
       this.showToast((e as Error).message);
     } finally {

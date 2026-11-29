@@ -65,6 +65,23 @@ export function takeRef(t: TakeView, list: TakeView[], asks: string[]): string {
   return many && k > 0 ? `${takeName(t.no)} · ask ${k}` : takeName(t.no);
 }
 
+/** The tooltip word of a stale take: its files changed on disk after it was made (T-014). */
+export const STALE_TIP = "Older code";
+
+/** The question before the overlay shows a stale take. */
+export const STALE_CONFIRM = "This take was made on older code and may break the page. Show it anyway?";
+
+/** "a.tsx", "a.tsx and b.css", "a.tsx, b.css and c.ts": the file names of paths. */
+export function fileNames(paths: readonly string[]): string {
+  const names = paths.map(baseName);
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** The toast when a shown take went stale: "Take 8 was made on an older version of Invoices.tsx, so Onsite shows the original." */
+export function staleToast(t: TakeView): string {
+  return `${takeName(t.no)} was made on an older version of ${fileNames(t.stale ?? [])}, so Onsite shows the original.`;
+}
+
 /** One step line: "Read ProjectCard.tsx", "ProjectCard.tsx · lines 21–27". */
 export function stepText(s: StepView, manyTakes: boolean): string {
   if (s.tool === "src_read") return `Read ${baseName(s.path)}`;

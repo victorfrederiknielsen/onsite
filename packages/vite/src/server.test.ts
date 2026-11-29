@@ -378,6 +378,48 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     expect(crossSite.status).toBe(403);
   });
 
+  it("shows the original in one round when a file of the shown take changes on disk", async () => {
+    next = {
+      steps: [
+        { tool: "src_edit", input: { path: "src/Card.tsx", old: "Card, take two", new: "Card, take three" } },
+        { tool: "src_edit", input: { path: "src/styles.css", old: "red", new: "blue" } },
+      ],
+    };
+    msgs.length = 0;
+    const { run } = await ok<{ run: string }>(post("ask", { message: "Again", context }));
+    await until("the run", () => core.state().running === "");
+    const take3 = `${run}-1`;
+    expect(core.state().shown).toBe(take3);
+    await until("the writes' updates", () => paths().includes("/src/styles.css"));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await code("/src/styles.css")).toContain("blue");
+
+    // A hand edit, or a git pull, while the take shows.
+    msgs.length = 0;
+    writeFileSync(
+      join(root, "src/Card.tsx"),
+      'export function Card() {\n  return <div className="card">By hand</div>;\n}\n',
+    );
+    await until("the update", () => hmr().length > 0, 8000);
+    // Let a second round show up, if one came.
+    await new Promise((r) => setTimeout(r, 500));
+    // The first update carries both files: the page never renders the new
+    // card with the take's style. A busy machine can report the one write
+    // twice; a second update then holds the card from disk again, alone.
+    const rounds = hmr();
+    const files = (m: Msg) => (m.updates ?? []).map((u) => u.path).sort();
+    expect(
+      rounds.every((m) => m.type === "update"),
+      JSON.stringify(rounds),
+    ).toBe(true);
+    expect(files(rounds[0]!)).toEqual(["/src/Card.tsx", "/src/styles.css"]);
+    for (const m of rounds.slice(1)) expect(files(m)).toEqual(["/src/Card.tsx"]);
+    expect(core.state().shown).toBe("");
+    expect(core.state().takes.find((t) => t.id === take3)?.stale).toEqual(["src/Card.tsx"]);
+    expect(await code("/src/Card.tsx")).toContain("By hand");
+    expect(await code("/src/styles.css")).not.toContain("blue");
+  });
+
   it("serves the overlay entry through Vite's own module pipeline in source mode", async () => {
     const res = await fetch(`${app}/__onsite/overlay.js`);
     expect(res.status).toBe(200);

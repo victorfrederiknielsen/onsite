@@ -320,6 +320,12 @@ export interface TakeView {
   state: TakeState;
   files: FileStat[];
   stopped?: boolean;
+  /**
+   * The take's files that changed on disk after the take was made: the
+   * disk version is not the take's `before` (T-014). The core reads the
+   * disk for it, so it is current. Absent when no file moved.
+   */
+  stale?: string[];
 }
 
 /** One comment as the overlay shows it. */
@@ -593,6 +599,8 @@ export interface Routes {
   "POST show": { req: ShowRequest; res: ShowResponse };
   "POST keep": { req: TakeRequest; res: ChangeResponse };
   "POST skip": { req: TakeRequest; res: ChangeResponse };
+  /** Asks again for a stale take: its asks, on the files on disk (T-014). */
+  "POST again": { req: TakeRequest; res: AskResponse };
   "POST undo": { req: UndoRequest; res: ChangeResponse };
   "POST comment": { req: CommentRequest; res: CommentResponse };
   "POST resolve": { req: ResolveRequest; res: Record<string, never> };
@@ -766,9 +774,15 @@ export type CoreEvent =
    * The shown take changed. `reason: "keep"` comes before the keep writes
    * any file: the plugin then stops serving the take without an HMR round,
    * so the files that land on disk arrive as a normal update with nothing
-   * new in view.
+   * new in view. `reason: "stale"` means that a file of the shown take
+   * changed on disk, so the app shows the original (T-014).
    */
-  | { type: "shown"; take: TakeId | ""; prev: TakeId | ""; reason: "show" | "run" | "keep" | "skip" | "undo" };
+  | {
+      type: "shown";
+      take: TakeId | "";
+      prev: TakeId | "";
+      reason: "show" | "run" | "keep" | "skip" | "undo" | "stale";
+    };
 
 /** Options of the core. */
 export interface CoreOptions {
@@ -806,6 +820,17 @@ export interface OnsiteCore {
   keep(take: TakeId): Promise<ChangeResponse>;
   skip(take: TakeId): Promise<ChangeResponse>;
   undo(change: ChangeId): Promise<ChangeResponse>;
+  /**
+   * Starts a run with a take's asks as the message and the files on disk as
+   * its base, for a take that went stale. It merges nothing.
+   */
+  again(take: TakeId): Promise<AskResponse>;
+  /**
+   * Vite's watcher saw these files change on disk (root-relative paths). The
+   * core reads them again: an open take that holds one may go stale, and a
+   * stale shown take gives way to the original (`shown`, reason "stale").
+   */
+  diskChanged(paths: string[]): Promise<void>;
   comment(req: CommentRequest): Promise<CommentResponse>;
   resolve(req: ResolveRequest): Promise<void>;
   /** A take with its files, also while its run writes it. */

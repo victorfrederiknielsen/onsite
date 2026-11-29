@@ -123,6 +123,39 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
   let batch: { anchor: string; mods: EnvironmentModuleNode[]; sent: () => void } | null = null;
   /** Runs once, after Vite sends the next update. */
   let afterSend: (() => void) | null = null;
+  /** The files whose watcher change the plugin checks with the core now, in its watchChange hook. */
+  const watching = new Map<string, Promise<void>>();
+
+  /** The client modules of files. A file that only a take added and that nothing serves now loses its module. */
+  const modsOf = (files: Iterable<string>): EnvironmentModuleNode[] => {
+    const mods: EnvironmentModuleNode[] = [];
+    if (!server) return mods;
+    const env = server.environments.client;
+    for (const file of files) {
+      for (const m of env.moduleGraph.getModulesByFile(file) ?? []) {
+        // Forget its module, so no update reaches a dead end.
+        if (!isFile(file) && shown.get(file) === undefined) {
+          env.moduleGraph.invalidateModule(m);
+          continue;
+        }
+        mods.push(m);
+      }
+    }
+    return mods;
+  };
+
+  /**
+   * Vite handles a real change of `anchor` now: its hotUpdate hook carries
+   * the modules of every file too, so they go out in that one update.
+   * Nothing waits for it; when the hook does not run in time, the batch drops.
+   */
+  const joinChange = (anchor: string, files: string[]) => {
+    const b = { anchor, mods: modsOf(new Set([anchor, ...files])), sent: () => clearTimeout(timer) };
+    const timer = setTimeout(() => {
+      if (batch === b) batch = null;
+    }, internal.batchWait ?? 1000);
+    batch = b;
+  };
 
   /**
    * Hot-updates the modules of files in one HMR round, so the page never
@@ -140,18 +173,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
   const update = async (files: string[]) => {
     if (!server || files.length === 0) return;
     const env = server.environments.client;
-    const mods: EnvironmentModuleNode[] = [];
-    for (const file of files) {
-      for (const m of env.moduleGraph.getModulesByFile(file) ?? []) {
-        // A file that only a take added and that nothing serves now: forget
-        // its module, so no update reaches a dead end.
-        if (!isFile(file) && shown.get(file) === undefined) {
-          env.moduleGraph.invalidateModule(m);
-          continue;
-        }
-        mods.push(m);
-      }
-    }
+    const mods = modsOf(files);
     if (mods.length === 0) return;
     if (mods.length === 1) return env.reloadModule(mods[0]!);
     const anchor = mods[0]!.file!;
@@ -210,6 +232,15 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
       return;
     }
     const changed = serveShown(e.take);
+    // A file of the shown take changed on disk, and Vite handles that change
+    // now (the watchChange hook waits for the core). The take's other files
+    // join that update, so the original lands in one round (T-014).
+    if (e.reason === "stale" && watching.size > 0 && !batch) {
+      const anchor = changed.find((f) => watching.has(f)) ?? [...watching.keys()][0]!;
+      joinChange(anchor, changed);
+      round = { n: round.n + 1, files: changed.map(rel), done: Promise.resolve() };
+      return;
+    }
     const flash = e.reason === "run" ? pending.get(e.take) : undefined;
     pending.delete(e.take);
     const done = enqueue(async () => {
@@ -327,6 +358,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
         }
       }),
     "POST skip": (r) => withCore((c) => c.skip(r.take)),
+    "POST again": (r) => withCore((c) => c.again(r.take)),
     "POST undo": (r) => withCore((c) => c.undo(r.change)),
     "POST comment": (r) => withCore((c) => c.comment(r)),
     "POST resolve": (r) =>
@@ -441,6 +473,31 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
         }
       })();
       return closing;
+    },
+
+    // A file changed on disk: the core checks whether an open take holds it
+    // and went stale. Vite waits for this hook before its HMR update, so a
+    // stale shown take stops being served before the update loads the file.
+    watchChange(id) {
+      const file = cleanId(id);
+      if (!core || !inFolders(file, folders)) return;
+      // The plugin's own change event of a switch: no file changed.
+      if (batch?.anchor === file) return;
+      // Vite calls this hook once per environment: check the file once.
+      const running = watching.get(file);
+      if (running) return running;
+      const c = core;
+      const check = (async () => {
+        try {
+          await c.diskChanged([rel(file)]);
+        } catch (e) {
+          log("a check of a changed file failed", e);
+        } finally {
+          watching.delete(file);
+        }
+      })();
+      watching.set(file, check);
+      return check;
     },
 
     // A switch's batch: the anchor file's change carries every module.

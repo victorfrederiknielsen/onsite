@@ -19,6 +19,7 @@ import type {
   ErrorBody,
   ExportRequest,
   ExportResponse,
+  PageSnapshot,
   Prefs,
   ResolveRequest,
   RouteKey,
@@ -51,6 +52,17 @@ export interface FakeServerOptions {
   /** The state to start from. Default: an empty thread. */
   initial?: ThreadState;
 }
+
+/** The page of an ask that the fake server makes itself, such as Ask again. */
+const PAGE: PageSnapshot = {
+  route: "/",
+  title: "Onsite dev page",
+  viewport: { w: 1280, h: 800 },
+  scheme: "light",
+  outline: "",
+  text: "",
+  cut: false,
+};
 
 /** The stamps of the dev page (dev/index.html), for flashes and the Alt view. */
 export const PAGE_STAMPS = {
@@ -246,6 +258,16 @@ export class FakeOnsite {
     },
     "POST keep": (req: TakeRequest) => this.change("keep", req.take),
     "POST skip": (req: TakeRequest) => this.change("skip", req.take),
+    // A new run with the take's ask, on the code on disk, as in the core (T-014).
+    "POST again": (req: TakeRequest) => {
+      const take = this.state.takes.find((t) => t.id === req.take && t.state === "open");
+      if (!take) throw refuse(409, "not_open", "That take is not open.");
+      const ask = this.state.entries.find((e) => e.id === take.of && e.who === "person");
+      return this.routes["POST ask"]({
+        message: ask?.text || "Show me a different take on what I selected.",
+        context: { selection: ask?.selection ?? [], page: PAGE },
+      });
+    },
     "POST undo": (req: UndoRequest): ChangeResponse => {
       const last = this.changes.at(-1);
       if (!last || last.id !== req.change)

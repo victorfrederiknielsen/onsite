@@ -362,6 +362,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .takebar .takeof { font-size: 11.5px; font-weight: 600; color: var(--os-muted); white-space: nowrap; }
 /* The take switch (frames.ts): Original is a toggle apart from the takes. While it is on, the chosen take keeps a quiet mark. */
 .origin[aria-pressed="true"] { background: var(--os-ink); border-color: var(--os-ink); color: var(--os-panel); }
+.seg button.stale { opacity: .5; }
+.seg button.stale[aria-pressed="true"] { opacity: .7; }
 .seg.dim button[aria-pressed="true"] { background: transparent; box-shadow: inset 0 0 0 1px var(--os-line); color: var(--os-ink); }
 
 /* Composer */
