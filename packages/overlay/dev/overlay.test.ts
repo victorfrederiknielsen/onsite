@@ -844,8 +844,72 @@ describe("two asks that show a take each (T-019)", () => {
     const items = () => $$(".page .menu button");
     expect(items().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Take 1 · ask 2");
     items()[0]!.click();
-    await until(() => fake.state.showing.join() === "r1-2");
+    // Wait for the switch to end, so it does not render after the test.
+    await until(() => fake.state.showing.join() === "r1-2" && !o!.busy);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", cancelable: true }));
+  });
+
+  describe("a new ask (T-022)", () => {
+    const el = (stamp: string) => document.querySelector<HTMLElement>(`[data-onsite-src="${stamp}"]`)!;
+    const hint = () => $(".composer .hint")?.textContent;
+    /** Sends an ask and returns the base it named. */
+    const sendBase = async () => {
+      const ask = vi.spyOn(fake.routes, "POST ask");
+      o!.textarea.value = "Tighter";
+      o!.textarea.dispatchEvent(new Event("input"));
+      await o!.send();
+      expect(ask).toHaveBeenCalledOnce();
+      return ask.mock.calls[0]![0].base;
+    };
+
+    it("builds on the take that serves the selected element, not on the take shown last", async () => {
+      mount(both());
+      o!.setOpen(true);
+      await until(() => bar() !== null);
+      expect(hint()).toBe("On Take 1 · ask 2");
+      // The budget's file is in ask 1's take 2 only.
+      o!.togglePin(el(PAGE_STAMPS.budget));
+      expect(hint()).toBe("On Take 2 · ask 1");
+      expect(o!.textarea.placeholder).toBe("Refine Take 2 · ask 1, or ask for something else");
+      expect(await sendBase()).toBe("r1-2");
+    });
+
+    it("builds on the newer ask's take when the selected elements show takes of two asks, and says so", async () => {
+      // Ask 1 shows its take last, so the newer ask is not the one shown last.
+      mount({ ...both(), shown: "r1-2" });
+      o!.setOpen(true);
+      await until(() => bar() !== null);
+      expect(hint()).toBe("On Take 2 · ask 1");
+      o!.togglePin(el(PAGE_STAMPS.budget));
+      o!.togglePin(el(PAGE_STAMPS.title));
+      expect(hint()).toBe("On Take 1 of ask 2, the newer ask");
+      expect(await sendBase()).toBe("r2-1");
+    });
+
+    it("builds on the take shown last when no shown take holds the selected element's file", async () => {
+      mount(both());
+      o!.setOpen(true);
+      await until(() => bar() !== null);
+      o!.togglePin(document.querySelector("main")!);
+      expect(hint()).toBe("On Take 1 · ask 2");
+      expect(await sendBase()).toBe("r2-1");
+    });
+
+    it("lets a queued ask build on a finished ask's take that serves the selection, never on the working run's", async () => {
+      const s = both();
+      s.running = "r2";
+      s.entries = s.entries.filter((e) => !(e.id === "r2" && e.who === "agent"));
+      mount(s);
+      o!.setOpen(true);
+      await until(() => $("[data-send]")?.textContent === "Queue");
+      // The title shows the working run's take: the queued ask starts from the disk.
+      o!.togglePin(el(PAGE_STAMPS.title));
+      expect(hint()).toContain("it starts when the run before it ends");
+      // With the budget too, it builds on ask 1's take, and names the ask.
+      o!.togglePin(el(PAGE_STAMPS.budget));
+      expect(hint()).toContain("it builds on Take 2 of ask 1");
+      expect(await sendBase()).toBe("r1-2");
+    });
   });
 
   it("exports the shown take of each ask by default", async () => {
