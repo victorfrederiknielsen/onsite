@@ -845,7 +845,9 @@ function renderComposer(o: Overlay): HTMLElement {
         : running
           ? o.queueFull()
             ? `${MAX_QUEUE} asks wait already`
-            : `${send} to queue · it starts when the run before it ends`
+            : o.baseTake()
+              ? `${send} to queue · it builds on ${takeName(o.baseTake()!.no)}`
+              : `${send} to queue · it starts when the run before it ends`
           : shown
             ? `On ${takeName(shown.no)}`
             : `${send} to send`;

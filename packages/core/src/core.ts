@@ -89,6 +89,8 @@ interface Waiting {
   req: AskRequest;
   count: number;
   comments: CommentView[];
+  /** The take of a finished run that the ask builds on (T-021). It stays open until the ask starts. */
+  base?: Take;
 }
 
 /** The run that works now. */
@@ -352,6 +354,13 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     if (active && !active.ended && take && fold.take(take.id)?.view.of === active.run) {
       throw new OnsiteError("busy", "this take's run still works; wait for it or stop it");
     }
+    // A take that a run or a waiting ask builds on stays open until that run ends (T-021).
+    if (take && active && !active.ended && fold.ask(active.run)?.base === take.id) {
+      throw new OnsiteError("busy", `the run that works builds on this take; ${what} after it ends`);
+    }
+    if (take && waiting.some((w) => w.base?.id === take.id)) {
+      throw new OnsiteError("busy", `an ask in the queue builds on this take; ${what} after it starts, or cancel it`);
+    }
     const used = inUse();
     const hit = paths.find((p) => used.has(p));
     if (hit) throw new OnsiteError("busy", `the run that works uses ${hit}; ${what} after it ends`);
@@ -537,7 +546,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     if (closed || active) return;
     const next = waiting.shift();
     if (!next) return;
-    active = startRun(next.run, next.req, next.count, undefined, next.comments);
+    active = startRun(next.run, next.req, next.count, next.base, next.comments);
     emit({ type: "state", state: state() });
   }
 
@@ -564,9 +573,15 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     if (queued && waiting.length >= MAX_QUEUE) {
       throw new OnsiteError("busy", `${MAX_QUEUE} asks wait already; wait for one to start, or cancel one`);
     }
-    // An ask that waits starts from the files on disk: the shown take may
-    // be the working run's, which is not done, or be kept or skipped by then.
-    const baseId = queued || fromDisk ? undefined : req.base || fold.shown() || undefined;
+    // An ask builds on the take that shows (or the one it names). An ask
+    // that waits builds only on a take of a finished run: the working run's
+    // takes and those of other waiting asks are not done yet (T-021).
+    const wanted = fromDisk ? undefined : req.base || fold.shown() || undefined;
+    const unfinished = new Set([...(active ? [active.run] : []), ...waiting.map((w) => w.run)]);
+    const baseId =
+      wanted && queued && !(fold.take(wanted)?.state === "open" && !unfinished.has(fold.take(wanted)!.view.of))
+        ? undefined
+        : wanted;
     let base: Take | undefined;
     if (baseId) {
       const t = fold.take(baseId);
@@ -591,7 +606,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     if (comments.length > 0) p.comments = comments.map((c) => c.id);
     if (queued) {
       // In the queue before the log has it, so no state shows it working.
-      waiting.push({ run, req, count, comments });
+      waiting.push({ run, req, count, comments, ...(base ? { base } : {}) });
       append("asked", p);
       return { run, queued: waiting.findIndex((w) => w.run === run) + 1 };
     }

@@ -69,7 +69,7 @@ A frame on the element shows each step while the agent works. For more room, ope
 
 ### Ask again while the agent works
 
-Ask while a run works, and the new ask waits in a queue: the Send button reads **Queue**. Up to three asks wait, first in, first out. Each one starts when the run before it ends, from the files on disk at that moment.
+Ask while a run works, and the new ask waits in a queue: the Send button reads **Queue**. Up to three asks wait, first in, first out. Each one starts when the run before it ends. It builds on the take that showed when you asked, if that take's run had finished; else it starts from the files on disk. That take stays open until the ask starts: keep or skip it after.
 
 - A waiting element shows a faint dashed frame and its place, such as "Queued · next". Choose × on the frame, or **Cancel** in the chat, to cancel it.
 - While a run works, you can still switch, keep and skip the takes of other asks. A keep waits only for a file that the working run has read or written.
@@ -220,7 +220,7 @@ Your code and page content go to Claude through your own account when you ask fo
 - While a take shows, a hand edit to the same file shows only after you keep or skip the take.
 - One agent run works at a time. Asks you send meanwhile wait in a queue of up to three, and start in order.
 - The page shows one take at a time. Showing a take of one ask shows the original for the others.
-- An ask that waits in the queue starts from your files on disk, not from the take that shows.
+- An ask that waits in the queue never builds on a take of a run that is still working or waiting. It starts from your files on disk then.
 
 ## Contributing
 

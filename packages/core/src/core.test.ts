@@ -317,6 +317,8 @@ describe("the queue", () => {
     await core.show("");
     const noteRun = await core.ask({ message: "note", context: pageContext() });
     await idle(core);
+    // From the original: a run that builds on the note's take would hold that take open.
+    await core.show("");
     const busy = await core.ask({ message: "busy", context: pageContext() });
     await until(core, (s) => (s.entries.find((e) => e.id === busy.run)?.steps?.length ?? 0) > 0);
 
@@ -343,6 +345,48 @@ describe("the queue", () => {
     await expect(core.skip(`${run}-1`)).rejects.toMatchObject({ code: "busy" });
     await core.stop(run);
     await idle(core);
+  });
+
+  it("lets an ask that waits build on a take of a finished run, which stays open until it starts (T-021)", async () => {
+    const dir = app();
+    const agent = new FakeAgent((ask) => {
+      if (ask.message === "title") return { steps: [edit("src/App.tsx", "<h1>Hi</h1>", "<h1>Title</h1>")], reply: "" };
+      if (ask.message === "long") return { steps: [{ wait: 400 }], reply: "" };
+      return { steps: [edit("src/App.tsx", "<h1>Title</h1>", "<h1>Title!</h1>")], reply: "" };
+    });
+    const { core } = await open(dir, agent);
+    const title = await core.ask({ message: "title", context: pageContext() });
+    await idle(core);
+    // A long run starts from the original, and a refine of the title's take waits behind it.
+    await core.show("");
+    await core.ask({ message: "long", context: pageContext() });
+    const refine = await core.ask({ message: "refine", context: pageContext(), base: `${title.run}-1` });
+    expect(refine.queued).toBe(1);
+    // The take that the waiting ask builds on stays open until that ask starts.
+    await expect(core.keep(`${title.run}-1`)).rejects.toMatchObject({ code: "busy" });
+    await expect(core.skip(`${title.run}-1`)).rejects.toMatchObject({ code: "busy" });
+    await until(core, (s) => s.running === refine.run);
+    // While the refine works, its base stays open too.
+    await expect(core.skip(`${title.run}-1`)).rejects.toMatchObject({ code: "busy" });
+    const s = await until(core, (x) => x.running === "" && x.entries.filter((e) => e.who === "agent").length === 3);
+    expect(agent.calls.find((c) => c.ask.message === "refine")?.ask.baseNo).toBe(1);
+    expect(core.take(`${refine.run}-1`)!.files[0]!.after).toBe("export const App = () => <h1>Title!</h1>;\n");
+    expect(s.entries.find((e) => e.id === refine.run && e.who === "error")).toBeUndefined();
+  });
+
+  it("drops the base of an ask that waits when the take belongs to a run that is not done", async () => {
+    const dir = app();
+    const agent = new FakeAgent((ask) =>
+      ask.message === "one"
+        ? { steps: [edit("src/App.tsx", "<h1>Hi</h1>", "<h1>One</h1>"), { wait: 200 }], reply: "" }
+        : { steps: [note("2")], reply: "" },
+    );
+    const { core } = await open(dir, agent);
+    const one = await core.ask({ message: "one", context: pageContext() });
+    await until(core, (s) => s.takes.length === 1);
+    await core.ask({ message: "two", context: pageContext(), base: `${one.run}-1` });
+    await until(core, (s) => s.running === "" && s.queue === undefined && s.takes.length === 2);
+    expect(agent.calls[1]!.ask.baseNo).toBeUndefined();
   });
 
   it("fails the asks that wait when Onsite closes", async () => {

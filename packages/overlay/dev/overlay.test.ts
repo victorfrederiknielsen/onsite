@@ -1110,4 +1110,30 @@ describe("the queue", () => {
     $(`[data-cancel="${three}"]`)!.click();
     await until(() => o!.thread.queue === undefined);
   });
+
+  it("says that a queued ask builds on the shown take of a finished run, and never on the working run's (T-021)", async () => {
+    const at = "2026-11-28T10:00:00Z";
+    const s = emptyState();
+    s.entries = [
+      { id: "r1", at, who: "person", kind: "ask", text: "Bigger title" },
+      { id: "r1", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
+      { id: "r2", at, who: "person", kind: "ask", text: "Something long" },
+    ];
+    s.takes = [
+      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
+      { id: "r2-1", no: 1, of: "r2", state: "open", files: [] },
+    ];
+    s.shown = "r1-1";
+    s.running = "r2";
+    mount(s);
+    o!.setOpen(true);
+    await until(() => $("[data-send]")?.textContent === "Queue");
+    expect(o!.baseTake()?.id).toBe("r1-1");
+    expect($(".composer .hint")?.textContent).toContain("it builds on Take 1");
+    // The working run's take shows: a queued ask starts from the disk.
+    await o!.show("r2-1");
+    await until(() => o!.thread.shown === "r2-1" && !o!.busy);
+    expect(o!.baseTake()).toBeUndefined();
+    expect($(".composer .hint")?.textContent).toContain("it starts when the run before it ends");
+  });
 });

@@ -1228,6 +1228,18 @@ export class Overlay {
     return Boolean(this.thread.running) && (this.thread.queue?.length ?? 0) >= MAX_QUEUE;
   }
 
+  /**
+   * The take that the next ask builds on: the shown take. An ask that waits
+   * in the queue builds only on a take of a finished run (T-021): not on the
+   * working run's take, nor on a take of an ask that waits.
+   */
+  baseTake(): TakeView | undefined {
+    const t = this.shownTake();
+    if (!t || t.state !== "open") return undefined;
+    if (t.of === this.thread.running || this.thread.queue?.includes(t.of)) return undefined;
+    return t;
+  }
+
   /** True when the composer can send: while a run works, the ask waits in the queue (T-016). */
   canSend(): boolean {
     return !this.busy && !this.queueFull() && (this.draft.trim() !== "" || this.chosen.length > 0);
@@ -1253,14 +1265,14 @@ export class Overlay {
     if (this.busy || this.queueFull()) return false;
     const context = pageContext(this.pins, { host: this.host, scheme: this.pageScheme });
     // An ask that waits starts from the files on disk; the core takes no base for it.
-    const waits = Boolean(this.thread.running);
+    const base = this.baseTake();
     this.busy = "ask";
     this.render();
     try {
       const out = await this.client.call("POST ask", {
         message,
         count: Math.max(1, Math.min(MAX_TAKES, count)),
-        ...(this.thread.shown && !waits ? { base: this.thread.shown } : {}),
+        ...(base ? { base: base.id } : {}),
         context,
         ...(comments.length ? { comments } : {}),
       });
