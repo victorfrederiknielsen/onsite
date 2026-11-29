@@ -6,7 +6,7 @@
 import type { ChangedFile, Entry } from "@onsite/core";
 import { MAX_QUEUE } from "@onsite/core";
 import { altKey, h, isMac, svg } from "./dom.ts";
-import { type FrameActions, renderTakeSwitch } from "./frames.ts";
+import { type FrameActions, renderTakeSwitch, showingOf } from "./frames.ts";
 import { ICONS, mark } from "./icons.ts";
 import type { Overlay } from "./overlay.ts";
 import { renderReply } from "./text.ts";
@@ -596,7 +596,7 @@ function renderFile(o: Overlay, f: ChangedFile): HTMLElement {
         pre.append(h("span", cls ? { class: cls } : null, line || " "));
       }
       const t = o.thread.takes.find((x) => x.id === d.take);
-      const isShown = o.thread.shown === d.take;
+      const isShown = showingOf(o.thread).includes(d.take);
       card.append(pre);
       if (t && t.state === "open")
         card.append(
@@ -760,7 +760,7 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
   const asks = o.thread.entries.filter((e) => e.who === "person");
   const k = asks.findIndex((e) => e.id === run) + 1;
   const act: FrameActions = {
-    show: (id) => void o.show(id),
+    show: (id, r) => void o.show(id, r),
     toggleOriginal: (r) => o.toggleOriginal(r),
     keep: (t) => void o.keep(t),
     skip: (t) => void o.skip(t),
@@ -780,7 +780,13 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
     },
     runs > 1 && k ? renderAskStep(o, k, asks[k - 1]?.text ?? "") : null,
   );
-  bar.append(renderTakeSwitch(run, takes, o.thread.shown, o.picked, act, `p:${run}`));
+  const view = {
+    showing: showingOf(o.thread),
+    picked: o.picked,
+    all: o.thread.takes,
+    asks: asks.map((e) => e.id),
+  };
+  bar.append(renderTakeSwitch(run, takes, view, act, `p:${run}`));
   // The run that works still writes its takes: they switch, but keep and skip wait.
   if (run === o.thread.running)
     for (const b of bar.querySelectorAll("[data-frame-skip], [data-frame-keep]")) b.remove();
@@ -800,7 +806,7 @@ function renderComposer(o: Overlay): HTMLElement {
       ? "Write the comment"
       : "Click an element on the page to comment on it"
     : shown
-      ? `Refine ${takeName(shown.no)}, or ask for something else`
+      ? `Refine ${nameIn(o, shown.id)}, or ask for something else`
       : "Say what to change";
   ta.setAttribute("aria-label", commenting ? "Comment" : "Message to Onsite");
   ta.disabled = commenting && !o.commentTarget;
@@ -846,10 +852,10 @@ function renderComposer(o: Overlay): HTMLElement {
           ? o.queueFull()
             ? `${MAX_QUEUE} asks wait already`
             : o.baseTake()
-              ? `${send} to queue · it builds on ${takeName(o.baseTake()!.no)}`
+              ? `${send} to queue · it builds on ${nameIn(o, o.baseTake()!.id)}`
               : `${send} to queue · it starts when the run before it ends`
           : shown
-            ? `On ${takeName(shown.no)}`
+            ? `On ${nameIn(o, shown.id)}`
             : `${send} to send`;
 
   const takes = h(

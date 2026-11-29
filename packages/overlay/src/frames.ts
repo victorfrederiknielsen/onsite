@@ -10,7 +10,7 @@ import type { AltMarks, Marks, RunId, StepView, TakeId, TakeView, ThreadState } 
 import type { Box, Viewport } from "./dock.ts";
 import { h, svg } from "./dom.ts";
 import { ICONS, mark } from "./icons.ts";
-import { baseName, fileNames, queuedTag, STALE_TIP, takeLabel, takeName, takesName } from "./words.ts";
+import { baseName, coverNote, fileNames, queuedTag, STALE_TIP, takeLabel, takeName, takesName } from "./words.ts";
 
 /** One run that shows a frame. */
 export interface FrameRun {
@@ -69,18 +69,30 @@ export function takeOf(run: RunId, takes: TakeView[], id: TakeId): boolean {
 }
 
 /**
+ * The takes that the page shows, one per run at most (T-019). A state from
+ * a server before T-019 has no `showing`: its one shown take counts.
+ */
+export const showingOf = (t: Pick<ThreadState, "shown" | "showing">): TakeId[] =>
+  t.showing ?? (t.shown ? [t.shown] : []);
+
+/** The take that a run shows, or "" when it shows the original. */
+export function shownOf(run: RunId, takes: TakeView[], showing: readonly TakeId[]): TakeId | "" {
+  return showing.find((id) => takeOf(run, takes, id)) ?? "";
+}
+
+/**
  * The marks of a run, from `GET marks`: `all` is the union of what the
- * run's takes change; `strong` is what the shown take changes, when the
- * shown take is one of the run's.
+ * run's takes change; `strong` is what the run's shown take changes.
  */
 export function runMarks(
   run: RunId,
   takes: TakeView[],
   marks: AltMarks | null,
-  shown: TakeId | "",
+  showing: readonly TakeId[],
 ): { all: Marks; strong: Marks } {
   const all: Marks = { stamps: [], selectors: [] };
   const strong: Marks = { stamps: [], selectors: [] };
+  const shown = shownOf(run, takes, showing);
   for (const g of marks?.groups ?? []) {
     const mine = g.takes.filter((id) => takeOf(run, takes, id));
     if (mine.length === 0) continue;
@@ -256,8 +268,9 @@ export function labelSpots(asks: LabelAsk[], v: Viewport): Box[] {
 
 /** What the bar asks the overlay to do. */
 export interface FrameActions {
-  show(take: TakeId | ""): void;
-  /** Shows the original, or back to the run's chosen take when the original shows. */
+  /** Shows a take for its run, or the original: for `run` when it is set, else for every run. */
+  show(take: TakeId | "", run?: RunId): void;
+  /** Shows the original for the run, or back to the run's chosen take when the run shows the original. */
   toggleOriginal(run: RunId): void;
   keep(take: TakeView): void;
   skip(take: TakeView): void;
@@ -271,22 +284,35 @@ export interface FrameActions {
 }
 
 /**
- * The run's chosen take: the shown take when it is one of the run's, else
- * the take of the run that the person showed last, else the first. The
- * bar keeps it chosen while the original shows, so Original toggles back
- * to it, and Keep and Skip act on it.
+ * The run's chosen take: the take that the run shows, else the take of the
+ * run that the person showed last, else the first. The bar keeps it chosen
+ * while the run shows the original, so Original toggles back to it, and
+ * Keep and Skip act on it.
  */
 export function chosenTake(
   run: RunId,
   takes: TakeView[],
-  shown: TakeId | "",
+  showing: readonly TakeId[],
   picked: ReadonlyMap<RunId, TakeId>,
 ): TakeView | undefined {
-  return takes.find((t) => t.id === shown) ?? takes.find((t) => t.id === picked.get(run)) ?? takes[0];
+  return takes.find((t) => showing.includes(t.id)) ?? takes.find((t) => t.id === picked.get(run)) ?? takes[0];
 }
 
-/** True when the page shows none of the run's takes: the original, or another run's take. */
-export const showsOriginal = (takes: TakeView[], shown: TakeId | "") => !takes.some((t) => t.id === shown);
+/** True when the run shows the original: the page shows none of its takes. Other runs may show theirs (T-019). */
+export const showsOriginal = (takes: TakeView[], showing: readonly TakeId[]) =>
+  !takes.some((t) => showing.includes(t.id));
+
+/** What a take switch reads besides the run's own takes. */
+export interface SwitchView {
+  /** The takes that the page shows (ThreadState.showing). */
+  showing: readonly TakeId[];
+  /** The take of each run that the person showed last. */
+  picked: ReadonlyMap<RunId, TakeId>;
+  /** Every take, to name the take that covers a file. */
+  all: readonly TakeView[];
+  /** The runs in thread order, to name an ask by its number. */
+  asks: readonly RunId[];
+}
 
 /** The tag on the main element while the run works. */
 export function renderWorkTag(f: FrameRun): HTMLElement {
@@ -358,13 +384,7 @@ export function renderFoldTag(f: FrameRun, act: FrameActions): HTMLElement {
  * that). Nothing fades, so a switch does not flicker, and the focus stays
  * on the control.
  */
-export function renderFrameBar(
-  f: FrameRun,
-  shown: TakeId | "",
-  picked: ReadonlyMap<RunId, TakeId>,
-  busy: boolean,
-  act: FrameActions,
-): HTMLElement {
+export function renderFrameBar(f: FrameRun, view: SwitchView, busy: boolean, act: FrameActions): HTMLElement {
   return h(
     "div",
     {
@@ -377,7 +397,7 @@ export function renderFrameBar(
       "data-fkey": `bar:${f.run}`,
     },
     h("span", { class: "framemark", "aria-hidden": "true" }, svg(mark(14, 3.2))),
-    renderTakeSwitch(f.run, f.takes, shown, picked, act, `f:${f.run}`),
+    renderTakeSwitch(f.run, f.takes, view, act, `f:${f.run}`),
     h(
       "button",
       {
@@ -397,19 +417,21 @@ export function renderFrameBar(
 /**
  * The switch of a run's takes, in the frame's bar and in the panel: the
  * Original toggle, the takes as 1, 2, 3, then Skip and Keep for the chosen
- * take. While the original shows, the chosen take stays marked, so the
- * person sees what Original toggles back to and what Keep writes.
+ * take. While the run shows the original, the chosen take stays marked, so
+ * the person sees what Original toggles back to and what Keep writes. Each
+ * run has its own Original (T-019). When a newer ask's shown take holds a
+ * file of the chosen take, a note names that ask.
  */
 export function renderTakeSwitch(
   run: RunId,
   takes: TakeView[],
-  shown: TakeId | "",
-  picked: ReadonlyMap<RunId, TakeId>,
+  view: SwitchView,
   act: FrameActions,
   key: string,
 ): DocumentFragment {
-  const take = chosenTake(run, takes, shown, picked);
-  const original = showsOriginal(takes, shown);
+  const take = chosenTake(run, takes, view.showing, view.picked);
+  const original = showsOriginal(takes, view.showing);
+  const cover = !original && take ? coverNote(take, view.all, view.asks) : null;
   const out = document.createDocumentFragment();
   out.append(
     h(
@@ -450,6 +472,10 @@ export function renderTakeSwitch(
         ),
       ),
     ),
+    // A newer ask's take holds a file of this take: its version shows.
+    ...(cover
+      ? [h("span", { class: "covered", title: cover.title, "data-covered": "" }, svg(ICONS.layers), cover.text)]
+      : []),
     // A stale take cannot be kept: offer its asks again, on the new code.
     ...(take?.stale?.length
       ? [

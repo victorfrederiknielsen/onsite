@@ -403,7 +403,7 @@ describe("the queue", () => {
 });
 
 describe("the shown take", () => {
-  it("is not taken over by a run when the person showed another take since the ask", async () => {
+  it("is shown for its run when the person showed another run's take since the ask (T-019)", async () => {
     const dir = app();
     let script: Script = { steps: [{ tool: "src_write", input: { path: "src/App.tsx", content: "one\n" } }] };
     const { core, events } = await open(dir, new FakeAgent(() => script));
@@ -411,19 +411,39 @@ describe("the shown take", () => {
     await idle(core);
     expect(core.state().shown).toBe(`${first.run}-1`);
     script = {
-      steps: [{ wait: 50 }, { tool: "src_write", input: { path: "src/App.tsx", content: "two\n" } }],
+      steps: [{ wait: 50 }, { tool: "src_write", input: { path: "src/components/Two.tsx", content: "two\n" } }],
     };
     await core.show("");
     const second = await core.ask({ message: "two", context: pageContext() });
     await core.show(`${first.run}-1`);
     const s = await idle(core);
-    expect(s.shown).toBe(`${first.run}-1`);
+    // Each run shows its own take: the second run's auto-show leaves the first run's take.
+    expect(s.shown).toBe(`${second.run}-1`);
+    expect(s.showing).toEqual([`${first.run}-1`, `${second.run}-1`]);
     expect(trail(events).filter((t) => t.startsWith("shown"))).toEqual([
       `shown ${first.run}-1 run`,
       "shown original show",
       `shown ${first.run}-1 show`,
+      `shown ${second.run}-1 run`,
     ]);
     expect(s.takes.map((t) => t.id)).toEqual([`${first.run}-1`, `${second.run}-1`]);
+  });
+
+  it("is not taken over by a run when the person showed the original for that run since the ask", async () => {
+    const dir = app();
+    let script: Script = { steps: [{ tool: "src_write", input: { path: "src/App.tsx", content: "one\n" } }] };
+    const { core } = await open(dir, new FakeAgent(() => script));
+    const first = await core.ask({ message: "one", context: pageContext() });
+    await idle(core);
+    script = {
+      steps: [{ wait: 50 }, { tool: "src_write", input: { path: "src/components/Two.tsx", content: "two\n" } }],
+    };
+    const second = await core.ask({ message: "two", context: pageContext() });
+    await core.show("", second.run);
+    const s = await idle(core);
+    expect(s.showing).toEqual([`${first.run}-1`]);
+    expect(s.shown).toBe(`${first.run}-1`);
+    await expect(core.show("", "nope")).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("shows the run's first take at its end when take 1 got no write", async () => {

@@ -77,6 +77,41 @@ export function fileNames(paths: readonly string[]): string {
   return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
+/**
+ * The note on a shown take whose files a newer ask's shown take also
+ * changes (T-019): "Ask 2 holds styles.css". The page shows the newer
+ * ask's version of those files. Null when no file is covered.
+ */
+export function coverNote(
+  t: TakeView,
+  all: readonly TakeView[],
+  asks: readonly string[],
+): { text: string; title: string } | null {
+  if (!t.covered?.length) return null;
+  const byAsk = new Map<number, { take: TakeView | undefined; paths: string[] }>();
+  for (const c of t.covered) {
+    const by = all.find((x) => x.id === c.by);
+    const k = by ? asks.indexOf(by.of) + 1 : 0;
+    const g = byAsk.get(k) ?? { take: by, paths: [] };
+    g.paths.push(c.path);
+    byAsk.set(k, g);
+  }
+  const name = (k: number) => (k > 0 ? `ask ${k}` : "a newer ask");
+  const files = fileNames(t.covered.map((c) => c.path));
+  const text = byAsk.size === 1 ? `${capital(name([...byAsk.keys()][0]!))} holds ${files}` : `Newer asks hold ${files}`;
+  const why = [...byAsk].map(
+    ([k, g]) =>
+      `${fileNames(g.paths)} shows ${g.take ? `${takeName(g.take.no)} of ${name(k)}` : name(k)}, which is newer.`,
+  );
+  const fix =
+    byAsk.size === 1
+      ? `Show the original for ${name([...byAsk.keys()][0]!)} to see ${takeName(t.no)}'s version.`
+      : `Show the original for those asks to see ${takeName(t.no)}'s version.`;
+  return { text, title: [...why, fix].join(" ") };
+}
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 /** The toast when a shown take went stale: "Take 8 was made on an older version of Invoices.tsx, so Onsite shows the original." */
 export function staleToast(t: TakeView): string {
   return `${takeName(t.no)} was made on an older version of ${fileNames(t.stale ?? [])}, so Onsite shows the original.`;

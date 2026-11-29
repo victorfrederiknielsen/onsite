@@ -125,7 +125,13 @@ export class Fold {
   private changeAt = new Map<ChangeId, number>();
   private commentAt = new Map<CommentId, number>();
   private commentPayloads = new Map<CommentId, LogPayloads["comment"]>();
-  private rawShown: TakeId | "" = "";
+  /**
+   * The take that each run shows, as the log set it; a run that shows the
+   * original has no entry. The order is the order of the switches: the
+   * last entry is the newest. A take that is no longer open counts as the
+   * original (see showing()).
+   */
+  private rawShown = new Map<RunId, TakeId>();
 
   constructor(events: readonly LogEvent[] = []) {
     for (const e of events) this.apply(e);
@@ -157,7 +163,7 @@ export class Fold {
         this.changed(e.at, e.payload);
         break;
       case "shown":
-        this.rawShown = e.payload.take;
+        this.shownEvent(e.payload);
         break;
       case "comment":
         this.comment(e.at, e.payload);
@@ -168,6 +174,34 @@ export class Fold {
         break;
       }
     }
+  }
+
+  /** The run of a take: from its writes, else from its ID, which is `${run}-${n}`. */
+  runOf(take: TakeId): RunId {
+    return this.builds.get(take)?.run ?? take.replace(/-\d+$/, "");
+  }
+
+  /**
+   * A `shown` event (contracts.ts, LogPayloads). With `run`, it switches
+   * that run only. Without `run`, it is the shape before T-019: one take
+   * for the whole app, so every other run shows the original. Old logs
+   * fold to what they showed then.
+   */
+  private shownEvent(p: LogPayloads["shown"]): void {
+    if (p.run === undefined) this.rawShown.clear();
+    if (p.take === "") {
+      if (p.run !== undefined) this.rawShown.delete(p.run);
+      return;
+    }
+    const run = this.runOf(p.take);
+    // Delete first, so the run's entry moves to the end: the newest switch.
+    this.rawShown.delete(run);
+    this.rawShown.set(run, p.take);
+  }
+
+  /** The run shows the original from now on, if it showed the take. */
+  private unshow(run: RunId, take?: TakeId): void {
+    if (take === undefined || this.rawShown.get(run) === take) this.rawShown.delete(run);
   }
 
   private asked(at: string, p: LogPayloads["asked"]): void {
@@ -277,18 +311,19 @@ export class Fold {
     if (p.undoes) en.undoes = p.undoes;
     const ti = p.takeId === undefined ? undefined : this.tv.get(p.takeId);
     if (ti !== undefined) en.take = this.takes[ti]!.no;
-    // After a keep, the app shows the code on disk; an undo of the keep
-    // leaves it so: the takes come back to the switcher, and the page
-    // shows the code as the undo left it.
+    // After a keep, the kept take's run and the runs of the takes it sets
+    // aside show the code on disk; an undo of the keep leaves it so: the
+    // takes come back to the switcher, and the page shows the code as the
+    // undo left it. Other runs keep what they show (T-019).
     switch (p.kind) {
       case "keep":
         this.set(p.id, p.takeId, "kept");
         for (const id of p.aside ?? []) this.set(p.id, id, "aside");
-        this.rawShown = "";
+        for (const id of [...(p.takeId ? [p.takeId] : []), ...(p.aside ?? [])]) this.unshow(this.runOf(id));
         break;
       case "skip":
+        if (p.takeId) this.unshow(this.runOf(p.takeId), p.takeId);
         this.set(p.id, p.takeId, "skipped");
-        if (this.rawShown === p.takeId) this.rawShown = "";
         break;
       case "undo":
         if (p.undoes) {
@@ -327,10 +362,57 @@ export class Fold {
 
   // ─── Reads ──────────────────────────────────────────────────────────
 
-  /** The open take that the app shows, or "" for the original. */
+  private isOpen(take: TakeId): boolean {
+    const i = this.tv.get(take);
+    return i !== undefined && this.takes[i]!.state === "open";
+  }
+
+  /** The open take that was shown last, or "" when every run shows the original. */
   shown(): TakeId | "" {
-    const i = this.rawShown === "" ? undefined : this.tv.get(this.rawShown);
-    return i !== undefined && this.takes[i]!.state === "open" ? this.rawShown : "";
+    for (const take of [...this.rawShown.values()].reverse()) if (this.isOpen(take)) return take;
+    return "";
+  }
+
+  /** The open takes that the app shows, one per run at most, in run order (T-019). */
+  showing(): TakeId[] {
+    const out: TakeId[] = [];
+    for (const run of this.asks.keys()) {
+      const take = this.rawShown.get(run);
+      if (take !== undefined && this.isOpen(take)) out.push(take);
+    }
+    return out;
+  }
+
+  /** The open take that a run shows, or "" for the original. */
+  shownOf(run: RunId): TakeId | "" {
+    const take = this.rawShown.get(run);
+    return take !== undefined && this.isOpen(take) ? take : "";
+  }
+
+  /**
+   * The files of the shown takes that a newer run's shown take also
+   * holds, by take: each path with the newest take that holds it. The app
+   * serves that take's version.
+   */
+  covered(): Map<TakeId, Array<{ path: string; by: TakeId }>> {
+    const out = new Map<TakeId, Array<{ path: string; by: TakeId }>>();
+    const showing = this.showing();
+    const paths = showing.map((id) => new Set(result(this.builds.get(id)!).files.map((f) => f.path)));
+    for (const [i, id] of showing.entries()) {
+      const list: Array<{ path: string; by: TakeId }> = [];
+      for (const path of paths[i]!) {
+        let by = -1;
+        for (let j = showing.length - 1; j > i; j--) {
+          if (paths[j]!.has(path)) {
+            by = j;
+            break;
+          }
+        }
+        if (by >= 0) list.push({ path, by: showing[by]! });
+      }
+      if (list.length > 0) out.set(id, list);
+    }
+    return out;
   }
 
   /** The runs with no outcome, in log order. */
@@ -363,10 +445,13 @@ export class Fold {
    * whose disk version moved; the core reads the disk for it.
    */
   takeViews(stale?: ReadonlyMap<TakeId, readonly string[]>): TakeView[] {
+    const covered = this.covered();
     return this.takes.map((t) => {
       const v: TakeView = { ...t, files: stats(this.builds.get(t.id)!).map((f) => ({ ...f })) };
       const s = t.state === "open" ? stale?.get(t.id) : undefined;
       if (s && s.length > 0) v.stale = [...s];
+      const c = covered.get(t.id);
+      if (c) v.covered = c.map((x) => ({ ...x }));
       return v;
     });
   }
@@ -431,6 +516,7 @@ export class Fold {
       takes: this.takeViews(stale),
       comments: this.commentViews(),
       shown: this.shown(),
+      showing: this.showing(),
       running: working.at(-1) ?? "",
       seq: this.seq,
     };

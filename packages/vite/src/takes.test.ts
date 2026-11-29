@@ -34,7 +34,7 @@ describe("Shown", () => {
       ["/app/src/Card.tsx", "one"],
       ["/app/src/styles.css", "css one"],
     ]);
-    expect(s.set("t1", t1)).toEqual(["/app/src/Card.tsx", "/app/src/styles.css"]);
+    expect(s.set(["t1"], t1)).toEqual(["/app/src/Card.tsx", "/app/src/styles.css"]);
     expect(s.get("/app/src/Card.tsx")).toBe("one");
     expect(s.get("/app/src/Other.tsx")).toBeUndefined();
 
@@ -43,18 +43,40 @@ describe("Shown", () => {
       ["/app/src/Card.tsx", "two"],
       ["/app/src/List.tsx", "list"],
     ]);
-    expect(s.set("t2", t2)).toEqual(["/app/src/Card.tsx", "/app/src/List.tsx", "/app/src/styles.css"]);
+    expect(s.set(["t2"], t2)).toEqual(["/app/src/Card.tsx", "/app/src/List.tsx", "/app/src/styles.css"]);
 
     // The same take again changes nothing; back to the original changes its files.
-    expect(s.set("t2", new Map(t2))).toEqual([]);
-    expect(s.set("", new Map())).toEqual(["/app/src/Card.tsx", "/app/src/List.tsx"]);
-    expect(s.id).toBe("");
+    expect(s.set(["t2"], new Map(t2))).toEqual([]);
+    expect(s.set([], new Map())).toEqual(["/app/src/Card.tsx", "/app/src/List.tsx"]);
+    expect(s.ids).toEqual([]);
     expect(s.get("/app/src/Card.tsx")).toBeUndefined();
+  });
+
+  it("changes only the files of the run that switched when two runs show takes (T-019)", () => {
+    const s = new Shown();
+    s.set(
+      ["a1", "b1"],
+      new Map([
+        ["/app/src/Card.tsx", "card a1"],
+        ["/app/src/Chart.tsx", "chart b1"],
+      ]),
+    );
+    // Run a switches to its take 2; run b's chart stays as it is.
+    expect(
+      s.set(
+        ["a2", "b1"],
+        new Map([
+          ["/app/src/Card.tsx", "card a2"],
+          ["/app/src/Chart.tsx", "chart b1"],
+        ]),
+      ),
+    ).toEqual(["/app/src/Card.tsx"]);
+    expect(s.ids).toEqual(["a2", "b1"]);
   });
 
   it("resolves a file that only the take has", () => {
     const s = new Shown();
-    s.set("t1", new Map([["/app/src/components/Note.tsx", "note"]]));
+    s.set(["t1"], new Map([["/app/src/components/Note.tsx", "note"]]));
     const disk = new Set(["/app/src/App.tsx", "/app/src/components/Card.tsx"]);
     const exists = (p: string) => disk.has(p);
     expect(s.resolveNew("./components/Note", "/app/src/App.tsx", exists)).toBe("/app/src/components/Note.tsx");

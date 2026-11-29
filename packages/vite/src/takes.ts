@@ -1,7 +1,8 @@
-// The shown take. A take is a set of file overlays that the core holds in
-// its log; no take file is ever on disk. The plugin serves the shown take's
-// version of each file it overlays, so a switch is an HMR update of those
-// modules only, not a page reload. Ported from Loupe (T-195).
+// The shown takes. A take is a set of file overlays that the core holds in
+// its log; no take file is ever on disk. Each run shows one of its takes
+// or the original (T-019). The plugin serves the shown takes' version of
+// each file they overlay, so a switch is an HMR update of those modules
+// only, not a page reload. Ported from Loupe (T-195).
 
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 
@@ -35,33 +36,36 @@ export function toFiles(
   return out;
 }
 
-/** Holds the take that the app shows: its ID and its files, by absolute path. */
+/**
+ * Holds what the app shows: the IDs of the shown takes, one per run at
+ * most (T-019), and the files they serve together, by absolute path.
+ */
 export class Shown {
-  id = "";
+  ids: string[] = [];
   private files = new Map<string, string>();
 
   /**
-   * Shows take `id` with its files ("" and none for the original). It
-   * returns the files whose served contents change: those of the old take
-   * and of the new one, where they differ. Only their modules need an
-   * update.
+   * Shows takes `ids` with the files they serve together (none for the
+   * original). It returns the files whose served contents change: where
+   * the old files and the new files differ. Only their modules need an
+   * update, so a switch of one run's take leaves the other runs' files.
    */
-  set(id: string, files: Map<string, string>): string[] {
+  set(ids: string[], files: Map<string, string>): string[] {
     const changed: string[] = [];
     for (const f of new Set([...this.files.keys(), ...files.keys()])) {
       if (this.files.get(f) !== files.get(f)) changed.push(f);
     }
-    this.id = id;
+    this.ids = [...ids];
     this.files = files;
     return changed.sort();
   }
 
-  /** Returns the take's contents of the file, or undefined for the disk's. */
+  /** Returns the served contents of the file, or undefined for the disk's. */
   get(file: string): string | undefined {
     return this.files.get(file);
   }
 
-  /** Returns the files of the shown take. */
+  /** Returns the files that the shown takes serve. */
   paths(): string[] {
     return [...this.files.keys()];
   }

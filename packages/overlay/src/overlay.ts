@@ -45,7 +45,7 @@ import {
   type Viewport,
 } from "./dock.ts";
 import { altKey, frame, h, isTyping, reducedMotion, sleep } from "./dom.ts";
-import { addMarks, barRun, chosenTake, type FrameRun, frameRuns, showsOriginal, takeOf } from "./frames.ts";
+import { addMarks, barRun, chosenTake, type FrameRun, frameRuns, showingOf, showsOriginal, takeOf } from "./frames.ts";
 import { findMarked, hasLayout, PageLayer, stamped } from "./layer.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
 import { quickSpot, quickWidth } from "./quick.ts";
@@ -100,7 +100,7 @@ interface Drag {
   target: DockAnchor;
 }
 
-const EMPTY: ThreadState = { entries: [], takes: [], comments: [], shown: "", running: "", seq: 0 };
+const EMPTY: ThreadState = { entries: [], takes: [], comments: [], shown: "", showing: [], running: "", seq: 0 };
 
 /** A per-tab convenience: the panel's open state and tab survive a reload. */
 const store = {
@@ -285,7 +285,7 @@ export class Overlay {
     this.shadow = this.host.attachShadow({ mode: "open" });
     this.shadow.append(h("style", null, css));
     this.layer = new PageLayer(this.host, () => this.layerState(), {
-      show: (t) => this.show(t),
+      show: (t, run) => this.show(t, run),
       toggleAltMenu: (k) => {
         this.altMenu = this.altMenu === k ? "" : k;
         this.layer.draw();
@@ -399,14 +399,15 @@ export class Overlay {
     const before = this.thread;
     this.thread = s;
     this.sayStale(before, s);
-    // The shown take is its run's chosen take, wherever the switch came from.
+    // Each shown take is its run's chosen take, wherever the switch came from (T-019).
+    for (const id of showingOf(s)) {
+      const t = s.takes.find((x) => x.id === id);
+      if (t) this.picked.set(t.of, t.id);
+    }
     const shownTake = s.takes.find((t) => t.id === s.shown);
     // A new shown take: the panel's take bar follows it again.
     if (s.shown !== before.shown) this.barAsk = "";
-    if (shownTake) {
-      this.picked.set(shownTake.of, shownTake.id);
-      this.lastRun = shownTake.of;
-    }
+    if (shownTake) this.lastRun = shownTake.of;
     if (!s.running) this.live = null;
     else if (s.live?.run === s.running && (this.live?.run !== s.running || s.live.text.length >= this.live.text.length))
       this.live = { run: s.running, text: s.live.text };
@@ -415,7 +416,9 @@ export class Overlay {
     this.chosen = this.chosen.filter((id) => s.comments.some((c) => c.id === id && !c.resolved));
     if (this.openComment && !s.comments.some((c) => c.id === this.openComment && !c.resolved)) this.openComment = "";
     const takesChanged =
-      before.shown !== s.shown || JSON.stringify(before.takes.map(stateOf)) !== JSON.stringify(s.takes.map(stateOf));
+      before.shown !== s.shown ||
+      showingOf(before).join(" ") !== showingOf(s).join(" ") ||
+      JSON.stringify(before.takes.map(stateOf)) !== JSON.stringify(s.takes.map(stateOf));
     if (takesChanged && this.alt !== "off") void this.loadMarks();
     if (takesChanged) this.diff = null;
     // A new run: its bar opens when it is done, in place of the bar the person chose.
@@ -427,17 +430,20 @@ export class Overlay {
   }
 
   /**
-   * The server showed the original because the shown take went stale: say
-   * why, once. The first state compares with the take that this tab showed
-   * before a reload, since a restart of the dev server reloads the page.
+   * The server showed the original for a run because its shown take went
+   * stale: say why, once. The first state compares with the takes that
+   * this tab showed before a reload, since a restart of the dev server
+   * reloads the page. Each run counts on its own (T-019).
    */
   private sayStale(before: ThreadState, s: ThreadState) {
-    const prev = this.stateSeen ? before.shown : (store.get("shown") ?? "");
+    const prev = this.stateSeen ? showingOf(before) : (store.get("shown") ?? "").split(" ").filter(Boolean);
     this.stateSeen = true;
-    store.set("shown", s.shown || null);
+    const now = showingOf(s);
+    store.set("shown", now.join(" ") || null);
     // The person's own switch to the original is no news.
-    if (!prev || s.shown || this.busy === "show") return;
-    const t = s.takes.find((x) => x.id === prev && x.state === "open" && x.stale?.length);
+    if (this.busy === "show") return;
+    const gone = prev.filter((id) => !now.includes(id));
+    const t = s.takes.find((x) => gone.includes(x.id) && x.state === "open" && x.stale?.length);
     if (t) this.showToast(staleToast(t));
   }
 
@@ -1319,13 +1325,15 @@ export class Overlay {
   }
 
   /**
-   * Original, apart from the takes: shows the code on disk, or, when the
-   * page shows none of the run's takes, the run's chosen take again.
+   * Original, apart from the takes: shows the code on disk for this run, or,
+   * when the run shows the original, its chosen take again. Other runs keep
+   * what they show (T-019).
    */
   toggleOriginal(run: RunId) {
     const takes = this.openTakes().filter((t) => t.of === run);
-    if (!showsOriginal(takes, this.thread.shown)) return void this.show("");
-    const t = chosenTake(run, takes, this.thread.shown, this.picked);
+    const showing = showingOf(this.thread);
+    if (!showsOriginal(takes, showing)) return void this.show("", run);
+    const t = chosenTake(run, takes, showing, this.picked);
     if (t) void this.show(t.id);
   }
 
@@ -1358,9 +1366,23 @@ export class Overlay {
     this.render();
   }
 
-  /** Shows a take, or the original, by HMR. The elements it switches get a short unblur. */
-  async show(take: TakeId | "") {
-    if (this.busy || take === this.thread.shown) return;
+  /**
+   * Shows a take for its run, or the original (for `run` when it is set,
+   * else for every run), by HMR. The other runs keep what they show
+   * (T-019). The elements it switches get a short unblur.
+   */
+  async show(take: TakeId | "", run?: RunId) {
+    if (this.busy) return;
+    const showing = showingOf(this.thread);
+    const runOf = (id: TakeId) => this.thread.takes.find((t) => t.id === id)?.of ?? id.replace(/-\d+$/, "");
+    // The takes that this switch hides: the run's shown take, or every shown take.
+    const prev =
+      take !== ""
+        ? showing.filter((id) => runOf(id) === runOf(take))
+        : run
+          ? showing.filter((id) => runOf(id) === run)
+          : showing;
+    if (take !== "" ? showing.includes(take) : prev.length === 0) return;
     const chosen = this.thread.takes.find((t) => t.id === take);
     // A stale take was made on older code: showing it may break the page.
     if (chosen?.stale?.length && !askFirst(STALE_CONFIRM)) return;
@@ -1369,7 +1391,6 @@ export class Overlay {
       this.lastRun = chosen.of;
       this.barAsk = "";
     }
-    const prev = this.thread.shown;
     this.busy = "show";
     this.render();
     let marks: AltMarks | null = null;
@@ -1380,12 +1401,13 @@ export class Overlay {
     }
     const wait = this.waitUpdate();
     try {
-      const out = await this.client.call("POST show", { take });
-      this.thread = { ...this.thread, shown: out.take };
+      const out = await this.client.call("POST show", take === "" && run ? { take, run } : { take });
+      // A server before T-019 answers no showing: its one take is all that shows.
+      this.thread = { ...this.thread, shown: out.take, showing: out.showing ?? (out.take ? [out.take] : []) };
       if (out.files.length) {
         await wait;
         await frame();
-        const groups = (marks?.groups ?? []).filter((g) => g.takes.includes(take) || g.takes.includes(prev));
+        const groups = (marks?.groups ?? []).filter((g) => g.takes.some((id) => id === take || prev.includes(id)));
         this.layer.swap(groups.flatMap((g) => findMarked(g, this.host)));
       }
     } catch (e) {
@@ -1554,11 +1576,12 @@ export class Overlay {
     return this.thread.takes.filter((t) => t.state === "open" || t.state === "kept");
   }
 
-  /** The takes chosen for the export: by default the shown take, else the newest one. */
+  /** The takes chosen for the export: by default the shown takes (one per ask), else the newest one. */
   exportChosen(): TakeId[] {
     const ids = this.exportable().map((t) => t.id);
     if (this.exportTakes) return this.exportTakes.filter((id) => ids.includes(id));
-    if (this.thread.shown && ids.includes(this.thread.shown)) return [this.thread.shown];
+    const shown = showingOf(this.thread).filter((id) => ids.includes(id));
+    if (shown.length > 0) return shown;
     const last = ids.at(-1);
     return last ? [last] : [];
   }
@@ -1671,6 +1694,7 @@ export class Overlay {
       openComment: this.openComment,
       takes: this.thread.takes,
       shown: this.thread.shown,
+      showing: showingOf(this.thread),
       alt: this.alt,
       altMarks: this.altMarks,
       altMenu: this.altMenu,

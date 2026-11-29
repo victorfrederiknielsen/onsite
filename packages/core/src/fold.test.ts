@@ -258,3 +258,107 @@ describe("fold", () => {
     expect(parseStamp("nope")).toEqual({ file: "", line: 0 });
   });
 });
+
+describe("the shown takes (T-019)", () => {
+  /** Two finished runs: q1 changes src/App.tsx and src/a.css, q2 changes src/B.tsx and src/a.css. */
+  function twoRuns(): TLog {
+    const l = new TLog().add("asked", asked("q1", 2));
+    l.add("wrote", wrote("q1", 1, "a1"));
+    l.add("wrote", wrote("q1", 1, ".a{}", "src/a.css", ""));
+    l.add("wrote", wrote("q1", 2, "a2"));
+    l.add("took", { id: "q1", reply: "", takeIds: ["q1-1", "q1-2"] });
+    l.add("asked", asked("q2"));
+    l.add("wrote", wrote("q2", 1, "b1", "src/B.tsx", null));
+    l.add("wrote", wrote("q2", 1, ".b{}", "src/a.css", ""));
+    l.add("took", { id: "q2", reply: "", takeIds: ["q2-1"] });
+    return l;
+  }
+
+  it("folds a log from before T-019 to what it showed then: one take for the whole app", () => {
+    // The old shape has no run: each switch shows one take, and the original for every other run.
+    const l = twoRuns().add("shown", { take: "q1-1" }).add("shown", { take: "q2-1" });
+    let s = l.fold().state();
+    expect(s.shown).toBe("q2-1");
+    expect(s.showing).toEqual(["q2-1"]);
+    expect(s.takes.every((t) => t.covered === undefined)).toBe(true);
+
+    l.add("shown", { take: "q1-2" });
+    s = l.fold().state();
+    expect(s.showing).toEqual(["q1-2"]);
+
+    l.add("shown", { take: "" });
+    s = l.fold().state();
+    expect(s.shown).toBe("");
+    expect(s.showing).toEqual([]);
+
+    // An old keep set every other open take aside, and logged the original before its writes.
+    l.add("shown", { take: "q2-1" });
+    l.add("changing", {
+      id: "k1",
+      kind: "keep",
+      takeId: "q2-1",
+      aside: ["q1-1", "q1-2"],
+      files: [{ path: "src/B.tsx", before: null, after: "b1" }],
+    });
+    l.add("shown", { take: "" });
+    l.add("changed", { id: "k1" });
+    s = l.fold().state();
+    expect(s.takes.map((t) => t.state)).toEqual(["aside", "aside", "kept"]);
+    expect(s.showing).toEqual([]);
+    // Its undo leaves the page on the code on disk, as before.
+    l.add("changing", { id: "u1", kind: "undo", undoes: "k1", takeId: "q2-1", files: [] });
+    l.add("changed", { id: "u1" });
+    s = l.fold().state();
+    expect(s.takes.map((t) => t.state)).toEqual(["open", "open", "open"]);
+    expect(s.showing).toEqual([]);
+  });
+
+  it("shows one take per run with the new shape, in run order, and names the covered files", () => {
+    const l = twoRuns().add("shown", { take: "q2-1", run: "q2" }).add("shown", { take: "q1-1", run: "q1" });
+    let s = l.fold().state();
+    // In run order, whatever the order of the switches; the newest switch is `shown`.
+    expect(s.showing).toEqual(["q1-1", "q2-1"]);
+    expect(s.shown).toBe("q1-1");
+    // Both change src/a.css: the newer run's take serves it.
+    expect(s.takes.find((t) => t.id === "q1-1")?.covered).toEqual([{ path: "src/a.css", by: "q2-1" }]);
+    expect(s.takes.find((t) => t.id === "q2-1")?.covered).toBeUndefined();
+
+    // Another take of the same run takes its run's place.
+    l.add("shown", { take: "q1-2", run: "q1" });
+    s = l.fold().state();
+    expect(s.showing).toEqual(["q1-2", "q2-1"]);
+    expect(s.takes.some((t) => t.covered)).toBe(false);
+
+    // The original for one run.
+    l.add("shown", { take: "", run: "q2" });
+    s = l.fold().state();
+    expect(s.showing).toEqual(["q1-2"]);
+    expect(s.shown).toBe("q1-2");
+  });
+
+  it("drops a run's take from the shown takes when it is skipped or kept, and leaves the other runs", () => {
+    const l = twoRuns().add("shown", { take: "q1-1", run: "q1" }).add("shown", { take: "q2-1", run: "q2" });
+    l.add("changing", { id: "s1", kind: "skip", takeId: "q2-1", files: [] });
+    l.add("changed", { id: "s1" });
+    let s = l.fold().state();
+    expect(s.showing).toEqual(["q1-1"]);
+    expect(s.shown).toBe("q1-1");
+    // The undo of the skip opens the take again, and the page stays as it is.
+    l.add("changing", { id: "u1", kind: "undo", undoes: "s1", takeId: "q2-1", files: [] });
+    l.add("changed", { id: "u1" });
+    expect(l.fold().state().showing).toEqual(["q1-1"]);
+
+    l.add("shown", { take: "q2-1", run: "q2" });
+    l.add("changing", {
+      id: "k1",
+      kind: "keep",
+      takeId: "q1-1",
+      aside: ["q1-2"],
+      files: [{ path: "src/App.tsx", before: ORIG, after: "a1" }],
+    });
+    l.add("changed", { id: "k1" });
+    s = l.fold().state();
+    expect(s.takes.map((t) => t.state)).toEqual(["kept", "aside", "open"]);
+    expect(s.showing).toEqual(["q2-1"]);
+  });
+});

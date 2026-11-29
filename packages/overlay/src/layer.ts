@@ -74,6 +74,8 @@ export interface LayerState {
   openComment: string;
   takes: TakeView[];
   shown: TakeId | "";
+  /** The takes that the page shows, one per run at most (T-019). */
+  showing: TakeId[];
   /** The hold-Alt view: on, and why. */
   alt: "off" | "held" | "pinned";
   altMarks: AltMarks | null;
@@ -219,7 +221,7 @@ export class PageLayer {
       const selected = findMarked({ stamps: f.selected }, this.host);
       let els = selected;
       if (els.length === 0) {
-        const m = runMarks(f.run, f.takes, s.frameMarks, s.shown);
+        const m = runMarks(f.run, f.takes, s.frameMarks, s.showing);
         const live = s.liveMarks.get(f.run);
         if (live) addMarks(m.all, live);
         els = findMarked(m.all, this.host).slice(0, 1);
@@ -244,7 +246,7 @@ export class PageLayer {
         : f.queued
           ? renderQueueTag(f, this.act)
           : f.run === s.barRun
-            ? renderFrameBar(f, s.shown, s.picked, s.busy, this.act)
+            ? renderFrameBar(f, { showing: s.showing, picked: s.picked, all: s.takes, asks: s.asks }, s.busy, this.act)
             : renderFoldTag(f, this.act);
       this.root.append(ctl);
       this.frames.push({ run: f.run, els, main, ctl });
@@ -278,14 +280,14 @@ export class PageLayer {
     const s = this.read();
     const f = s.frames.find((x) => x.run === bar.getAttribute("data-framebar"));
     if (!f) return false;
-    const take = chosenTake(f.run, f.takes, s.shown, s.picked);
+    const take = chosenTake(f.run, f.takes, s.showing, s.picked);
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       const i = Math.max(
         0,
         f.takes.findIndex((t) => t.id === take?.id),
       );
       const next = f.takes[Math.max(0, Math.min(f.takes.length - 1, i + (e.key === "ArrowLeft" ? -1 : 1)))];
-      if (next && next.id !== s.shown && !s.busy) this.act.show(next.id);
+      if (next && !s.showing.includes(next.id) && !s.busy) this.act.show(next.id);
       return true;
     }
     if (e.key === "o" || e.key === "O") {
@@ -410,13 +412,19 @@ export class PageLayer {
     if (open) this.menu = this.root.appendChild(this.versionMenu(open.takes, s));
   }
 
-  /** The versions of what a group of takes changed: Original and each take. */
+  /**
+   * The versions of what a group of takes changed: Original and each take.
+   * The page shows the newest run's shown take of the group, so that one
+   * is checked. Original shows the original for that take's run only; when
+   * an older run of the group shows a take too, its version shows next.
+   */
   private versionMenu(takes: TakeId[], s: LayerState): HTMLElement {
     const views = takes
       .map((id) => s.takes.find((t) => t.id === id))
       .filter((t): t is TakeView => Boolean(t))
       .sort((a, b) => a.no - b.no);
-    const current = takes.includes(s.shown) ? s.shown : "";
+    const current = s.showing.findLast((id) => takes.includes(id)) ?? "";
+    const currentRun = s.takes.find((t) => t.id === current)?.of;
     const item = (id: TakeId | "", label: string) =>
       h(
         "button",
@@ -427,7 +435,8 @@ export class PageLayer {
           on: {
             click: (e) => {
               e.stopPropagation();
-              this.act.show(id);
+              if (id !== "") this.act.show(id);
+              else if (currentRun) this.act.show("", currentRun);
             },
           },
         },

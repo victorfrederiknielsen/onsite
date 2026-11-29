@@ -126,7 +126,7 @@ export const FAKE_PRESET: Preset = {
 export const FAKE_PLUGIN_MODEL = "claude-sonnet-5-5";
 
 export function emptyState(): ThreadState {
-  return { entries: [], takes: [], comments: [], shown: "", running: "", seq: 0 };
+  return { entries: [], takes: [], comments: [], shown: "", showing: [], running: "", seq: 0 };
 }
 
 type Handler<K extends RouteKey> = (req: Routes[K]["req"]) => Routes[K]["res"] | Promise<Routes[K]["res"]>;
@@ -181,6 +181,8 @@ export class FakeOnsite {
   private changes: Array<{ id: string; kind: "keep" | "skip"; take: string; prev: TakeView["state"][] }> = [];
   /** The take count of each ask that waits. */
   private readonly counts = new Map<string, number>();
+  /** The take that each run shows, in the order of the switches, as the core's fold holds it (T-019). */
+  private readonly shownByRun = new Map<string, string>();
 
   constructor(
     private readonly send: <E extends WsEventName>(event: E, data: WsEvents[E]) => void,
@@ -188,6 +190,12 @@ export class FakeOnsite {
     initial: ThreadState = emptyState(),
   ) {
     this.state = structuredClone(initial);
+    // A state from before T-019 has no showing: its shown take is the only one.
+    const showing = initial.showing ?? (initial.shown ? [initial.shown] : []);
+    for (const id of [...showing.filter((x) => x !== initial.shown), ...(initial.shown ? [initial.shown] : [])]) {
+      this.shownByRun.set(this.runOf(id), id);
+    }
+    this.sync();
   }
 
   private id(prefix: string) {
@@ -199,7 +207,48 @@ export class FakeOnsite {
     return new Date().toISOString();
   }
 
+  private runOf(take: string) {
+    return this.state.takes.find((t) => t.id === take)?.of ?? take.replace(/-\d+$/, "");
+  }
+
+  /** Shows a take for its run; "" shows the original for `run`, or for every run when run is unset. */
+  private setShown(take: string, run?: string) {
+    if (take === "") {
+      if (run === undefined) this.shownByRun.clear();
+      else this.shownByRun.delete(run);
+    } else {
+      const of = this.runOf(take);
+      this.shownByRun.delete(of);
+      this.shownByRun.set(of, take);
+    }
+    this.sync();
+  }
+
+  /** Puts shown, showing and covered in the state from shownByRun, as the core's fold does. */
+  private sync() {
+    const open = (id: string) => this.open(id);
+    const runs = this.state.entries.filter((e) => e.who === "person").map((e) => e.id);
+    const showing = runs.flatMap((r) => {
+      const id = this.shownByRun.get(r);
+      return id && open(id) ? [id] : [];
+    });
+    this.state.showing = showing;
+    this.state.shown = [...this.shownByRun.values()].reverse().find(open) ?? "";
+    const files = (id: string) => this.state.takes.find((t) => t.id === id)?.files.map((f) => f.path) ?? [];
+    for (const t of this.state.takes) {
+      delete t.covered;
+      const i = showing.indexOf(t.id);
+      if (i < 0) continue;
+      const covered = files(t.id).flatMap((path) => {
+        const by = showing.slice(i + 1).findLast((x) => files(x).includes(path));
+        return by ? [{ path, by }] : [];
+      });
+      if (covered.length) t.covered = covered;
+    }
+  }
+
   private push() {
+    this.sync();
     this.state.seq += 1;
     this.send("onsite:state", structuredClone(this.state));
   }
@@ -252,9 +301,15 @@ export class FakeOnsite {
     },
     "POST show": (req: ShowRequest) => {
       if (req.take !== "" && !this.open(req.take)) throw refuse(409, "not_open", "That take is not open.");
-      this.state.shown = req.take;
+      const before = [...this.state.showing];
+      this.setShown(req.take, req.take === "" ? req.run : undefined);
       this.push();
-      return { take: req.take, files: this.fileNames(req.take) };
+      // The files of the takes that started or stopped showing.
+      const switched = [...before, ...this.state.showing].filter(
+        (id) => !before.includes(id) || !this.state.showing.includes(id),
+      );
+      const files = [...new Set(switched.flatMap((id) => this.fileNames(id)))].sort();
+      return { take: this.state.shown, showing: [...this.state.showing], files };
     },
     "POST keep": (req: TakeRequest) => this.change("keep", req.take),
     "POST skip": (req: TakeRequest) => this.change("skip", req.take),
@@ -465,10 +520,11 @@ export class FakeOnsite {
     const id = this.id("c");
     this.changes.push({ id, kind, take: takeId, prev: this.state.takes.map((t) => t.state) });
     take.state = kind === "keep" ? "kept" : "skipped";
+    // A keep sets aside the other takes of its ask; other asks keep theirs (T-019).
     if (kind === "keep") {
-      for (const t of this.state.takes) if (t.state === "open") t.state = "aside";
+      for (const t of this.state.takes) if (t.state === "open" && t.of === take.of) t.state = "aside";
     }
-    if (kind === "keep" || this.state.shown === takeId) this.state.shown = "";
+    if (kind === "keep" || this.shownByRun.get(take.of) === takeId) this.setShown("", take.of);
     const files = kind === "keep" ? take.files : [];
     this.entry({ id, who: "agent", kind, text: kind === "keep" ? "Kept." : "Skipped.", files, take: take.no });
     this.push();
@@ -491,14 +547,15 @@ export class FakeOnsite {
       if (!take) {
         take = { id, no: n, of: run, state: "open", files: [] };
         this.state.takes.push(take);
-        if (n === 1) this.state.shown = id;
+        // Take 1 shows for its run; the other runs keep what they show.
+        if (n === 1) this.setShown(id);
       }
       const f = take.files.find((x) => x.path === path);
       if (f) f.added += to - from + 1;
       else take.files.push({ path, status: "changed", added: to - from + 1, removed: 1 });
       person()?.steps?.push({ tool: "src_edit", path, take: take.no, from, to });
       this.push();
-      if (this.state.shown === id) {
+      if (this.state.showing.includes(id)) {
         this.send("onsite:flash", { take: id, path, from, to, marks: { stamps: [stamp], selectors: [] } });
       }
     };

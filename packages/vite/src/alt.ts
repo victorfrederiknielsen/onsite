@@ -13,9 +13,9 @@ import { changedFrom, changedIn, diff, isCss, mapRange, marksOf, type Range } fr
 
 export interface AltInput {
   core: OnsiteCore;
-  /** The take that the plugin serves now, or "". */
+  /** ThreadState.shown, for the answer. */
   shown: TakeId | "";
-  /** The file as the page gets it now, by root-relative path: the shown take's, else the disk's; null when it does not exist. */
+  /** The file as the page gets it now, by root-relative path: the shown takes', else the disk's; null when it does not exist. */
   served: (path: string) => string | null;
   /** The file on disk, by root-relative path, or null. */
   disk: (path: string) => string | null;
@@ -51,7 +51,9 @@ export function altMarks(o: AltInput): AltMarks {
         ranges = changedIn(ref ?? "", content);
       } else if (now === null) {
         continue; // a file that only this take adds is not in the page
-      } else if (view.id === o.shown || now === content) {
+      } else if (now === content) {
+        // The page shows this take's version. A shown take whose file a
+        // newer run's take covers (T-019) goes to the branch below.
         code = now;
         ranges = changedIn(ref ?? "", now);
       } else if (ref === null) {

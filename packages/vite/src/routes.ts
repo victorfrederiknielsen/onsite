@@ -70,7 +70,10 @@ const checks: Partial<Record<RouteKey, (o: Record<string, unknown>) => void>> = 
   },
   "POST stop": (o) => str(o, "run"),
   "POST cancel": (o) => str(o, "run"),
-  "POST show": (o) => str(o, "take"),
+  "POST show": (o) => {
+    str(o, "take");
+    str(o, "run", true);
+  },
   "POST keep": (o) => str(o, "take"),
   "POST skip": (o) => str(o, "take"),
   "POST again": (o) => str(o, "take"),

@@ -24,6 +24,7 @@ const thread = (p: Partial<ThreadState>): ThreadState => ({
   takes: [],
   comments: [],
   shown: "",
+  showing: [],
   running: "",
   seq: 1,
   ...p,
@@ -85,14 +86,16 @@ describe("what a frame outlines", () => {
         { takes: ["r2-1"], stamps: ["d:1:1"], selectors: [] },
       ],
     };
-    const m = runMarks("r1", takes, marks, "r1-2");
+    const m = runMarks("r1", takes, marks, ["r1-2"]);
     expect(m.all).toEqual({ stamps: ["a:1:1", "b:1:1", "c:1:1"], selectors: [".x"] });
     expect(m.strong).toEqual({ stamps: ["a:1:1", "c:1:1"], selectors: [] });
-    // Another run's take shows: nothing of this run is strong.
-    expect(runMarks("r1", takes, marks, "r2-1").strong.stamps).toEqual([]);
+    // Only another run's take shows: nothing of this run is strong.
+    expect(runMarks("r1", takes, marks, ["r2-1"]).strong.stamps).toEqual([]);
+    // Both runs show a take (T-019): each run's own shown take is strong.
+    expect(runMarks("r1", takes, marks, ["r1-2", "r2-1"]).strong.stamps).toEqual(["a:1:1", "c:1:1"]);
     // A take that the state does not hold yet belongs to the run by its ID.
     expect(
-      runMarks("r3", takes, { shown: "", groups: [{ takes: ["r3-1"], stamps: ["e"], selectors: [] }] }, "").all.stamps,
+      runMarks("r3", takes, { shown: "", groups: [{ takes: ["r3-1"], stamps: ["e"], selectors: [] }] }, []).all.stamps,
     ).toEqual(["e"]);
   });
 });

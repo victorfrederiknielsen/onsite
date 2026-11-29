@@ -261,45 +261,52 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
     }).finally(h.sent);
   };
 
-  const serveShown = (take: TakeId | "") => {
+  /** Serves the files of the shown takes, merged in run order by the core. Returns the files whose contents changed. */
+  const serveShown = (ids: TakeId[]) => {
     if (!core) return [];
-    return shown.set(take, toFiles(root, folders, core.shownFiles()));
+    return shown.set(ids, toFiles(root, folders, core.shownFiles()));
   };
 
   const onShown = (e: Extract<CoreEvent, { type: "shown" }>) => {
     // Keep: the page already shows the take, so stop serving it with no HMR
     // round. The files that land on disk arrive as a normal update with
     // nothing new in view. The core sends reason "keep" before it writes any
-    // file, and only when the kept take shows; when another take shows, it
-    // sends reason "show", and the plugin runs a normal round back to the
-    // original first.
-    if (e.reason === "keep" && keeping !== null && e.prev === keeping) {
-      shown.set("", new Map());
-      pending.clear();
+    // file, and only when the kept take shows; when another take of its run
+    // shows, it sends reason "show", and the plugin runs a normal round back
+    // to the original first. Other runs' takes stay served (T-019).
+    if (e.reason === "keep" && keeping !== null && e.before.includes(keeping) && !e.showing.includes(keeping)) {
+      serveShown(e.showing);
+      pending.delete(keeping);
       return;
     }
-    const changed = serveShown(e.take);
+    const changed = serveShown(e.showing);
+    const added = e.showing.filter((id) => !e.before.includes(id));
     // A keep or an undo writes files now: the switch joins their round.
     if (hold) {
       for (const f of changed) hold.extra.add(f);
-      pending.delete(e.take);
+      for (const id of added) pending.delete(id);
       round = { n: round.n + 1, files: changed.map(rel), done: hold.done };
       return;
     }
-    // A file of the shown take changed on disk, and Vite handles that change
+    // A file of a shown take changed on disk, and Vite handles that change
     // now (the watchChange hook waits for the core). The take's other files
-    // join that update, so the original lands in one round (T-014).
-    if (e.reason === "stale" && watching.size > 0 && !batch) {
-      const anchor = changed.find((f) => watching.has(f)) ?? [...watching.keys()][0]!;
-      joinChange(anchor, changed);
+    // join that update, so the original lands in one round (T-014). When
+    // more than one run's take went stale, each joins the same update.
+    if (e.reason === "stale" && watching.size > 0 && (!batch || watching.has(batch.anchor))) {
+      if (batch) {
+        for (const m of modsOf(changed)) if (!batch.mods.includes(m)) batch.mods.push(m);
+      } else {
+        const anchor = changed.find((f) => watching.has(f)) ?? [...watching.keys()][0]!;
+        joinChange(anchor, changed);
+      }
       round = { n: round.n + 1, files: changed.map(rel), done: Promise.resolve() };
       return;
     }
-    const flash = e.reason === "run" ? pending.get(e.take) : undefined;
-    pending.delete(e.take);
+    const flashes = e.reason === "run" ? added.flatMap((id) => pending.get(id) ?? []) : [];
+    for (const id of added) pending.delete(id);
     const done = enqueue(async () => {
       await update(changed);
-      if (flash) sendFlash(flash);
+      for (const f of flashes) sendFlash(f);
     });
     round = { n: round.n + 1, files: changed.map(rel), done };
   };
@@ -314,14 +321,16 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
         ? marksOf(e.path, content, [{ from: e.from, to: e.to }])
         : { stamps: [], selectors: [] };
     const flash: FlashEvent = { take: e.take, path: e.path, from: e.from, to: e.to, marks };
-    if (e.take !== shown.id) {
+    if (!shown.ids.includes(e.take)) {
       pending.set(e.take, flash);
       return;
     }
-    const changed = serveShown(e.take);
+    const changed = serveShown(shown.ids);
+    // A newer run's shown take serves this file: the write does not show, so nothing flashes.
+    const covered = typeof content === "string" && shown.get(resolve(root, e.path)) !== content;
     enqueue(async () => {
       await update(changed);
-      sendFlash(flash);
+      if (!covered) sendFlash(flash);
     });
   };
 
@@ -353,9 +362,9 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
     const c = await (internal.core ?? makeCore)(input);
     core = c;
     c.on(onEvent);
-    // Before the first module is served: show the take that the core holds,
-    // so a restart of the dev server shows the same take.
-    serveShown(c.state().shown);
+    // Before the first module is served: show the takes that the core holds,
+    // so a restart of the dev server shows the same takes.
+    serveShown(c.state().showing);
     return c;
   };
 
@@ -393,11 +402,15 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
     "POST show": (r) =>
       withCore(async (c) => {
         const before = round.n;
-        await c.show(r.take);
+        await c.show(r.take, r.run);
         const r2 = round;
-        if (r2.n === before) return { take: c.state().shown, files: [] };
+        const answer = (files: string[]) => {
+          const s = c.state();
+          return { take: s.shown, showing: s.showing, files };
+        };
+        if (r2.n === before) return answer([]);
         await r2.done;
-        return { take: c.state().shown, files: r2.files };
+        return answer(r2.files);
       }),
     "POST keep": (r) =>
       withCore(async (c) => {
@@ -406,7 +419,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
           return await c.keep(r.take);
         } catch (e) {
           // The keep failed: serve what the core shows now.
-          const changed = serveShown(c.state().shown);
+          const changed = serveShown(c.state().showing);
           await enqueue(() => update(changed));
           throw e;
         } finally {
@@ -426,7 +439,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
       withCore((c) =>
         altMarks({
           core: c,
-          shown: shown.id,
+          shown: c.state().shown,
           served: (p) => {
             const abs = resolve(root, p);
             return shown.get(abs) ?? readOrNull(abs);

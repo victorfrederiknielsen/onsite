@@ -228,7 +228,11 @@ export interface LogPayloads {
     files: FileChange[];
     /** The take that a keep or a skip acts on. */
     takeId?: TakeId;
-    /** The other open takes that a keep sets aside. */
+    /**
+     * The other open takes that a keep sets aside. Since T-019: the other
+     * takes of the kept take's run, and of the runs whose takes it refined.
+     * Before T-019 a keep set aside every other open take.
+     */
     aside?: TakeId[];
     /** The change that an undo undoes. */
     undoes?: ChangeId;
@@ -239,8 +243,16 @@ export interface LogPayloads {
     /** What went wrong when recovery finished the change, such as a file someone changed by hand. */
     note?: string;
   };
-  /** The take that the app shows; "" is the original. */
-  shown: { take: TakeId | "" };
+  /**
+   * A switch of what the app shows. Each run shows one of its takes, or
+   * the original (T-019, ADR 0006).
+   *
+   * - With `run`: that run shows `take`; "" is the original for that run
+   *   only. The other runs keep what they show.
+   * - Without `run` (the shape before T-019): the app shows `take` and the
+   *   original for every other run; "" is the original for every run.
+   */
+  shown: { take: TakeId | ""; run?: RunId };
   /** A comment pinned on an element. A comment does not start a run. */
   comment: {
     id: CommentId;
@@ -326,6 +338,13 @@ export interface TakeView {
    * disk for it, so it is current. Absent when no file moved.
    */
   stale?: string[];
+  /**
+   * The files of a shown take that a newer run's shown take also holds
+   * (T-019). The app serves the newer take's version of such a file; `by`
+   * names that take. Absent when the take does not show, or no file of it
+   * is covered.
+   */
+  covered?: Array<{ path: string; by: TakeId }>;
 }
 
 /** One comment as the overlay shows it. */
@@ -348,8 +367,17 @@ export interface ThreadState {
   entries: Entry[];
   takes: TakeView[];
   comments: CommentView[];
-  /** The open take that the app shows, or "" for the original. */
+  /**
+   * The open take that the person or a run showed last, or "" when every
+   * run shows the original. A new ask refines it by default.
+   */
   shown: TakeId | "";
+  /**
+   * Every take that the app shows: at most one per run, in run order
+   * (T-019). When two of them hold one file, the newer run's version shows.
+   * Empty when every run shows the original.
+   */
+  showing: TakeId[];
   /** The run that works now, or "". */
   running: RunId | "";
   /**
@@ -397,11 +425,20 @@ export interface CancelRequest {
   run: RunId;
 }
 
+/**
+ * Shows a take for its run (the other runs keep what they show), or the
+ * original: for one run when `run` is set, else for every run.
+ */
 export interface ShowRequest {
   take: TakeId | "";
+  /** With take "": the run that shows the original. Ignored with a take. */
+  run?: RunId;
 }
 export interface ShowResponse {
+  /** ThreadState.shown after the switch. */
   take: TakeId | "";
+  /** ThreadState.showing after the switch. */
+  showing: TakeId[];
   /** The files whose served contents changed (one HMR round). */
   files: string[];
 }
@@ -779,16 +816,20 @@ export type CoreEvent =
   /** The change stopped writing files: every file is written, or a write failed. */
   | { type: "written"; change: ChangeId }
   /**
-   * The shown take changed. `reason: "keep"` comes before the keep writes
-   * any file: the plugin then stops serving the take without an HMR round,
-   * so the files that land on disk arrive as a normal update with nothing
-   * new in view. `reason: "stale"` means that a file of the shown take
-   * changed on disk, so the app shows the original (T-014).
+   * What the app shows changed: `showing` and `before` are
+   * ThreadState.showing after and before the change, `take` and `prev`
+   * are ThreadState.shown. `reason: "keep"` comes before the keep writes
+   * any file: the plugin then stops serving the kept take without an HMR
+   * round, so the files that land on disk arrive as a normal update with
+   * nothing new in view. `reason: "stale"` means that a file of a shown
+   * take changed on disk, so its run shows the original (T-014).
    */
   | {
       type: "shown";
       take: TakeId | "";
       prev: TakeId | "";
+      showing: TakeId[];
+      before: TakeId[];
       reason: "show" | "run" | "keep" | "skip" | "undo" | "stale";
     };
 
@@ -824,7 +865,11 @@ export interface OnsiteCore {
   stop(run: RunId): Promise<void>;
   /** Cancels an ask that waits in the queue. Throws "not_queued" when it does not wait. */
   cancel(run: RunId): Promise<void>;
-  show(take: TakeId | ""): Promise<void>;
+  /**
+   * Shows a take for its run; the other runs keep what they show. Take ""
+   * shows the original: for `run` only when it is set, else for every run.
+   */
+  show(take: TakeId | "", run?: RunId): Promise<void>;
   keep(take: TakeId): Promise<ChangeResponse>;
   skip(take: TakeId): Promise<ChangeResponse>;
   undo(change: ChangeId): Promise<ChangeResponse>;
@@ -843,7 +888,12 @@ export interface OnsiteCore {
   resolve(req: ResolveRequest): Promise<void>;
   /** A take with its files, also while its run writes it. */
   take(id: TakeId): Take | undefined;
-  /** The files that the shown take overlays: root-relative path → contents. Empty for the original. */
+  /**
+   * The files that the shown takes overlay: root-relative path → contents.
+   * The takes go in run order, so a newer run's version of a file wins. A
+   * file that the winning take deletes is not in the map: the disk serves
+   * it. Empty when every run shows the original.
+   */
   shownFiles(): ReadonlyMap<string, string>;
   changes(): Promise<ChangesView>;
   diff(q: DiffQuery): Promise<DiffResponse>;

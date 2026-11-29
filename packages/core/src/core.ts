@@ -101,7 +101,7 @@ interface Active {
   /** The person pressed Stop. */
   stopped: boolean;
   timedOut: boolean;
-  /** The person showed a take (or the original) since the ask. */
+  /** The person showed a take of this run, or the original for it, since the ask. */
   personShowed: boolean;
   /** The core showed this run's take 1 after its first write. */
   autoShown: boolean;
@@ -156,6 +156,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   const fold = new Fold(opened.events);
   const listeners = new Set<(e: CoreEvent) => void>();
   let lastShown = fold.shown();
+  let lastShowing = fold.showing();
   let active: Active | undefined;
   /** The asks that wait for the running run, first in, first out. */
   const waiting: Waiting[] = [];
@@ -183,15 +184,18 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     );
   }
 
-  /** Logs one event, folds it, and tells the listeners: state, then shown when the shown take changed. */
+  /** Logs one event, folds it, and tells the listeners: state, then shown when what the app shows changed. */
   function append<T extends LogType>(type: T, payload: LogPayloads[T], reason: ShownReason = "show"): void {
     fold.apply(log.append(type, payload));
     emit({ type: "state", state: state() });
     const shown = fold.shown();
-    if (shown !== lastShown) {
+    const showing = fold.showing();
+    if (shown !== lastShown || showing.join(" ") !== lastShowing.join(" ")) {
       const prev = lastShown;
+      const before = lastShowing;
       lastShown = shown;
-      emit({ type: "shown", take: shown, prev, reason });
+      lastShowing = showing;
+      emit({ type: "shown", take: shown, prev, showing, before, reason });
     }
   }
 
@@ -295,10 +299,11 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
 
   /**
    * Reads the disk for every open take and notes the stale ones (T-014).
-   * When the shown take is stale, the app shows the original: at start
+   * When a shown take is stale, its run shows the original: at start
    * (changed undefined) always, later only when one of the changed paths
-   * is the shown take's. So a person who chose to show a stale take keeps
-   * it until a file of it changes again. The state goes out when it changed.
+   * is the take's. So a person who chose to show a stale take keeps it
+   * until a file of it changes again. The other runs keep what they show
+   * (T-019). The state goes out when it changed.
    */
   async function checkStale(changed?: ReadonlySet<string>): Promise<void> {
     const next = new Map<TakeId, string[]>();
@@ -310,13 +315,14 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     }
     const before = JSON.stringify([...stale]);
     stale = next;
-    const shown = fold.shown();
-    const hit =
-      shown !== "" &&
-      next.has(shown) &&
-      (changed === undefined || (fold.take(shown)?.take.files ?? []).some((f) => changed.has(f.path)));
-    if (hit) append("shown", { take: "" }, "stale");
-    else if (JSON.stringify([...next]) !== before) emit({ type: "state", state: state() });
+    const hits = fold
+      .showing()
+      .filter(
+        (id) =>
+          next.has(id) && (changed === undefined || (fold.take(id)?.take.files ?? []).some((f) => changed.has(f.path))),
+      );
+    for (const id of hits) append("shown", { take: "", run: fold.runOf(id) }, "stale");
+    if (hits.length === 0 && JSON.stringify([...next]) !== before) emit({ type: "state", state: state() });
   }
 
   // Recovery at start. No listener exists yet.
@@ -326,6 +332,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   // disk while Onsite was off is never served, also not for one frame.
   await checkStale();
   lastShown = fold.shown();
+  lastShowing = fold.showing();
 
   function openTake(id: unknown): Take {
     if (typeof id !== "string" || id === "") bad("name a take");
@@ -431,10 +438,11 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         append("wrote", p);
         emit({ type: "wrote", take: p.take, path: p.path, from: p.from, to: p.to });
         // The first write into take 1 shows it, so each next write lands in
-        // the page as it happens; not when the person showed a take meanwhile.
+        // the page as it happens; not when the person showed a take of this
+        // run, or its original, meanwhile. Other runs keep what they show.
         if (p.n === 1 && !a.autoShown && !a.personShowed) {
           a.autoShown = true;
-          append("shown", { take: p.take }, "run");
+          append("shown", { take: p.take, run: a.run }, "run");
         }
       },
       step: (p) => {
@@ -523,7 +531,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     const usage = o.res?.usage;
     if (a.timedOut) {
       append("failed", { id: a.run, reason: `The run took longer than ${Math.round(runTimeout / 60000)} minutes.` });
-      showOriginalAfterFailure(ids);
+      showOriginalAfterFailure(a.run);
     } else if (a.stopped || o.res?.stopped) {
       const p: LogPayloads["took"] = { id: a.run, reply: (o.res?.reply ?? "").trim(), takeIds: ids, stopped: true };
       if (usage) p.usage = usage;
@@ -532,7 +540,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     } else if (o.err !== undefined || !o.res) {
       const reason = o.err instanceof Error ? o.err.message : String(o.err ?? "the agent ended without a reply");
       append("failed", { id: a.run, reason: reason || "the agent failed" });
-      showOriginalAfterFailure(ids);
+      showOriginalAfterFailure(a.run);
     } else {
       const p: LogPayloads["took"] = { id: a.run, reply: o.res.reply.trim(), takeIds: ids };
       if (usage) p.usage = usage;
@@ -554,13 +562,12 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   function showFirstTake(a: Active, ids: TakeId[]): void {
     if (a.autoShown || a.personShowed || ids.length === 0) return;
     if (fold.take(ids[0]!)?.state !== "open" || stale.has(ids[0]!)) return;
-    append("shown", { take: ids[0]! }, "run");
+    append("shown", { take: ids[0]!, run: a.run }, "run");
   }
 
   /** A run that fails after its first write shows the original again; its takes stay open. */
-  function showOriginalAfterFailure(ids: TakeId[]): void {
-    const shown = fold.shown();
-    if (shown !== "" && ids.includes(shown)) append("shown", { take: "" }, "run");
+  function showOriginalAfterFailure(run: RunId): void {
+    if (fold.shownOf(run) !== "") append("shown", { take: "", run }, "run");
   }
 
   /**
@@ -694,14 +701,31 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       });
     },
 
-    async show(take) {
+    async show(take, run) {
       if (typeof take !== "string") bad('name a take, or "" for the original');
+      if (run !== undefined && (typeof run !== "string" || run === "")) bad("run must be a run ID");
       return serial(async () => {
         await settle();
-        if (take !== "") openTake(take);
+        if (take !== "") {
+          openTake(take);
+          // A take shows for its own run; the other runs keep what they show.
+          const of = fold.runOf(take);
+          if (active?.run === of) active.personShowed = true;
+          if (fold.shown() === take) return;
+          append("shown", { take, run: of }, "show");
+          return;
+        }
+        if (run !== undefined) {
+          if (!fold.ask(run)) throw new OnsiteError("not_found", `no run with the id ${run}`);
+          if (active?.run === run) active.personShowed = true;
+          if (fold.shownOf(run) === "") return;
+          append("shown", { take: "", run }, "show");
+          return;
+        }
+        // The original for every run.
         if (active) active.personShowed = true;
-        if (fold.shown() === take) return;
-        append("shown", { take }, "show");
+        if (fold.showing().length === 0) return;
+        append("shown", { take: "" }, "show");
       });
     },
 
@@ -722,18 +746,34 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
           }
           if (cur !== f.after) plan.push({ path: f.path, before: cur, after: f.after });
         }
-        // The working run's takes stay open: the run still writes them.
+        // The keep answers the ask of the kept take, and the asks of the
+        // takes it refined: their other takes go aside. Other asks keep
+        // their takes (T-019); a take that holds a kept file goes stale
+        // once the files land (T-014). The working run's takes stay open:
+        // the run still writes them.
+        const runs = new Set<RunId>();
+        const seen = new Set<TakeId>();
+        for (let id: TakeId | undefined = t.id; id && !seen.has(id); id = fold.take(id)?.take.base) {
+          seen.add(id);
+          runs.add(fold.runOf(id));
+        }
         const aside = fold
           .takeViews()
-          .filter((v) => v.state === "open" && v.id !== t.id && v.of !== active?.run)
+          .filter((v) => v.state === "open" && v.id !== t.id && runs.has(v.of) && v.of !== active?.run)
           .map((v) => v.id);
         const p: LogPayloads["changing"] = { id: newId("c"), kind: "keep", files: plan, takeId: t.id };
         if (aside.length > 0) p.aside = aside;
+        const kept = fold.runOf(t.id);
         return apply(p, () => {
-          // Stop serving the take before any file lands. When the page
-          // shows another take, that is a plain switch to the original.
-          const shown = fold.shown();
-          if (shown !== "") append("shown", { take: "" }, shown === t.id ? "keep" : "show");
+          // Stop serving the takes that the keep ends before any file
+          // lands. The runs it refined first, as a plain switch to the
+          // original; the kept take's run last, with no HMR round when it
+          // shows the kept take, since its files land on disk now.
+          for (const r of [...runs].filter((r) => r !== kept)) {
+            if (fold.shownOf(r) !== "") append("shown", { take: "", run: r }, "show");
+          }
+          const shown = fold.shownOf(kept);
+          if (shown !== "") append("shown", { take: "", run: kept }, shown === t.id ? "keep" : "show");
         });
       });
     },
@@ -783,7 +823,11 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         await settle();
         const id = newId("m");
         const stamp = { src: req.stamp.src, ...(typeof req.stamp.comp === "string" ? { comp: req.stamp.comp } : {}) };
-        const p: LogPayloads["comment"] = { id, text: req.text, stamp, take: fold.shown() };
+        // The take that serves the element's file, when one shows it; else
+        // the take shown last, as before T-019.
+        const file = parseStamp(stamp.src).file;
+        const serving = fold.showing().findLast((t) => (fold.take(t)?.take.files ?? []).some((f) => f.path === file));
+        const p: LogPayloads["comment"] = { id, text: req.text, stamp, take: serving ?? fold.shown() };
         if (context) p.context = context;
         append("comment", p);
         return { id };
@@ -807,10 +851,14 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
 
     shownFiles() {
       if (shownCache?.seq === fold.seq) return shownCache.files;
+      // The shown takes in run order: a newer run's version of a file wins,
+      // also when it deletes the file (the disk serves it then).
       const files = new Map<string, string>();
-      const shown = fold.shown();
-      if (shown !== "") {
-        for (const f of fold.take(shown)?.take.files ?? []) if (f.after !== null) files.set(f.path, f.after);
+      for (const id of fold.showing()) {
+        for (const f of fold.take(id)?.take.files ?? []) {
+          if (f.after === null) files.delete(f.path);
+          else files.set(f.path, f.after);
+        }
       }
       shownCache = { seq: fold.seq, files };
       return files;

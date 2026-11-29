@@ -73,6 +73,8 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
   const msgs: Msg[] = [];
   /** The script of the next ask. */
   let next: Script = takeOne;
+  /** Scripts by the ask's message, before `next`: the agent reads its script when a run starts. */
+  const byMessage: Record<string, Script> = {};
   let take1 = "";
 
   beforeAll(async () => {
@@ -84,7 +86,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     }
     core = await createCore({
       root,
-      agent: new FakeAgent(() => next),
+      agent: new FakeAgent((ask) => byMessage[ask.message] ?? next),
       makeTools: createTools,
       version: "9.9.9",
       model: "claude-plugin",
@@ -168,7 +170,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     const before = snapshot(join(root, "src"));
     msgs.length = 0;
     const out = await ok<{ take: string; files: string[] }>(post("show", { take: "" }));
-    expect(out).toEqual({ take: "", files: ["src/Card.tsx", "src/styles.css"] });
+    expect(out).toEqual({ take: "", showing: [], files: ["src/Card.tsx", "src/styles.css"] });
     await until("the update", () => hmr().length > 0);
     expect(paths()).toEqual(["/src/Card.tsx", "/src/styles.css"]);
     expect(hmr()).toHaveLength(1);
@@ -445,6 +447,71 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     expect(core.state().takes.find((t) => t.id === take3)?.stale).toEqual(["src/Card.tsx"]);
     expect(await code("/src/Card.tsx")).toContain("By hand");
     expect(await code("/src/styles.css")).not.toContain("blue");
+  });
+
+  it("serves the takes of two asks at once, and switches one ask with an update of its files only (T-019)", async () => {
+    // Ask A works; ask B waits in the queue, so it starts from the disk.
+    byMessage.A = {
+      steps: [
+        { wait: 150 },
+        { tool: "src_edit", input: { path: "src/Other.tsx", old: "<p>Other</p>", new: "<p>Other A</p>" } },
+        { tool: "src_edit", input: { path: "src/styles.css", old: "red", new: "green" } },
+      ],
+    };
+    byMessage.B = {
+      steps: [
+        { tool: "src_edit", input: { path: "src/Note.tsx", old: "Note</aside>", new: "Note B</aside>" } },
+        { tool: "src_edit", input: { path: "src/styles.css", old: "red", new: "purple" } },
+      ],
+    };
+    const a = await ok<{ run: string }>(post("ask", { message: "A", context }));
+    const b = await ok<{ run: string; queued?: number }>(post("ask", { message: "B", context }));
+    expect(b.queued).toBe(1);
+    await until("both runs", () => core.state().running === "" && core.state().showing.length === 2);
+    await new Promise((r) => setTimeout(r, 300));
+    const [a1, b1] = [`${a.run}-1`, `${b.run}-1`];
+    expect(core.state().showing).toEqual([a1, b1]);
+    expect(await code("/src/Other.tsx")).toContain("Other A");
+    expect(await code("/src/Note.tsx")).toContain("Note B");
+    // Both change the style: the newer ask's version shows, and the older take says so.
+    expect(await code("/src/styles.css")).toContain("purple");
+    expect(core.state().takes.find((t) => t.id === a1)?.covered).toEqual([{ path: "src/styles.css", by: b1 }]);
+
+    // The original for ask B only: one update with B's files, and A's style shows.
+    msgs.length = 0;
+    const out = await ok<{ showing: string[]; files: string[] }>(post("show", { take: "", run: b.run }));
+    expect(out).toEqual({ take: a1, showing: [a1], files: ["src/Note.tsx", "src/styles.css"] });
+    await until("the update", () => hmr().length > 0);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(hmr()).toHaveLength(1);
+    expect(paths()).toEqual(["/src/Note.tsx", "/src/styles.css"]);
+    expect(await code("/src/styles.css")).toContain("green");
+    expect(await code("/src/Other.tsx")).toContain("Other A");
+
+    // Ask B's take again: the same two files, nothing of ask A.
+    msgs.length = 0;
+    await ok(post("show", { take: b1 }));
+    await until("the update", () => hmr().length > 0);
+    expect(paths()).toEqual(["/src/Note.tsx", "/src/styles.css"]);
+    expect(await code("/src/styles.css")).toContain("purple");
+
+    // A bad run is refused.
+    expect((await post("show", { take: "", run: 3 })).status).toBe(400);
+
+    // Keep A's take. B's take holds the style too, so it goes stale and
+    // gives way: the page gets A's files and B's original in one round.
+    await new Promise((r) => setTimeout(r, 200));
+    msgs.length = 0;
+    await ok(post("keep", { take: a1 }));
+    expect(readFileSync(join(root, "src/styles.css"), "utf8")).toContain("green");
+    expect(core.state().showing).toEqual([]);
+    expect(core.state().takes.find((t) => t.id === b1)).toMatchObject({ state: "open", stale: ["src/styles.css"] });
+    await until("the keep's update", () => hmr().length > 0, 8000);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(hmr(), JSON.stringify(hmr())).toHaveLength(1);
+    expect(paths()).toEqual(["/src/Note.tsx", "/src/Other.tsx", "/src/styles.css"]);
+    expect(await code("/src/styles.css")).toContain("green");
+    expect(await code("/src/Note.tsx")).not.toContain("Note B");
   });
 
   it("serves the overlay entry through Vite's own module pipeline in source mode", async () => {

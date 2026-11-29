@@ -637,6 +637,7 @@ describe("a stale take", () => {
   const goStale = (s: ThreadState) => {
     s.takes[1]!.stale = ["src/pages/Invoices.tsx"];
     s.shown = "";
+    s.showing = [];
   };
   const TOAST = "Take 2 was made on an older version of Invoices.tsx, so Onsite shows the original.";
 

@@ -369,6 +369,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .seg button.stale { opacity: .5; }
 .seg button.stale[aria-pressed="true"] { opacity: .7; }
 .seg.dim button[aria-pressed="true"] { background: transparent; box-shadow: inset 0 0 0 1px var(--os-line); color: var(--os-ink); }
+/* A newer ask's shown take holds a file of this take (T-019). */
+.covered { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 180px; padding: 0 4px; font-size: 11.5px;
+  font-weight: 500; color: var(--os-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+.covered svg { flex: 0 0 auto; }
 
 /* Composer */
 .composer { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 14px; border-top: 1px solid var(--os-line); background: var(--os-surface); }
