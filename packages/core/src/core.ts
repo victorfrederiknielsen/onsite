@@ -184,6 +184,23 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     );
   }
 
+  /**
+   * The shown takes that serve these files, in run order. A file's take is
+   * the newest shown take that holds it; an older take that holds it too is
+   * covered and serves nothing (T-019). A file that no shown take holds adds
+   * none.
+   */
+  function servers(files: readonly string[]): TakeId[] {
+    const showing = fold.showing();
+    const holds = (t: TakeId, file: string) => (fold.take(t)?.take.files ?? []).some((f) => f.path === file);
+    const found = new Set<TakeId>();
+    for (const file of files) {
+      const t = file === "" ? undefined : showing.findLast((x) => holds(x, file));
+      if (t) found.add(t);
+    }
+    return showing.filter((t) => found.has(t));
+  }
+
   /** Logs one event, folds it, and tells the listeners: state, then shown when what the app shows changed. */
   function append<T extends LogType>(type: T, payload: LogPayloads[T], reason: ShownReason = "show"): void {
     fold.apply(log.append(type, payload));
@@ -580,15 +597,21 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     if (queued && waiting.length >= MAX_QUEUE) {
       throw new OnsiteError("busy", `${MAX_QUEUE} asks wait already; wait for one to start, or cancel one`);
     }
-    // An ask builds on the take that shows (or the one it names). An ask
-    // that waits builds only on a take of a finished run: the working run's
-    // takes and those of other waiting asks are not done yet (T-021).
-    const wanted = fromDisk ? undefined : req.base || fold.shown() || undefined;
+    // An ask that waits builds only on a take of a finished run: the working
+    // run's takes and those of other waiting asks are not done yet (T-021).
     const unfinished = new Set([...(active ? [active.run] : []), ...waiting.map((w) => w.run)]);
-    const baseId =
-      wanted && queued && !(fold.take(wanted)?.state === "open" && !unfinished.has(fold.take(wanted)!.view.of))
-        ? undefined
-        : wanted;
+    const usable = (id: TakeId) => fold.take(id)?.state === "open" && !unfinished.has(fold.take(id)!.view.of);
+    // An ask builds on the take it names. Else on the shown take that serves
+    // the selected elements' files, the newest when they show takes of more
+    // than one ask (T-022); when only unfinished runs serve them, it starts
+    // from the disk. When no shown take serves them, on the take shown last.
+    // The overlay picks by the same rule (overlay/src/base.ts; ADR 0007).
+    let wanted: TakeId | undefined;
+    if (!fromDisk) {
+      const serving = req.base ? [] : servers(req.context.selection.map((s) => parseStamp(s.src).file));
+      wanted = req.base || (serving.length > 0 ? serving.findLast(usable) : fold.shown() || undefined);
+    }
+    const baseId = wanted && queued && !usable(wanted) ? undefined : wanted;
     let base: Take | undefined;
     if (baseId) {
       const t = fold.take(baseId);
@@ -825,8 +848,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         const stamp = { src: req.stamp.src, ...(typeof req.stamp.comp === "string" ? { comp: req.stamp.comp } : {}) };
         // The take that serves the element's file, when one shows it; else
         // the take shown last, as before T-019.
-        const file = parseStamp(stamp.src).file;
-        const serving = fold.showing().findLast((t) => (fold.take(t)?.take.files ?? []).some((f) => f.path === file));
+        const serving = servers([parseStamp(stamp.src).file])[0];
         const p: LogPayloads["comment"] = { id, text: req.text, stamp, take: serving ?? fold.shown() };
         if (context) p.context = context;
         append("comment", p);

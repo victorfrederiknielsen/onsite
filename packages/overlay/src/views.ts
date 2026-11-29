@@ -5,6 +5,7 @@
 
 import type { ChangedFile, Entry } from "@onsite/core";
 import { MAX_QUEUE } from "@onsite/core";
+import { baseWords } from "./base.ts";
 import { altKey, h, isMac, svg } from "./dom.ts";
 import { type FrameActions, renderTakeSwitch, showingOf } from "./frames.ts";
 import { ICONS, mark } from "./icons.ts";
@@ -797,16 +798,19 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
 
 function renderComposer(o: Overlay): HTMLElement {
   const commenting = o.mode === "comment";
-  const shown = o.shownTake();
+  // The take that the ask builds on: the one that serves the selection, else the take shown last (T-022).
+  const base = o.basePick();
   const running = Boolean(o.thread.running);
+  const asks = o.thread.entries.filter((e) => e.who === "person").map((e) => e.id);
+  const onBase = (queued: boolean) => (base ? baseWords(base, nameIn(o, base.take.id), asks, queued) : "");
   const ta = o.textarea;
   if (ta.value !== o.draft) ta.value = o.draft;
   ta.placeholder = commenting
     ? o.commentTarget
       ? "Write the comment"
       : "Click an element on the page to comment on it"
-    : shown
-      ? `Refine ${nameIn(o, shown.id)}, or ask for something else`
+    : base
+      ? `Refine ${nameIn(o, base.take.id)}, or ask for something else`
       : "Say what to change";
   ta.setAttribute("aria-label", commenting ? "Comment" : "Message to Onsite");
   ta.disabled = commenting && !o.commentTarget;
@@ -851,11 +855,11 @@ function renderComposer(o: Overlay): HTMLElement {
         : running
           ? o.queueFull()
             ? `${MAX_QUEUE} asks wait already`
-            : o.baseTake()
-              ? `${send} to queue · it builds on ${nameIn(o, o.baseTake()!.id)}`
+            : base
+              ? `${send} to queue · ${onBase(true)}`
               : `${send} to queue · it starts when the run before it ends`
-          : shown
-            ? `On ${nameIn(o, shown.id)}`
+          : base
+            ? onBase(false)
             : `${send} to send`;
 
   const takes = h(

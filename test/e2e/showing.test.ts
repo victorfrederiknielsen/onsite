@@ -1,8 +1,9 @@
 // Two asks on different elements show a take each, at the same time, in a
 // real Chrome (T-019). The second ask waits in the queue while the first
 // works, so each starts from the disk. Each frame's bar toggles Original
-// for its own ask. The fake agent writes the takes; nothing leaves this
-// machine.
+// for its own ask. A third ask on the first ask's element builds on the
+// first ask's take (T-022). The fake agent writes the takes; nothing leaves
+// this machine.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -129,6 +130,39 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
     // Nothing reached the disk, and the page logged no error.
     expect(readFileSync(join(app.root, PAGE), "utf8")).toContain("<h1>New customer</h1>");
     expect(readFileSync(join(app.root, FORM), "utf8")).toContain(">Save customer<");
+    expect(errors).toEqual([]);
+  });
+
+  it("builds a new ask on the take of the selected element's ask, not on the take shown last (T-022)", async () => {
+    // Both asks show their take again; the second ask's take shows last.
+    const [first, second] = (await state()).takes.map((t) => t.id);
+    await route(page, "POST", "show", { take: second });
+    await save("Create customer");
+    expect(await state()).toMatchObject({ showing: [first, second], shown: second });
+
+    // A third ask on the heading: its file is in the first ask's take only.
+    app.script({
+      steps: [
+        { tool: "src_edit", input: { path: PAGE, old: "<h1>Add a customer</h1>", new: "<h1>Add a new customer</h1>" } },
+      ],
+      reply: "Done.",
+    });
+    await page.click("h1", { modifiers: ["Alt"] });
+    await expect.poll(() => o("[data-quick] .hint").textContent()).toBe("On Take 1 · ask 1");
+    await o("[data-quick] textarea").fill("Say it is new");
+    await o("[data-quick] [data-send]").click();
+
+    // The edit finds the first ask's heading, and the second ask's button stays.
+    await h1("Add a new customer");
+    expect((await page.textContent("button[type=submit]"))?.trim()).toBe("Create customer");
+    await expect.poll(async () => (await state()).running).toBe("");
+    const asked = readFileSync(join(app.root, ".onsite", "log.jsonl"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as { type: string; payload: { base?: string } })
+      .filter((e) => e.type === "asked");
+    expect(asked.map((e) => e.payload.base)).toEqual([undefined, undefined, first]);
+    expect(readFileSync(join(app.root, PAGE), "utf8")).toContain("<h1>New customer</h1>");
     expect(errors).toEqual([]);
   });
 });

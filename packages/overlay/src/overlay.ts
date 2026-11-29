@@ -24,6 +24,7 @@ import type {
   ThreadState,
 } from "@onsite/core";
 import { MAX_QUEUE, MAX_TAKES, SRC_ATTR } from "@onsite/core";
+import { type Base, pickBase } from "./base.ts";
 import { type Client, type Connection, connect, type HotLike, httpClient, viteHot } from "./client.ts";
 import { pageContext } from "./context/index.ts";
 import {
@@ -1244,15 +1245,21 @@ export class Overlay {
   }
 
   /**
-   * The take that the next ask builds on: the shown take. An ask that waits
-   * in the queue builds only on a take of a finished run (T-021): not on the
-   * working run's take, nor on a take of an ask that waits.
+   * The take that the next ask builds on, and the number of asks whose
+   * shown takes serve the selected elements (base.ts, pickBase): the shown
+   * take that serves their files, else the take shown last (T-022). An ask
+   * that waits in the queue builds only on a take of a finished run (T-021).
    */
+  basePick(): Base | undefined {
+    return pickBase(
+      this.thread,
+      this.pins.map((el) => el.getAttribute(SRC_ATTR) ?? ""),
+    );
+  }
+
+  /** The take that the next ask builds on (basePick), or undefined to start from the disk. */
   baseTake(): TakeView | undefined {
-    const t = this.shownTake();
-    if (t?.state !== "open") return undefined;
-    if (t.of === this.thread.running || this.thread.queue?.includes(t.of)) return undefined;
-    return t;
+    return this.basePick()?.take;
   }
 
   /** True when the composer can send: while a run works, the ask waits in the queue (T-016). */
@@ -1279,7 +1286,8 @@ export class Overlay {
   async ask(message: string, count: number, comments: CommentId[] = []): Promise<boolean> {
     if (this.busy || this.queueFull()) return false;
     const context = pageContext(this.pins, { host: this.host, scheme: this.pageScheme });
-    // An ask that waits starts from the files on disk; the core takes no base for it.
+    // The take that serves the selection, else the take shown last (T-022).
+    // With none, the ask starts from the files on disk.
     const base = this.baseTake();
     this.busy = "ask";
     this.render();
