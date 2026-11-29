@@ -6,6 +6,7 @@
       "!**/dist",
       "!**/node_modules",
       "!**/.onsite",
+      "!**/.pack",
       "!**/*.dc.html",
       "!design",
       "!**/*.md",

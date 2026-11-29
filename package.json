@@ -23,7 +23,9 @@
     "test": "vitest run",
     "dev": "npm run dev -w examples/react-app",
     "reset": "npm run reset -w examples/react-app",
-    "dev:overlay": "vite packages/overlay/dev"
+    "dev:overlay": "vite packages/overlay/dev",
+    "release:pack": "node packages/vite/scripts/pack.mjs",
+    "check:pack": "node packages/vite/scripts/smoke.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

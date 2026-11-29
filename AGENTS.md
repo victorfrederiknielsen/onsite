@@ -48,6 +48,8 @@ Line: **"Onsite: design in your running app."**
 - `npm run check` runs every check.
 - `npm run dev` starts the example app with Onsite.
 - `npm run dev:overlay` starts the overlay alone, against the fake server.
+- `npm run release:pack` builds and packs `@onsite/vite` into `packages/vite/.pack/`. A plain `npm pack` in `packages/vite` refuses: it would pack the source form.
+- `npm run check:pack` packs the plugin, installs the tarball offline into a fresh Vite and React app, and checks the overlay, a stamp and a route. Run it before a publish.
 
 ## Source of the design
 

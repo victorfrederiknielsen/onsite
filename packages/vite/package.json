@@ -16,8 +16,7 @@
   ],
   "scripts": {
     "build": "npm run build -w @onsite/overlay && tsdown",
-    "prepack": "npm run build && node scripts/manifest.mjs publish",
-    "postpack": "node scripts/manifest.mjs restore",
+    "prepack": "node scripts/pack.mjs --guard",
     "postinstall": "node scripts/vite6.mjs"
   },
   "engines": {
