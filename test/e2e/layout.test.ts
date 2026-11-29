@@ -5,7 +5,9 @@
 // chat opens), lets a streamed write land and flash, holds Alt and opens a
 // version menu. It compares every stamped element's box and the page's
 // scroll size, with the flash on and with the Alt view on, to those after
-// the overlay's host is removed.
+// the overlay's host is removed. A second test checks that the hold-Alt
+// labels of three groups that start in one card never overlap each other
+// or the elements they name (T-010).
 
 import type { FlashEvent } from "@onsite/core";
 import type { Browser } from "playwright-core";
@@ -99,5 +101,56 @@ describe.skipIf(!chrome)("the overlay and the app's layout (real Chrome)", () =>
     expect(flash).toEqual(off);
     expect(alt).toEqual(off);
     expect(await page.evaluate(() => (window as unknown as { __changed: string[] }).__changed)).toEqual([]);
+  });
+
+  it("keeps the hold-Alt labels of three groups that start in one card apart and off their elements (T-010)", async () => {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    await watchPage(page);
+    await page.goto(`${app.url}/#/projects`);
+    await page.waitForSelector(".cards .budget-amounts");
+    await page.locator(HOST).waitFor({ state: "attached" });
+
+    // Three groups of takes, as in the T-005 run: two on the budget block, one on its amounts.
+    // Each stamp marks that element in every card, so each group starts in the first card.
+    const stamp = (sel: string) => page.locator(sel).first().getAttribute("data-onsite-src");
+    const budget = await stamp(".cards .budget");
+    const amounts = await stamp(".cards .budget-amounts");
+    expect(budget && amounts).toBeTruthy();
+    const marks = {
+      shown: "",
+      groups: [
+        { takes: ["r1-1"], stamps: [budget], selectors: [] },
+        { takes: ["r2-1", "r2-2"], stamps: [], selectors: [".budget"] },
+        { takes: ["r1-1", "r2-1", "r2-2"], stamps: [amounts], selectors: [] },
+      ],
+    };
+    await page.route("**/__onsite/marks*", (r) =>
+      r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(marks) }),
+    );
+
+    await page.keyboard.down("Alt");
+    await expect.poll(() => page.locator(`${HOST} .altlabel:visible`).count()).toBe(3);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const seen = await page.evaluate((h) => {
+      const box = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      };
+      const labels = [...document.querySelector(h)!.shadowRoot!.querySelectorAll(".altlabel")].map(box);
+      // The first element on screen of each group, in the groups' order.
+      const first = (sel: string) => box(document.querySelector(`.cards ${sel}`)!);
+      return { labels, anchors: [first(".budget"), first(".budget"), first(".budget-amounts")] };
+    }, HOST);
+    await page.keyboard.up("Alt");
+    await page.close();
+
+    type R = { left: number; top: number; right: number; bottom: number };
+    const hit = (a: R, b: R) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const { labels, anchors } = seen;
+    expect(labels).toHaveLength(3);
+    // No two labels overlap.
+    for (const [i, a] of labels.entries()) for (const b of labels.slice(i + 1)) expect(hit(a, b)).toBe(false);
+    // No label covers the element it names: each sits outside its outline.
+    for (const [i, a] of labels.entries()) expect(hit(a, anchors[i]!)).toBe(false);
   });
 });

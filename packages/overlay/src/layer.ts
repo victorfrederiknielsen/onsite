@@ -16,6 +16,8 @@ import {
   clearOf,
   type FrameActions,
   type FrameRun,
+  type LabelAsk,
+  labelSpots,
   renderFoldTag,
   renderFrameBar,
   renderQueueTag,
@@ -480,34 +482,52 @@ export class PageLayer {
     this.act.positioned?.();
   }
 
+  /**
+   * Puts each group's label beside the group's first element on screen
+   * (frames.ts, labelSpots): outside the outline, and never on another
+   * label. The version menu opens under its label.
+   */
   private positionAlt(rect: (el: Element) => DOMRect) {
-    const placed: Array<{ left: number; top: number; right: number }> = [];
     let menuAt: { left: number; top: number } | null = null;
     const open = this.read().altMenu;
+    const pad = 4;
+    const outline = (r: DOMRect): Box => ({
+      left: r.left - pad,
+      top: r.top - pad,
+      width: r.width + pad * 2,
+      height: r.height + pad * 2,
+    });
+    const asks: LabelAsk[] = [];
+    const shown: typeof this.altGroups = [];
     for (const g of this.altGroups) {
       // The group's first element on screen: top first, then left.
       let first: DOMRect | null = null;
+      const own: Box[] = [];
       for (const el of g.els) {
         const r = rect(el);
         if (!shows(r)) continue;
+        own.push(outline(r));
         if (!first || r.top < first.top - 1 || (Math.abs(r.top - first.top) <= 1 && r.left < first.left)) first = r;
       }
       g.label.hidden = !first;
       if (!first) continue;
-      const w = g.label.offsetWidth || 160;
-      const left = Math.max(2, Math.min(first.right + 4 - w, innerWidth - w - 2));
-      let top = first.top - 34 < 2 ? first.top + 6 : first.top - 34;
-      // Move down past labels already placed on the same spot.
-      for (
-        let k = 0;
-        k < 8 && placed.some((p) => Math.abs(p.top - top) < 26 && left < p.right && left + w > p.left);
-        k++
-      )
-        top += 28;
-      placed.push({ left, top, right: left + w });
-      g.label.style.left = `${left}px`;
-      g.label.style.top = `${top}px`;
-      if (g.key === open) menuAt = { left: left + w - 220, top: top + 28 };
+      asks.push({
+        anchor: outline(first),
+        own,
+        size: { w: g.label.offsetWidth || 160, h: g.label.offsetHeight || 24 },
+      });
+      shown.push(g);
+    }
+    const v = {
+      w: document.documentElement.clientWidth || innerWidth,
+      h: document.documentElement.clientHeight || innerHeight,
+    };
+    const spots = labelSpots(asks, v);
+    for (const [i, g] of shown.entries()) {
+      const at = spots[i]!;
+      g.label.style.left = `${at.left}px`;
+      g.label.style.top = `${at.top}px`;
+      if (g.key === open) menuAt = { left: at.left + at.width - 220, top: at.top + at.height + 4 };
     }
     if (this.menu) {
       this.menu.hidden = !menuAt;
