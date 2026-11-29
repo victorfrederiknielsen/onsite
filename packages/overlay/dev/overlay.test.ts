@@ -43,6 +43,12 @@ function mount(initial?: ThreadState, pace = 2) {
 const $ = (sel: string) => o!.shadow.querySelector<HTMLElement>(sel);
 const $$ = (sel: string) => [...o!.shadow.querySelectorAll<HTMLElement>(sel)];
 const button = (text: string) => $$("button").find((b) => b.textContent?.trim() === text);
+/** True when a composer button cannot act now. It is aria-disabled, so it keeps the focus and its tooltip (T-025). */
+const off = (sel: string) => $(sel)?.getAttribute("aria-disabled") === "true";
+/** A composer icon button's name: its aria-label (T-025). */
+const named = (sel: string) => $(sel)?.getAttribute("aria-label");
+/** The second line of a composer button's tooltip: what it acts on, or why it cannot act now (T-025). */
+const more = (sel: string) => $(sel)?.dataset.tipMore ?? "";
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -240,18 +246,24 @@ describe("the overlay", () => {
     mount();
     o!.setOpen(true);
     o!.togglePin(document.querySelector("h1")!);
-    const pin = () => $("[data-panel] [data-pin-comment]") as HTMLButtonElement;
-    expect(pin().textContent).toBe("Pin as comment");
+    const PIN = "[data-panel] [data-pin-comment]";
+    const pin = () => $(PIN) as HTMLButtonElement;
+    // An icon only, named by its aria-label and its tooltip (T-025).
+    expect(pin().textContent).toBe("");
+    expect(named(PIN)).toBe("Pin as comment");
+    expect(pin().dataset.tip).toBe("Pin as comment");
     expect(pin().querySelector("svg")).not.toBeNull();
-    expect(pin().classList.contains("ghost")).toBe(true);
-    // It needs text.
-    expect(pin().disabled).toBe(true);
+    expect(pin().classList.contains("ib")).toBe(true);
+    // It needs text: a click before that does nothing.
+    expect(off(PIN)).toBe(true);
+    pin().click();
+    expect(fake.state.comments).toHaveLength(0);
     o!.textarea.value = "Count only published projects.";
     o!.textarea.dispatchEvent(new Event("input"));
-    expect(pin().disabled).toBe(false);
-    expect(pin().title).toContain("Pin this note on Projects");
+    expect(off(PIN)).toBe(false);
+    expect(more(PIN)).toContain("Pins on Projects");
     // Pin as comment sits left of Send.
-    const acts = [...$("[data-panel] .acts")!.children];
+    const acts = [...$("[data-panel] .tools")!.children];
     expect(acts.indexOf(pin())).toBe(acts.indexOf($("[data-panel] [data-send]")!) - 1);
     pin().click();
     await until(() => fake.state.comments.length === 1 && !o!.busy);
@@ -275,31 +287,103 @@ describe("the overlay", () => {
     o!.togglePin(document.querySelector("h1")!);
     o!.textarea.value = "Too loud";
     o!.textarea.dispatchEvent(new Event("input"));
-    expect($(".composer .hint")?.textContent).toContain("pins on ProjectCard");
-    expect($("[data-pin-comment]")?.title).toContain("Pins on ProjectCard");
+    expect(more("[data-pin-comment]")).toBe("Pins on ProjectCard, the first selected element. It starts no run.");
     await o!.pinComment();
     expect(fake.state.comments.map((c) => c.stamp.src)).toEqual([PAGE_STAMPS.card]);
   });
 
   const mac = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const keys = (sel: string) => $(sel)?.dataset.tipKeys;
 
-  it("names both shortcuts in the composer's hint (T-018)", () => {
+  it("has no hint line: the tooltips name the shortcuts (T-025)", () => {
     mount();
     o!.setOpen(true);
-    expect($(".composer .hint")?.textContent).toBe(mac() ? "⌘↵ send · ⌥↵ pin" : "Ctrl+↵ send · Alt+↵ pin");
+    expect($(".composer .hint")).toBeNull();
+    expect($(".composer")?.textContent).not.toMatch(/send|↵/);
+    expect(named("[data-send]")).toBe("Send");
+    expect(keys("[data-send]")).toBe(mac() ? "⌘ ↵" : "Ctrl ↵");
+    expect(keys("[data-pin-comment]")).toBe(mac() ? "⌥ ↵" : "Alt ↵");
+    expect($("[data-pin-comment]")?.getAttribute("aria-keyshortcuts")).toBe("Alt+Enter");
+    // Every icon button has a name and a tooltip.
+    for (const b of $$(".composer .ib")) {
+      expect(b.getAttribute("aria-label")).toBeTruthy();
+      expect(b.dataset.tip).toBe(b.getAttribute("aria-label"));
+    }
   });
 
-  it("names both shortcuts in the composer's hint while a run works (T-018)", async () => {
-    const [send, pin] = mac() ? ["⌘↵", "⌥↵"] : ["Ctrl+↵", "Alt+↵"];
+  it("shows Stop and Queue while a run works, with the shortcut in Queue's tooltip (T-018, T-025)", async () => {
     const s = emptyState();
     s.entries = [{ id: "r1", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Long" }];
     s.running = "r1";
     mount(s);
     o!.setOpen(true);
-    await until(() => $("[data-send]")?.textContent === "Queue");
-    expect($(".composer .hint")?.textContent).toBe(
-      `${send} queue · ${pin} pin · it starts when the run before it ends`,
-    );
+    await until(() => named("[data-send]") === "Queue");
+    expect(named("[data-stop]")).toBe("Stop");
+    expect(keys("[data-send]")).toBe(mac() ? "⌘ ↵" : "Ctrl ↵");
+    expect(more("[data-send]")).toBe("Waits its turn: it starts when the run before it ends");
+    // The order: Takes, Pin as comment, Stop, Queue.
+    expect($$("[data-panel] .tools > button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Takes to make: 1",
+      "Pin as comment",
+      "Stop",
+      "Queue",
+    ]);
+  });
+
+  it("shows the composer's tooltip on hover and on keyboard focus, and points the button at it (T-025)", async () => {
+    mount();
+    o!.setOpen(true);
+    o!.togglePin(document.querySelector("h1")!);
+    // A render puts new buttons in place, so always look the button up again.
+    const pin = () => $("[data-pin-comment]")!;
+    const tip = $("[data-icontip]")!;
+    const pointer = (type: string) =>
+      pin().dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse" }));
+    expect(tip.hidden).toBe(true);
+    pointer("pointerover");
+    await until(() => !tip.hidden);
+    expect(tip.getAttribute("role")).toBe("tooltip");
+    expect(tip.textContent).toContain("Pin as comment");
+    expect(tip.textContent).toContain("Pins on Projects");
+    expect([...tip.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual(mac() ? ["⌥", "↵"] : ["Alt", "↵"]);
+    expect(pin().getAttribute("aria-describedby")).toBe(tip.id);
+    pointer("pointerout");
+    expect(tip.hidden).toBe(true);
+    expect(pin().getAttribute("aria-describedby")).toBeNull();
+    // After a render the tooltip stays, on the new button.
+    pointer("pointerover");
+    await until(() => !tip.hidden);
+    o!.render();
+    expect(tip.hidden).toBe(false);
+    expect(pin().getAttribute("aria-describedby")).toBe(tip.id);
+    pointer("pointerout");
+    expect(tip.hidden).toBe(true);
+    // Keyboard focus shows it at once, and the button keeps the focus through a render.
+    const send = $("[data-send]")!;
+    vi.spyOn(send, "matches").mockReturnValue(true);
+    send.focus();
+    expect(tip.hidden).toBe(false);
+    expect(tip.textContent).toContain("Send");
+    o!.render();
+    expect(o!.shadow.activeElement?.hasAttribute("data-send")).toBe(true);
+  });
+
+  it("steps the takes 1, 2, 3, 1 on one button with a count badge (T-025)", () => {
+    mount();
+    o!.setOpen(true);
+    const takes = () => $("[data-panel] [data-takes]")!;
+    expect(takes().querySelector(".tbadge")?.textContent).toBe("×1");
+    expect(named("[data-takes]")).toBe("Takes to make: 1");
+    takes().click();
+    expect(o!.count).toBe(2);
+    expect(takes().dataset.n).toBe("2");
+    expect(takes().querySelector(".tbadge")?.textContent).toBe("×2");
+    expect(takes().classList.contains("bump")).toBe(true);
+    takes().click();
+    expect(o!.count).toBe(3);
+    takes().click();
+    expect(o!.count).toBe(1);
+    expect(more("[data-takes]")).toBe("Click for 2");
   });
 
   it("pins while a run works: a comment starts no run and never queues (T-018)", async () => {
@@ -308,11 +392,11 @@ describe("the overlay", () => {
     s.running = "r1";
     mount(s);
     o!.setOpen(true);
-    await until(() => $("[data-send]")?.textContent === "Queue");
+    await until(() => named("[data-send]") === "Queue");
     o!.togglePin(document.querySelector("h1")!);
     o!.textarea.value = "Later";
     o!.textarea.dispatchEvent(new Event("input"));
-    expect(($("[data-pin-comment]") as HTMLButtonElement).disabled).toBe(false);
+    expect(off("[data-pin-comment]")).toBe(false);
     $("[data-pin-comment]")!.click();
     await until(() => fake.state.comments.length === 1 && !o!.busy);
     expect(fake.state.queue ?? []).toHaveLength(0);
@@ -324,7 +408,8 @@ describe("the overlay", () => {
     o!.setOpen(true);
     o!.textarea.value = "A note";
     o!.textarea.dispatchEvent(new Event("input"));
-    expect(($("[data-pin-comment]") as HTMLButtonElement).disabled).toBe(true);
+    expect(off("[data-pin-comment]")).toBe(true);
+    expect(more("[data-pin-comment]")).toBe("Choose an element to pin a comment on it");
     o!.textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true }));
     expect($(".toast")?.textContent).toContain("Choose an element first");
     expect(o!.textarea.value).toBe("A note");
@@ -1028,8 +1113,8 @@ describe("two asks that show a take each (T-019)", () => {
 
   describe("a new ask (T-022)", () => {
     const el = (stamp: string) => document.querySelector<HTMLElement>(`[data-onsite-src="${stamp}"]`)!;
-    /** The hint's words about the base, after the two shortcuts (T-018). */
-    const hint = () => $(".composer .hint")?.textContent?.replace(/^.+? send · .+? pins? (on \S+ )?· /, "");
+    /** The words about the base, in the Send or Queue tooltip (T-025). */
+    const hint = () => more("[data-send]");
     /** Sends an ask and returns the base it named. */
     const sendBase = async () => {
       const ask = vi.spyOn(fake.routes, "POST ask");
@@ -1079,7 +1164,7 @@ describe("two asks that show a take each (T-019)", () => {
       s.entries = s.entries.filter((e) => !(e.id === "r2" && e.who === "agent"));
       mount(s);
       o!.setOpen(true);
-      await until(() => $("[data-send]")?.textContent === "Queue");
+      await until(() => named("[data-send]") === "Queue");
       // The title shows the working run's take: the queued ask starts from the disk.
       o!.togglePin(el(PAGE_STAMPS.title));
       expect(hint()).toContain("it starts when the run before it ends");
@@ -1351,11 +1436,24 @@ describe("the quick chat", () => {
     expect(o!.open).toBe(false);
     expect(o!.quick).toBe(true);
     expect($("[data-panel]")).toBeNull();
-    expect($("[data-quick] .composer .chip")?.textContent).toContain("1 ·");
+    // One element and no comment: no tab and no chip; the label names the target (T-025).
+    expect($("[data-quick] [data-tab]")).toBeNull();
+    expect($$("[data-quick] .chip")).toHaveLength(0);
+    expect(o!.textarea.getAttribute("aria-label")).toBe("Message to Onsite about ProjectCard");
+    expect(more("[data-quick] [data-pin-comment]")).toBe("Pins on ProjectCard. It starts no run.");
     // The quick chat is the panel's composer: the same textarea, takes and Send.
     expect($("[data-quick] textarea")).toBe(o!.textarea);
-    expect($('[data-quick] [aria-label="Takes to make"]')).not.toBeNull();
+    expect($("[data-quick] [data-takes]")).not.toBeNull();
     expect($("[data-quick] [data-send]")).not.toBeNull();
+    expect(o!.textarea.placeholder).toBe("Say what to change");
+    // No Open in the chat and no Close button: Esc, a click outside, ⌘⇧↵ and a double tap of Alt do that.
+    expect($("[data-quick-expand]")).toBeNull();
+    expect($("[data-quick-close]")).toBeNull();
+    expect($$("[data-quick] button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Takes to make: 1",
+      "Pin as comment",
+      "Send",
+    ]);
     await sleep(0);
     expect(o!.shadow.activeElement).toBe(o!.textarea);
   });
@@ -1364,11 +1462,42 @@ describe("the quick chat", () => {
     mount();
     altClick(budget());
     altClick(document.querySelector("h1")!);
-    expect($$("[data-quick] .chip")).toHaveLength(2);
+    // Two elements: their chips ride on the tab, each with an icon and an ×.
+    expect($$("[data-quick] [data-tab] .chip")).toHaveLength(2);
+    expect($("[data-quick] .chip svg")).not.toBeNull();
+    expect(o!.textarea.getAttribute("aria-label")).toBe("Message to Onsite about ProjectCard and 1 more element");
+    $('[data-quick] [aria-label="Leave out element 2"]')!.click();
+    expect(o!.pins).toHaveLength(1);
+    expect($("[data-quick] [data-tab]")).toBeNull();
+    altClick(document.querySelector("h1")!);
     altClick(budget());
     altClick(document.querySelector("h1")!);
     expect(o!.quick).toBe(false);
     expect($("[data-quick]")).toBeNull();
+  });
+
+  it("docks the tab to the element's frame, and sits a small gap from it with no tab (T-025)", () => {
+    mount();
+    altClick(budget());
+    const card = () => $("[data-quick]")!;
+    expect(card().dataset.side).toBeTruthy();
+    expect(card().style.getPropertyValue("--tab-x")).toBe("0px");
+    altClick(document.querySelector("h1")!);
+    expect(card().querySelector("[data-tab]")).not.toBeNull();
+    expect(card().style.getPropertyValue("--tab-x")).toBe("30px");
+  });
+
+  it("grows its text with the typing, up to a limit (T-025)", () => {
+    mount();
+    altClick(budget());
+    expect(o!.textarea.getAttribute("rows")).toBe("1");
+    const tall = vi.spyOn(o!.textarea, "scrollHeight", "get").mockReturnValue(400);
+    o!.textarea.value = "One\nTwo\nThree\nFour\nFive\nSix\nSeven";
+    o!.textarea.dispatchEvent(new Event("input"));
+    expect(o!.textarea.style.height).toBe("120px");
+    tall.mockReturnValue(52);
+    o!.textarea.dispatchEvent(new Event("input"));
+    expect(o!.textarea.style.height).toBe("52px");
   });
 
   it("sends an ask from the card; the card closes and the frame takes over", async () => {
@@ -1390,7 +1519,10 @@ describe("the quick chat", () => {
     o!.textarea.value = "Bigger";
     o!.textarea.dispatchEvent(new Event("input"));
     o!.setCount(2);
-    $("[data-quick-expand]")!.click();
+    // ⌘⇧↵ in the text: the card has no button for it (T-025).
+    o!.textarea.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", metaKey: true, shiftKey: true, bubbles: true }),
+    );
     expect(o!.open).toBe(true);
     expect(o!.quick).toBe(false);
     expect($("[data-quick]")).toBeNull();
@@ -1428,7 +1560,7 @@ describe("the quick chat", () => {
       altClick(budget());
       await sleep(0);
       expect(o!.shadow.activeElement).toBe(o!.textarea);
-      expect($("[data-quick] [data-pin-comment]")?.textContent).toBe("Pin as comment");
+      expect(named("[data-quick] [data-pin-comment]")).toBe("Pin as comment");
       o!.textarea.value = text;
       o!.textarea.dispatchEvent(new Event("input"));
       key("keydown", { key: "Alt", altKey: true });
@@ -1522,7 +1654,7 @@ describe("the queue", () => {
     altClick(document.querySelector("h1")!);
     o!.textarea.value = "A calmer heading";
     o!.textarea.dispatchEvent(new Event("input"));
-    expect($("[data-quick] [data-send]")?.textContent).toBe("Queue");
+    expect(named("[data-quick] [data-send]")).toBe("Queue");
     expect($("[data-quick] [data-stop]")).not.toBeNull();
     await o!.send();
     await until(() => (o!.thread.queue?.length ?? 0) === 1);
@@ -1577,13 +1709,34 @@ describe("the queue", () => {
     s.running = "r2";
     mount(s);
     o!.setOpen(true);
-    await until(() => $("[data-send]")?.textContent === "Queue");
+    await until(() => named("[data-send]") === "Queue");
     expect(o!.baseTake()?.id).toBe("r1-1");
-    expect($(".composer .hint")?.textContent).toContain("it builds on Take 1");
+    expect(more("[data-send]")).toBe("Waits its turn, and it builds on Take 1 · ask 1");
     // The working run's take shows: a queued ask starts from the disk.
     await o!.show("r2-1");
     await until(() => o!.thread.shown === "r2-1" && !o!.busy);
     expect(o!.baseTake()).toBeUndefined();
-    expect($(".composer .hint")?.textContent).toContain("it starts when the run before it ends");
+    expect(more("[data-send]")).toContain("it starts when the run before it ends");
+  });
+
+  it("says in the disabled Queue's tooltip that the queue is full (T-025)", async () => {
+    const at = "2026-11-28T10:00:00Z";
+    const s = emptyState();
+    s.entries = ["r1", "r2", "r3", "r4"].map((id) => ({
+      id,
+      at,
+      who: "person" as const,
+      kind: "ask" as const,
+      text: id,
+    }));
+    s.running = "r1";
+    s.queue = ["r2", "r3", "r4"];
+    mount(s);
+    o!.setOpen(true);
+    await until(() => named("[data-send]") === "Queue");
+    o!.textarea.value = "One more";
+    o!.textarea.dispatchEvent(new Event("input"));
+    expect(off("[data-send]")).toBe(true);
+    expect(more("[data-send]")).toBe("3 asks wait already. Send again when one starts.");
   });
 });

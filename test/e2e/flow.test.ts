@@ -58,12 +58,14 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
         { text: " Done." },
       ],
     });
-    // Alt-click selects the heading and opens the quick chat beside it, with the element as a chip.
+    // Alt-click selects the heading and opens the quick chat beside it. With one element it shows no chip;
+    // the text's label names the element (T-025).
     await page.click("h1", { modifiers: ["Alt"] });
     await o("[data-quick]").waitFor();
-    await expect.poll(() => o("[data-quick] .chip").count()).toBe(1);
-    // Open in the chat: the panel takes over the selection.
-    await o("[data-quick-expand]").click();
+    expect(await o("[data-quick] .chip").count()).toBe(0);
+    expect(await o("[data-quick] textarea").getAttribute("aria-label")).toMatch(/^Message to Onsite about /);
+    // ⌘⇧↵ opens the chat: the panel takes over the selection, with the element as a chip.
+    await o("[data-quick] textarea").press("ControlOrMeta+Shift+Enter");
     await o("[data-panel]").waitFor();
     await expect.poll(() => o(".composer .chip").count()).toBe(1);
     await ask("Make the heading clearer");
@@ -121,7 +123,9 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
         { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Take two</h1>", take: 2 } },
       ],
     });
-    await o('[aria-label="Takes to make"]').getByRole("button", { name: "2", exact: true }).click();
+    // The takes button steps 1, 2, 3 (T-025).
+    await o("[data-panel] [data-takes]").click();
+    await expect.poll(() => o("[data-panel] [data-takes]").getAttribute("data-n")).toBe("2");
     await ask("Two ideas for the heading");
     await idle();
     // The first ask's take came back with the undo. The new ask numbers its takes from 1 again,

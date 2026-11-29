@@ -374,30 +374,80 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   font-weight: 500; color: var(--os-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
 .covered svg { flex: 0 0 auto; }
 
-/* Composer */
-.composer { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 14px; border-top: 1px solid var(--os-line); background: var(--os-surface); }
-.composer textarea { display: block; width: 100%; resize: none; border: 0; outline: none; background: transparent; padding: 0;
-  font: 400 13.5px/20px ${SANS}; color: var(--os-ink); }
-.composer textarea::placeholder { color: var(--os-muted); }
-/* The bar: the hint, then the buttons (T-018). The hint wraps onto its own line when the buttons need the room. */
-.composer .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.composer .hint { font-size: 11.5px; color: var(--os-muted); flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 8px; margin-left: auto; max-width: 100%; }
-.composer [data-pin-comment] { padding: 0 10px; }
-.composer .bar > [data-stop] { min-height: 28px; padding: 0 8px; margin-left: -8px; }
-.quick .takes > span { display: none; }
-.composer .takes { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--os-muted); }
-.composer .stopdot { width: 10px; height: 10px; border-radius: 2px; background: var(--os-ink); }
+/* The composer (T-025), version A "Pill": a round box with the text and icon buttons. The buttons show only the icon, with no
+   fill in any state. One outline (four 1 px drop shadows) wraps the box and the quick chat's tab as one shape. In the panel the
+   chips sit inside the box. In the quick chat (quick.ts), two or more elements or a chosen comment ride on a tab that docks to
+   the element's frame; its corners curve inward into the box. */
+.composer { padding: 10px 12px 12px; border-top: 1px solid var(--os-line); background: var(--os-panel); }
+.pill { --ol: color-mix(in srgb, var(--os-ink) 20%, transparent); --sh: rgba(17,18,20,.10); position: relative; display: flex;
+  flex-direction: column; align-items: flex-start;
+  filter: drop-shadow(1px 0 0 var(--ol)) drop-shadow(-1px 0 0 var(--ol)) drop-shadow(0 1px 0 var(--ol)) drop-shadow(0 -1px 0 var(--ol))
+    drop-shadow(0 6px 14px var(--sh)); }
+:host([data-scheme="dark"]) .pill { --ol: color-mix(in srgb, var(--os-ink) 22%, transparent); --sh: rgba(0,0,0,.45); }
+.pill:focus-within, :host([data-scheme="dark"]) .pill:focus-within { --ol: var(--os-mark); }
+.pbox { align-self: stretch; display: flex; flex-direction: column; gap: 4px; min-height: 44px; padding: 6px 6px 6px 16px; border-radius: 22px;
+  background: var(--os-surface); }
+.pbox > .chips { padding: 4px 10px 0 0; }
+.prow { display: flex; align-items: flex-end; gap: 2px; min-width: 0; }
+.prow .field { display: flex; flex: 1 1 auto; align-self: center; min-width: 0; }
+.pill textarea { display: block; width: 100%; min-height: 32px; max-height: 120px; padding: 6px 0; border: 0; outline: none; resize: none;
+  background: transparent; color: var(--os-ink); font: 400 14px/20px ${SANS}; overflow-y: auto; scrollbar-width: thin; }
+.pill textarea::placeholder { color: var(--os-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill textarea:focus-visible { outline: none; }
+.tools { display: flex; align-items: center; flex: 0 0 auto; }
+.ib { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0;
+  border-radius: 8px; background: none; color: var(--os-muted); cursor: pointer; flex: 0 0 auto;
+  transition: color .12s ${EASE}, opacity .12s ${EASE}, transform ${MOTION.press}ms ${EASE}; }
+.ib:hover { color: var(--os-ink); }
+.ib:active { transform: scale(.9); }
+.ib:focus-visible { outline: 2px solid var(--os-accent); outline-offset: -1px; color: var(--os-ink); }
+.ib[aria-disabled="true"] { color: var(--os-muted); opacity: .45; cursor: default; transform: none; }
+.ib.go { color: var(--os-accent-text); }
+.ib.go:hover, .ib.go:focus-visible { color: color-mix(in srgb, var(--os-accent-text) 72%, var(--os-ink)); }
+.ib.go[aria-disabled="true"] { color: var(--os-muted); opacity: .55; }
+.ib.stop { color: var(--os-ink); }
+.ib .tbadge { position: absolute; top: 1px; right: -3px; min-width: 20px; height: 16px; padding: 0 3px; border-radius: 8px; background: var(--os-seg);
+  color: var(--os-muted); font: 700 10.5px/16px ${SANS}; text-align: center; box-shadow: 0 0 0 2px var(--os-surface); pointer-events: none; }
+.ib.takes[data-n="2"] .tbadge, .ib.takes[data-n="3"] .tbadge { background: var(--os-accent); color: var(--os-on-accent); }
+.ib.takes.bump .tbadge { animation: os-bump 220ms ${EASE}; }
+.pill .chips { gap: 4px; }
+.pill .chip { gap: 5px; padding: 0 2px 0 7px; border-radius: 6px; }
+.pill .chip > svg { flex: 0 0 auto; opacity: .8; }
+.pill .chip .x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0;
+  border-radius: 4px; background: none; color: inherit; opacity: .65; cursor: pointer; }
+.pill .chip .x:hover { opacity: 1; }
+.pill .chip .x:focus-visible { opacity: 1; outline: 2px solid var(--os-accent); outline-offset: 0; }
+/* The tab: white, out of the box's top edge, at --tab-x from the card's left edge (quick.ts, TAB_INSET at least) */
+.ptab { position: relative; margin-left: var(--tab-x, 30px); max-width: calc(100% - var(--tab-x, 30px) - 30px); padding: 5px 5px 3px;
+  border-radius: 10px 10px 0 0; background: var(--os-surface); }
+.ptab::before, .ptab::after { content: ""; position: absolute; bottom: 0; width: 10px; height: 10px; }
+.ptab::before { right: 100%; background: radial-gradient(circle at 0 0, transparent 10px, var(--os-surface) 10.5px); }
+.ptab::after { left: 100%; background: radial-gradient(circle at 100% 0, transparent 10px, var(--os-surface) 10.5px); }
 
-/* The quick chat (quick.ts): the composer in a card beside the selected element */
-.quick { position: fixed; border-radius: 12px; background: var(--os-surface); border: 1px solid var(--os-line); box-shadow: var(--os-shadow-md);
-  overflow: hidden; pointer-events: auto; }
-.quick.opening { animation: os-pop ${MOTION.step}ms ${EASE}; }
-.quick .composer { border-top: 0; padding: 8px 12px 12px; }
-.qhead { display: flex; align-items: flex-start; gap: 2px; margin-right: -6px; }
-.qhead .chips { flex: 1 1 auto; min-width: 0; min-height: 28px; align-items: center; }
-.qhead .icon { width: 28px; min-height: 28px; border-radius: 6px; color: var(--os-muted); font-size: 17px; }
-.qhead .icon:hover { color: var(--os-ink); }
+/* The quick chat (quick.ts): the composer in a card beside the selected element. Only the box and the tab take the pointer. */
+.quick { position: fixed; pointer-events: none; }
+.quick .composer { padding: 0; border: 0; background: none; }
+.quick .pbox, .quick .ptab { pointer-events: auto; }
+.quick.opening { animation: os-dock-down ${MOTION.step}ms ${EASE}; }
+.quick[data-side="above"].opening { animation-name: os-dock-up; }
+/* Above the element, the tab sits on the box's bottom edge and touches the frame's top edge. */
+.quick[data-side="above"] .pill { flex-direction: column-reverse; }
+.quick[data-side="above"] .ptab { padding: 3px 5px 5px; border-radius: 0 0 10px 10px; }
+.quick[data-side="above"] .ptab::before, .quick[data-side="above"] .ptab::after { top: 0; bottom: auto; }
+.quick[data-side="above"] .ptab::before { background: radial-gradient(circle at 0 100%, transparent 10px, var(--os-surface) 10.5px); }
+.quick[data-side="above"] .ptab::after { background: radial-gradient(circle at 100% 100%, transparent 10px, var(--os-surface) 10.5px); }
+
+/* The tooltip of the composer's icon buttons (tooltip.ts): the label, the keys, and a line with more words */
+.icontip { position: fixed; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 260px; padding: 6px 8px;
+  border-radius: 7px; background: var(--os-bubble); color: var(--os-on-bubble); font: 500 12.5px/1.3 ${SANS}; box-shadow: var(--os-shadow-md);
+  pointer-events: none; animation: os-in ${MOTION.tip}ms ${EASE}; }
+.icontip .tl { margin-right: 2px; }
+.icontip kbd { min-width: 18px; height: 18px; padding: 0 4px; border: 0; border-radius: 4px; background: rgba(255,255,255,.14); color: inherit;
+  font: 600 11.5px/1 ${SANS}; }
+.icontip .tm { flex-basis: 100%; color: color-mix(in srgb, var(--os-on-bubble) 72%, transparent); font-weight: 400; }
+@keyframes os-bump { 50% { transform: scale(1.25); } }
+@keyframes os-dock-down { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes os-dock-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 /* Menus and toasts */
 .menu { position: fixed; z-index: 3; width: 220px; padding: 6px; border-radius: 10px; background: var(--os-panel); border: 1px solid var(--os-line);
@@ -522,5 +572,9 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .btn, .tab, .seg button, .dock, .panel { transition: none; }
   .snapping { transition: none !important; }
   .btn:active, .dock:hover, .dock:active { transform: none; }
+  /* The composer (T-025) */
+  .quick.opening, .quick[data-side="above"].opening, .ib.takes.bump .tbadge, .icontip { animation: none; }
+  .ib { transition: none; }
+  .ib:active { transform: none; }
 }
 `;

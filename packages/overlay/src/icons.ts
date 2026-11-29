@@ -13,7 +13,6 @@ const icon = (body: string, size = 14, extra = "") =>
 
 export const ICONS = {
   select: icon('<path d="M4 4l7 17 2.5-7.5L21 11z"/>'),
-  comment: icon('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>'),
   alt: icon('<rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="3 3"/>'),
   scheme: icon(
     '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>',
@@ -34,8 +33,6 @@ export const ICONS = {
     14,
   ),
   back: icon('<path d="M15 6l-6 6 6 6"/>', 16),
-  /** Two arrows out to the corners: open in the chat. */
-  expand: icon('<path d="M14 4h6v6"/><path d="M20 4l-7 7"/><path d="M10 20H4v-6"/><path d="M4 20l7-7"/>', 15),
   next: icon('<path d="M9 6l6 6-6 6"/>', 14),
   export: icon('<path d="M12 15V4M7 9l5-5 5 5M5 14v5h14v-5"/>', 14),
   skills: icon('<path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z"/><path d="M4 20a2 2 0 0 0 2 2h13v-4"/>', 14),
@@ -56,6 +53,35 @@ export const ICONS = {
   layers: icon('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>', 12),
   /** A sheet with a folded corner: your file as it is on disk (T-023). */
   original: icon('<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/>', 14),
+  // The composer's icons (T-025): lucide 0.469, at 16 px unless the call says otherwise.
+  /** lucide arrow-up: send. */
+  send: icon('<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>', 18),
+  /** lucide list-plus: queue after the run that works. */
+  queue: icon(
+    '<path d="M11 12H3"/><path d="M16 6H3"/><path d="M16 18H3"/><path d="M18 9v6"/><path d="M21 12h-6"/>',
+    17,
+  ),
+  /** lucide message-square-plus: pin as comment. */
+  pinComment: icon(
+    '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6"/><path d="M9 10h6"/>',
+    16,
+  ),
+  /** lucide layers: the number of takes. */
+  takes: icon(
+    '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+    16,
+  ),
+  /** lucide square, filled: stop the run. */
+  stop: icon('<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>', 16),
+  /** lucide x, small: leave a chip out. */
+  x: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 12),
+  /** lucide scan: an element chip. */
+  element: icon(
+    '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
+    12,
+  ),
+  /** lucide message-square: a comment chip. */
+  commentChip: icon('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', 12),
   /** A mouse with its left button pressed: a click. */
   mouse: icon(
     '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v6"/><path d="M12 3a6 6 0 0 0-6 6h6z" fill="currentColor" stroke="none"/>',

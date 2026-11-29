@@ -4,7 +4,7 @@
 // ("Prototype"). Text from the server goes in as text, never as HTML.
 
 import type { ChangedFile, Entry } from "@onsite/core";
-import { MAX_QUEUE } from "@onsite/core";
+import { MAX_QUEUE, MAX_TAKES } from "@onsite/core";
 import { baseWords } from "./base.ts";
 import { altKey, h, isMac, svg } from "./dom.ts";
 import { type FrameActions, renderTakeSwitch, showingOf } from "./frames.ts";
@@ -793,207 +793,232 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
 
 // ─── Composer ──────────────────────────────────────────────────────────
 
+/** One icon button of the composer. */
+interface IconButton {
+  /** The aria-label, and the tooltip's first line. */
+  label: string;
+  /** The tooltip's second line: what the button acts on, or why it cannot act now. */
+  more?: string;
+  /** The shortcut's keys, one per key cap. */
+  keys?: string[];
+  /** The shortcut for aria-keyshortcuts. */
+  shortcut?: string;
+  icon: string;
+  cls?: string;
+  /** The button cannot act now. */
+  off?: boolean;
+  /** The data attribute that tests and the tooltip find the button by, such as "data-send". */
+  hook: string;
+  click: () => void;
+  extra?: Node;
+}
+
+/**
+ * An icon button of the composer (T-025): only the icon, with no fill in
+ * any state. The aria-label names it. The tooltip (tooltip.ts) shows the
+ * label, the shortcut keys and the more words. A button that cannot act
+ * now is aria-disabled, not disabled: it keeps the focus, and its tooltip
+ * can say why.
+ */
+function iconButton(b: IconButton): HTMLButtonElement {
+  const el = h(
+    "button",
+    {
+      class: `ib${b.cls ? ` ${b.cls}` : ""}`,
+      type: "button",
+      "aria-label": b.label,
+      "aria-disabled": b.off ? "true" : null,
+      "aria-keyshortcuts": b.shortcut ?? null,
+      "data-tip": b.label,
+      "data-tip-more": b.more || null,
+      "data-tip-keys": b.keys?.join(" ") || null,
+      "data-tip-key": b.hook,
+      [b.hook]: "",
+      on: {
+        click: () => {
+          if (el.getAttribute("aria-disabled") !== "true") b.click();
+        },
+      },
+    },
+    svg(b.icon),
+    b.extra,
+  );
+  return el;
+}
+
+/**
+ * The chips of the selected elements and the chosen comments. Each one has
+ * an icon and an × to leave it out. An element's chip names its component,
+ * so the chips fit on the quick chat's tab; the chip's tooltip names the
+ * file and the line.
+ */
+function renderChips(o: Overlay): HTMLElement[] {
+  const chip = (icon: string, text: string, where: string, leave: string, click: () => void) =>
+    h(
+      "span",
+      { class: "chip", "data-tip": where || null },
+      svg(icon),
+      h("span", null, text),
+      h("button", { class: "x", type: "button", "aria-label": leave, "data-tip": leave, on: { click } }, svg(ICONS.x)),
+    );
+  return [
+    ...o.pins.map((el, i) => {
+      const src = el.getAttribute("data-onsite-src") ?? "";
+      const comp = el.getAttribute("data-onsite-comp") ?? undefined;
+      return chip(
+        ICONS.element,
+        `${i + 1} · ${comp ?? stampChip(src)}`,
+        stampWhere({ src, comp }),
+        `Leave out element ${i + 1}`,
+        () => o.togglePin(el),
+      );
+    }),
+    ...o.chosen.map((id) => {
+      const no = commentNo(o, id);
+      const text = o.thread.comments.find((c) => c.id === id)?.text ?? "";
+      return chip(ICONS.commentChip, `Comment ${no}`, text, `Leave out comment ${no}`, () => o.chooseComment(id));
+    }),
+  ];
+}
+
+/** The number of takes each overlay's composer showed last, so the badge bumps only when it changes. */
+const shownCount = new WeakMap<Overlay, number>();
+
+/**
+ * The composer, in the panel and in the quick chat (T-025): version A
+ * "Pill". A round box holds the text, which starts as one line and grows,
+ * and icon buttons on the right: Takes, Pin as comment, Stop while a run
+ * works, and Send, or Queue while a run works. There is no hint line: the
+ * tooltips and the placeholder carry its words. In the panel the chips sit
+ * inside the box, above the text. In the quick chat they ride on a tab that
+ * docks to the element's frame (quick.ts), and only when there is more than
+ * one target: two or more elements, or a chosen comment.
+ */
 function renderComposer(o: Overlay): HTMLElement {
   // The take that the ask builds on: the one that serves the selection, else the take shown last (T-022).
   const base = o.basePick();
   const running = Boolean(o.thread.running);
   const asks = o.thread.entries.filter((e) => e.who === "person").map((e) => e.id);
-  const onBase = (queued: boolean) => (base ? baseWords(base, nameIn(o, base.take.id), asks, queued) : "");
-  const ta = o.textarea;
-  if (ta.value !== o.draft) ta.value = o.draft;
-  ta.placeholder = base
-    ? `Refine ${nameIn(o, base.take.id)}, or ask for something else`
-    : "Say what to change, or leave a note";
-  ta.setAttribute("aria-label", "Message to Onsite");
-
-  const chips = [
-    ...o.pins.map((el, i) =>
-      h(
-        "span",
-        { class: "chip", title: stampWhere({ src: el.getAttribute("data-onsite-src") ?? "" }) },
-        h("span", null, `${i + 1} · ${stampChip(el.getAttribute("data-onsite-src") ?? "")}`),
-        h(
-          "button",
-          { type: "button", "aria-label": `Leave out element ${i + 1}`, on: { click: () => o.togglePin(el) } },
-          "×",
-        ),
-      ),
-    ),
-    ...o.chosen.map((id) =>
-      h(
-        "span",
-        { class: "chip" },
-        h("span", null, `Comment ${commentNo(o, id)}`),
-        h(
-          "button",
-          {
-            type: "button",
-            "aria-label": `Leave out comment ${commentNo(o, id)}`,
-            on: { click: () => o.chooseComment(id) },
-          },
-          "×",
-        ),
-      ),
-    ),
-  ];
-
-  const send = isMac() ? "⌘↵" : "Ctrl+↵";
-  const pinKey = isMac() ? "⌥↵" : "Alt+↵";
+  const baseLabel = base ? nameIn(o, base.take.id) : "";
+  const onBase = (queued: boolean) => (base ? baseWords(base, baseLabel, asks, queued) : "");
   // A comment belongs to one element: with more than one selected, it pins on the first.
   const first = o.pins[0];
   const firstName = first
     ? (first.getAttribute("data-onsite-comp") ?? stampChip(first.getAttribute("data-onsite-src") ?? ""))
     : "";
-  const pinWords = o.pins.length > 1 ? `${pinKey} pins on ${firstName}` : `${pinKey} pin`;
-  const hint =
+
+  const ta = o.textarea;
+  if (ta.value !== o.draft) ta.value = o.draft;
+  ta.rows = 1;
+  ta.placeholder =
     o.mode === "select"
       ? "Click elements to mention them"
-      : running
-        ? o.queueFull()
-          ? `${MAX_QUEUE} asks wait already · ${pinWords}`
-          : `${send} queue · ${pinWords} · ${base ? onBase(true) : "it starts when the run before it ends"}`
-        : `${send} send · ${pinWords}${base ? ` · ${onBase(false)}` : ""}`;
-  const pinTitle = !first
-    ? "Choose an element to pin a comment on it"
-    : o.pins.length > 1
-      ? `Pins on ${firstName}, the first selected element. It starts no run. ${pinKey}`
-      : `Pin this note on ${firstName}. It starts no run. ${pinKey}`;
-  const pin = h(
-    "button",
-    {
-      class: "btn ghost",
-      type: "button",
-      title: pinTitle,
-      "aria-keyshortcuts": "Alt+Enter",
-      "data-pin-comment": "",
-      disabled: !o.canPin(),
-      on: { click: () => void o.pinComment() },
-    },
-    svg(ICONS.comment),
-    "Pin as comment",
-  );
+      : base
+        ? `Refine ${baseLabel}, or ask for something else`
+        : "Say what to change";
+  // With no chip on the card, the label still tells a screen reader what the ask is about.
+  const more = o.pins.length > 1 ? ` and ${plural(o.pins.length - 1, "more element")}` : "";
+  ta.setAttribute("aria-label", first ? `Message to Onsite about ${firstName}${more}` : "Message to Onsite");
 
-  const takes = h(
+  const mac = isMac();
+  const n = o.count;
+  const bump = shownCount.has(o) && shownCount.get(o) !== n;
+  shownCount.set(o, n);
+  const takes = iconButton({
+    label: `Takes to make: ${n}`,
+    more: `Click for ${(n % MAX_TAKES) + 1}`,
+    icon: ICONS.takes,
+    cls: `takes${bump ? " bump" : ""}`,
+    hook: "data-takes",
+    click: () => o.setCount((o.count % MAX_TAKES) + 1),
+    extra: h("b", { class: "tbadge", "aria-hidden": "true" }, `×${n}`),
+  });
+  takes.dataset.n = String(n);
+
+  const pin = iconButton({
+    label: "Pin as comment",
+    more: !first
+      ? "Choose an element to pin a comment on it"
+      : o.pins.length > 1
+        ? `Pins on ${firstName}, the first selected element. It starts no run.`
+        : `Pins on ${firstName}. It starts no run.`,
+    keys: mac ? ["⌥", "↵"] : ["Alt", "↵"],
+    shortcut: "Alt+Enter",
+    icon: ICONS.pinComment,
+    hook: "data-pin-comment",
+    off: !o.canPin(),
+    click: () => void o.pinComment(),
+  });
+
+  const sendKeys = mac ? ["⌘", "↵"] : ["Ctrl", "↵"];
+  // A run works: Stop ends it, and a new ask waits its turn in the queue.
+  // A comment starts no run, so Pin as comment works as usual.
+  const stop = running
+    ? iconButton({
+        label: "Stop",
+        more: "The takes keep what the agent wrote.",
+        icon: ICONS.stop,
+        cls: "stop",
+        hook: "data-stop",
+        click: () => void o.stop(),
+      })
+    : null;
+  const send = running
+    ? iconButton({
+        label: "Queue",
+        more: o.queueFull()
+          ? `${MAX_QUEUE} asks wait already. Send again when one starts.`
+          : base
+            ? `Waits its turn, and ${onBase(true)}`
+            : "Waits its turn: it starts when the run before it ends",
+        keys: sendKeys,
+        shortcut: "Control+Enter Meta+Enter",
+        icon: ICONS.queue,
+        cls: "go",
+        hook: "data-send",
+        off: !o.canSend(),
+        click: () => void o.send(),
+      })
+    : iconButton({
+        label: "Send",
+        more: onBase(false),
+        keys: sendKeys,
+        shortcut: "Control+Enter Meta+Enter",
+        icon: ICONS.send,
+        cls: "go",
+        hook: "data-send",
+        off: !o.canSend(),
+        click: () => void o.send(),
+      });
+
+  const row = h(
     "div",
-    { class: "takes" },
-    h("span", { "aria-hidden": "true" }, "Takes"),
-    h(
-      "div",
-      { class: "seg small", role: "group", "aria-label": "Takes to make" },
-      [1, 2, 3].map((n) =>
-        h(
-          "button",
-          { type: "button", "aria-pressed": String(o.count === n), on: { click: () => o.setCount(n) } },
-          String(n),
-        ),
-      ),
-    ),
+    { class: "prow" },
+    h("label", { class: "field" }, ta),
+    h("div", { class: "tools" }, takes, pin, stop, send),
   );
-
-  // The hint wraps onto its own line when the buttons need the room, as in the quick chat.
-  const acts = h("div", { class: "acts" });
-  const bar = h("div", { class: "bar" }, h("span", { class: "hint", title: hint }, hint), acts);
-  if (running) {
-    // A run works: Stop ends it, and a new ask waits its turn in the queue.
-    // Stop sits before the hint, so the buttons keep one row in the quick chat.
-    // A comment starts no run, so Pin as comment works as usual.
-    bar.prepend(
-      h(
-        "button",
-        {
-          class: "btn ghost",
-          type: "button",
-          title: "Stop the agent. The takes keep what it wrote.",
-          "data-stop": "",
-          on: { click: () => void o.stop() },
-        },
-        h("span", { class: "stopdot", "aria-hidden": "true" }),
-        "Stop",
-      ),
-    );
-    acts.append(
-      takes,
-      pin,
-      h(
-        "button",
-        {
-          class: "btn primary",
-          type: "button",
-          "data-send": "",
-          title: `Waits until the run before it ends, then starts. ${send}`,
-          disabled: !o.canSend(),
-          on: { click: () => void o.send() },
-        },
-        "Queue",
-      ),
-    );
-  } else {
-    acts.append(
-      takes,
-      pin,
-      h(
-        "button",
-        {
-          class: "btn primary",
-          type: "button",
-          "data-send": "",
-          title: `Ask the agent for this change. ${send}`,
-          disabled: !o.canSend(),
-          on: { click: () => void o.send() },
-        },
-        "Send",
-      ),
-    );
-  }
-
+  const chips = renderChips(o);
+  const tabbed = o.quick && (o.pins.length > 1 || o.chosen.length > 0);
+  const box = h("div", { class: "pbox" }, !o.quick && chips.length ? h("div", { class: "chips" }, chips) : null, row);
   return h(
     "div",
     { class: "composer" },
-    o.quick ? renderQuickHead(o, chips) : chips.length ? h("div", { class: "chips" }, chips) : null,
-    h("label", null, ta),
-    bar,
+    h(
+      "div",
+      { class: `pill${tabbed ? " tabbed" : ""}` },
+      tabbed ? h("div", { class: "ptab", "data-tab": "" }, h("div", { class: "chips" }, chips)) : null,
+      box,
+    ),
   );
 }
 
 // ─── Quick chat ────────────────────────────────────────────────────────
 
-/** The quick chat's top row: the selection's chips, Open in chat, and Close. */
-function renderQuickHead(o: Overlay, chips: HTMLElement[]): HTMLElement {
-  const expand = isMac() ? "⌘⇧↵" : "Ctrl+Shift+↵";
-  return h(
-    "div",
-    { class: "qhead" },
-    h("div", { class: "chips" }, chips),
-    h(
-      "button",
-      {
-        class: "btn ghost icon",
-        type: "button",
-        "aria-label": "Open in the chat",
-        title: `Open in the chat · ${expand}`,
-        "data-quick-expand": "",
-        on: { click: () => o.expandQuick() },
-      },
-      svg(ICONS.expand),
-    ),
-    h(
-      "button",
-      {
-        class: "btn ghost icon",
-        type: "button",
-        "aria-label": "Close. The draft stays.",
-        title: "Close · Esc. The draft stays.",
-        "data-quick-close": "",
-        on: { click: () => o.closeQuick() },
-      },
-      "×",
-    ),
-  );
-}
-
 /**
  * The quick chat: the composer in a small card beside the selected
- * element (quick.ts). `opening` plays the card's entrance once.
+ * element (quick.ts). `opening` plays the card's entrance once. It has no
+ * Open in the chat and no Close button: Esc and a click outside close it,
+ * and ⌘⇧↵ or a double tap of Alt opens the full chat.
  */
 export function renderQuick(o: Overlay, opening: boolean): HTMLElement {
   return h(

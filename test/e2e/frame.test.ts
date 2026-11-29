@@ -82,7 +82,9 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     // Alt-click opens the quick chat beside the heading; the ask goes from there.
     await page.click("h1", { modifiers: ["Alt"] });
     await o("[data-quick]").waitFor();
-    await o('[aria-label="Takes to make"]').getByRole("button", { name: "2", exact: true }).click();
+    // The takes button steps 1, 2, 3 (T-025).
+    await o("[data-quick] [data-takes]").click();
+    await expect.poll(() => o("[data-quick] [data-takes]").getAttribute("data-n")).toBe("2");
     await o("textarea").fill("Two ideas for the heading");
     await o("[data-send]").click();
 
@@ -148,7 +150,7 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     await page.click("p.lead", { modifiers: ["Alt"] });
     await o("[data-quick] textarea").fill("Shorter lead");
     // The overlay learns that a run works from its state stream: wait for it.
-    await expect.poll(() => o("[data-quick] [data-send]").textContent()).toBe("Queue");
+    await expect.poll(() => o("[data-quick] [data-send]").getAttribute("aria-label")).toBe("Queue");
     await o("[data-quick] [data-send]").click();
     await o(".framequeue").waitFor();
     expect(await o(".framequeue").textContent()).toContain("Queued · next");

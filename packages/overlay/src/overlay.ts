@@ -53,6 +53,7 @@ import { Question } from "./question.ts";
 import { quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
 import { css, MOTION } from "./styles.ts";
+import { IconTip } from "./tooltip.ts";
 import { NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
 import { changeLine, plural, queuedTag, staleQuestion, staleToast, takeName } from "./words.ts";
 
@@ -86,6 +87,8 @@ const TIP_DELAY = 400;
 const RESIZE_WAIT = 200;
 /** The panel's height for the target check, before the panel has a height of its own. */
 const PANEL_GUESS = 560;
+/** The composer's text grows to this height, in pixels, then it scrolls. */
+const TEXT_MAX = 120;
 
 /** The viewport's size, without scroll bars. */
 function viewport(): Viewport {
@@ -242,6 +245,8 @@ export class Overlay {
   readonly menu: SettingsMenu;
   /** Holds the quick chat's card. */
   readonly quickBox: HTMLElement;
+  /** The tooltip of the composer's icon buttons (tooltip.ts). */
+  readonly iconTip: IconTip;
   /** The question card (question.ts): asks before a stale take shows. */
   readonly question: Question;
 
@@ -324,12 +329,16 @@ export class Overlay {
     this.tipEl = renderTip();
     this.menu = new SettingsMenu(this);
     this.question = new Question(this.shadow, viewport);
-    this.ui.append(this.quickBox, this.mover, this.hint, this.menu.el, this.extras, this.question.el);
+    this.iconTip = new IconTip(this.ui);
+    this.ui.append(this.quickBox, this.mover, this.hint, this.menu.el, this.extras, this.question.el, this.iconTip.el);
     this.shadow.append(this.layer.root, this.ui);
-    this.textarea = h("textarea", { rows: 2 });
+    this.textarea = h("textarea", { rows: 1 });
     this.textarea.addEventListener("input", () => {
       this.draft = this.textarea.value;
       this.renderComposerState();
+      // The text grows the box, and the quick chat above an element moves up with it.
+      this.fitText();
+      if (this.quick) this.placeQuick();
     });
     this.textarea.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
@@ -643,15 +652,31 @@ export class Overlay {
       return;
     }
     card.style.visibility = "";
+    // The frame: the selected element's outline, 4 px around its box (layer.ts).
     const pad = 4;
+    const tab = card.querySelector<HTMLElement>("[data-tab]");
     const spot = quickSpot(
       { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 },
-      { w: card.offsetWidth || quickWidth(v), h: card.offsetHeight || 150 },
+      {
+        w: card.offsetWidth || quickWidth(v),
+        h: card.offsetHeight || 80,
+        tab: tab ? { w: tab.offsetWidth, h: tab.offsetHeight } : undefined,
+      },
       v,
     );
     card.style.left = `${spot.left}px`;
     card.style.top = `${spot.top}px`;
+    card.style.setProperty("--tab-x", `${spot.tabX}px`);
     card.dataset.side = spot.side;
+  }
+
+  /** Fits the textarea to its text: one line at first, up to TEXT_MAX, then it scrolls. */
+  private fitText() {
+    const ta = this.textarea;
+    if (!ta.isConnected) return;
+    ta.style.height = "auto";
+    const need = ta.scrollHeight;
+    ta.style.height = need > 0 ? `${Math.min(need, TEXT_MAX)}px` : "";
   }
 
   private activeInside(): Element | null {
@@ -1837,6 +1862,7 @@ export class Overlay {
     if (this.drag || this.snapTimer) this.stale = true;
     else this.renderMover();
     this.renderQuick();
+    this.iconTip.refresh();
     const toast = renderToast(this);
     this.extras.replaceChildren(...(toast ? [toast] : []));
     this.place();
@@ -1854,11 +1880,15 @@ export class Overlay {
     // The textarea moves into the new panel; moving it drops its focus, so keep it.
     // The same goes for the dock and the header's grip, so Shift and an arrow key can move them again.
     const active = this.shadow.activeElement;
+    // The composer's icon buttons keep the focus too, so Enter on Takes can step the count again.
     const handles = [".dock", ".dockmore", ".grip", "[data-menu-button]"];
+    const tipKey = active instanceof HTMLElement && this.mover.contains(active) ? active.dataset.tipKey : undefined;
     const focused =
       active === this.textarea
         ? "textarea"
-        : (handles.find((sel) => active?.matches(sel) && this.mover.contains(active)) ?? "");
+        : tipKey
+          ? `[data-tip-key="${tipKey}"]`
+          : (handles.find((sel) => active?.matches(sel) && this.mover.contains(active)) ?? "");
     const { selectionStart, selectionEnd } = this.textarea;
     const dock = this.hidden ? [] : renderDock(this);
     this.mover.replaceChildren(...dock, this.open ? renderPanel(this, opening) : this.tipEl);
@@ -1873,6 +1903,7 @@ export class Overlay {
     }
     const next = this.ui.querySelector<HTMLElement>(".body");
     if (next) next.scrollTop = stick ? next.scrollHeight : scroll;
+    if (this.open) this.fitText();
   }
 
   /**
@@ -1886,14 +1917,22 @@ export class Overlay {
       if (this.quickBox.firstChild) this.quickBox.replaceChildren();
       return;
     }
-    const focused = this.shadow.activeElement === this.textarea;
+    const active = this.shadow.activeElement;
+    const focused = active === this.textarea;
+    const tipKey = active instanceof HTMLElement && this.quickBox.contains(active) ? active.dataset.tipKey : undefined;
     const { selectionStart, selectionEnd } = this.textarea;
-    this.quickBox.replaceChildren(renderQuick(this, !this.quickWas));
+    const card = renderQuick(this, !this.quickWas);
+    // The width first: the text fits its height to it.
+    card.style.width = `${quickWidth(viewport())}px`;
+    this.quickBox.replaceChildren(card);
     this.quickWas = true;
     if (focused) {
       this.textarea.focus({ preventScroll: true });
       this.textarea.setSelectionRange(selectionStart, selectionEnd);
+    } else if (tipKey) {
+      this.quickBox.querySelector<HTMLElement>(`[data-tip-key="${tipKey}"]`)?.focus({ preventScroll: true });
     }
+    this.fitText();
     this.placeQuick();
   }
 
@@ -1906,12 +1945,16 @@ export class Overlay {
     if (body && body.scrollHeight - body.scrollTop - body.clientHeight < 80) body.scrollTop = body.scrollHeight;
   }
 
-  /** Updates Send and Pin as comment as the person types, without a whole render. */
+  /** Updates Send and Pin as comment as the person types, without a whole render. They are aria-disabled (views.ts, iconButton). */
   private renderComposerState() {
-    const send = this.ui.querySelector<HTMLButtonElement>("[data-send]");
-    if (send) send.disabled = !this.canSend();
-    const pin = this.ui.querySelector<HTMLButtonElement>("[data-pin-comment]");
-    if (pin) pin.disabled = !this.canPin();
+    const off = (sel: string, yes: boolean) => {
+      const b = this.ui.querySelector<HTMLElement>(sel);
+      if (!b) return;
+      if (yes) b.setAttribute("aria-disabled", "true");
+      else b.removeAttribute("aria-disabled");
+    };
+    off("[data-send]", !this.canSend());
+    off("[data-pin-comment]", !this.canPin());
   }
 
   /** Removes the overlay from the page. */
