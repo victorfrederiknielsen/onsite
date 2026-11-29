@@ -1219,6 +1219,47 @@ describe("the frame of a run", () => {
     return s;
   };
 
+  it("keeps one step tag on the page while the run works: a new step changes its text, a missing element hides it", async () => {
+    const s = emptyState();
+    s.entries = [
+      {
+        id: "r7",
+        at,
+        who: "person",
+        kind: "ask",
+        text: "Make the budget clearer",
+        selection: [{ src: PAGE_STAMPS.budget }],
+        steps: [{ tool: "src_read", path: "src/components/ProjectCard.tsx" }],
+      },
+    ];
+    s.running = "r7";
+    // A box on screen, so the layer shows the tag (happy-dom has no layout).
+    const budget = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
+    budget.getBoundingClientRect = () => new DOMRect(100, 200, 180, 40);
+    mount(s);
+    await until(() => $(".frametag")?.textContent === "Reading ProjectCard.tsx");
+    const tag = $(".frametag")!;
+    expect(tag.hidden).toBe(false);
+    // A new step: the same element, with the new text. Its fade-in does not play again.
+    const next = structuredClone(s);
+    next.entries[0]!.steps!.push({ tool: "src_read", path: "src/data.ts" });
+    next.seq = 5;
+    hot.emit("onsite:state", next);
+    await until(() => $(".frametag")?.textContent === "Reading data.ts");
+    expect($(".frametag")).toBe(tag);
+    expect($$(".frametag")).toHaveLength(1);
+    // React puts a new element in place of the budget: for that moment the tag stays, hidden.
+    const parent = budget.parentElement!;
+    budget.remove();
+    o!.layer.draw();
+    expect(tag.isConnected).toBe(true);
+    expect(tag.hidden).toBe(true);
+    parent.append(budget);
+    o!.layer.draw();
+    expect($(".frametag")).toBe(tag);
+    expect(tag.hidden).toBe(false);
+  });
+
   it("frames only the selection while the run works, with the step; a write inside it pulses the frame, a write outside flashes", async () => {
     const s = emptyState();
     s.entries = [

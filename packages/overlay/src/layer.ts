@@ -147,6 +147,12 @@ export class PageLayer {
   private menu: HTMLElement | null = null;
   private card: { el: Element; box: HTMLElement } | null = null;
   private frames: DrawnFrame[] = [];
+  /**
+   * The tag or bar of each run's frame. It stays on the page across draws,
+   * and a draw swaps only its contents, so its fade-in plays once and a
+   * state update never makes it flicker. It goes when its frame goes.
+   */
+  private readonly ctls = new Map<RunId, HTMLElement>();
   /** What the frames outlined at the last draw, to tell the overlay when that changes. */
   private framesKey = "";
   /** The elements each run's frame has outlined, so only new ones fade in. */
@@ -188,7 +194,6 @@ export class PageLayer {
     for (const d of this.drawn) d.box.remove();
     for (const g of this.altGroups) g.label.remove();
     for (const f of this.frames) {
-      f.ctl.remove();
       f.note?.remove();
       f.noteCard?.remove();
     }
@@ -202,7 +207,10 @@ export class PageLayer {
 
     // The Alt view shows what every take changed: it takes the place of the frames.
     if (s.alt === "off") this.drawFrames(s);
-    else if (s.altMarks) this.drawAlt(s);
+    else {
+      this.dropCtls(new Set());
+      if (s.altMarks) this.drawAlt(s);
+    }
 
     s.pins.forEach((el, i) => {
       const box = h("div", { class: "box pinned" }, h("span", { class: "pinno" }, String(i + 1)));
@@ -255,7 +263,12 @@ export class PageLayer {
         els = findMarked(m.all, this.host).slice(0, 1);
       }
       const main = els[0];
-      if (!main) continue;
+      if (!main) {
+        // React may be putting a new element in place of the frame's one: the tag stays, hidden, until it is back.
+        const kept = this.ctls.get(f.run);
+        if (kept) kept.hidden = true;
+        continue;
+      }
       let seen = this.seen.get(f.run);
       if (!seen) {
         seen = new WeakSet();
@@ -269,14 +282,21 @@ export class PageLayer {
         seen.add(el);
         this.keep({ el, box, pad: 4 });
       }
-      const ctl = f.running
-        ? renderWorkTag(f)
-        : f.queued
-          ? renderQueueTag(f, this.act)
-          : f.run === s.barRun
-            ? renderFrameBar(f, { showing: s.showing, picked: s.picked, all: s.takes, asks: s.asks }, s.busy, this.act)
-            : renderFoldTag(f, this.act);
-      this.root.append(ctl);
+      const ctl = this.keepCtl(
+        f.run,
+        f.running
+          ? renderWorkTag(f)
+          : f.queued
+            ? renderQueueTag(f, this.act)
+            : f.run === s.barRun
+              ? renderFrameBar(
+                  f,
+                  { showing: s.showing, picked: s.picked, all: s.takes, asks: s.asks },
+                  s.busy,
+                  this.act,
+                )
+              : renderFoldTag(f, this.act),
+      );
       const drawn: DrawnFrame = { run: f.run, els, main, ctl };
       // The chosen take's note: a pin on the main element, and its card when open (T-024).
       const take = noteTake(f, s.showing, s.picked);
@@ -288,10 +308,46 @@ export class PageLayer {
       }
       this.frames.push(drawn);
     }
+    this.dropCtls(new Set(s.frames.map((f) => f.run)));
     // The open note's take lost its note, or its frame went: the card closes.
     if (this.openNote && !this.frames.some((x) => x.run === this.openNote && x.note)) {
       this.openNote = "";
       window.removeEventListener("pointerdown", this.outside, true);
+    }
+  }
+
+  /**
+   * Puts a run's new tag or bar on the page. When the run's kept control is
+   * of the same kind (tag, queue tag, bar or fold), that element stays and
+   * takes the new one's attributes and children, with their listeners; so
+   * nothing fades in again. A spinner keeps one clock, so it never jumps.
+   */
+  private keepCtl(run: RunId, next: HTMLElement): HTMLElement {
+    const period = reducedMotion() ? 2000 : 700;
+    for (const spin of next.querySelectorAll<HTMLElement>(".spin")) {
+      spin.style.animationDelay = `-${Math.round(performance.now() % period)}ms`;
+    }
+    const kept = this.ctls.get(run);
+    if (!kept || kept.tagName !== next.tagName || kept.className !== next.className) {
+      kept?.remove();
+      this.root.append(next);
+      this.ctls.set(run, next);
+      return next;
+    }
+    for (const a of [...kept.attributes]) if (!next.hasAttribute(a.name)) kept.removeAttribute(a.name);
+    for (const a of [...next.attributes]) if (kept.getAttribute(a.name) !== a.value) kept.setAttribute(a.name, a.value);
+    kept.replaceChildren(...next.childNodes);
+    kept.hidden = false;
+    if (!kept.isConnected) this.root.append(kept);
+    return kept;
+  }
+
+  /** Removes the kept tags and bars of the runs that no longer show a frame. */
+  private dropCtls(live: ReadonlySet<RunId>) {
+    for (const [run, el] of this.ctls) {
+      if (live.has(run)) continue;
+      el.remove();
+      this.ctls.delete(run);
     }
   }
 
