@@ -640,8 +640,18 @@ describe("a stale take", () => {
     s.showing = [];
   };
   const TOAST = "Take 2 was made on an older version of Invoices.tsx, so Onsite shows the original.";
+  const QUESTION = "Take 1 was made on an older version of Invoices.tsx. Showing it may break the page.";
+  const card = () => $("[data-question]");
+  const key = (k: string, target: Element = o!.shadow.activeElement ?? o!.host) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true }));
 
+  // No native dialog anywhere: a call to one fails the test.
   const confirmBefore = window.confirm;
+  beforeEach(() => {
+    window.confirm = () => {
+      throw new Error("window.confirm was called");
+    };
+  });
   afterEach(() => {
     window.confirm = confirmBefore;
   });
@@ -697,17 +707,20 @@ describe("a stale take", () => {
     expect($("[data-takebar] [data-frame-again]")).toBeNull();
 
     // The person says no: nothing changes.
-    const ask = vi.fn((_q?: string) => false);
-    window.confirm = ask;
     one.click();
+    await until(() => card() !== null);
+    expect(card()!.textContent).toContain(QUESTION);
+    $("[data-question-no]")!.click();
     await sleep(20);
-    expect(ask).toHaveBeenCalledWith("This take was made on older code and may break the page. Show it anyway?");
+    expect(card()).toBeNull();
     expect(fake.state.shown).toBe("r1-2");
 
     // The person says yes: the take shows.
-    ask.mockReturnValue(true);
     $("[data-takebar] [data-take='r1-1']")!.click();
+    await until(() => card() !== null);
+    $("[data-question-yes]")!.click();
     await until(() => fake.state.shown === "r1-1");
+    expect(card()).toBeNull();
 
     // Ask again starts a new run with the take's ask.
     await until(() => $("[data-takebar] [data-frame-again]") !== null);
@@ -716,6 +729,73 @@ describe("a stale take", () => {
     expect(fake.state.entries.at(-1)?.text).toBe("Two ideas for the invoices");
     await until(() => o!.toast !== null);
     expect(o!.toast?.text).toBe("Asked again for Take 1 on the new code");
+  });
+
+  it("asks in a card that works with the keyboard, and gives the focus back to the control", async () => {
+    const s = oneAsk();
+    s.takes[0]!.stale = ["src/pages/Invoices.tsx"];
+    mount(s);
+    o!.setOpen(true);
+    await until(() => $("[data-takebar]") !== null);
+    const one = () => $("[data-takebar] [data-take='r1-1']")!;
+    /** The person moves the focus to take 1 and presses it, as with the keyboard. */
+    const press = async () => {
+      one().focus();
+      key("Shift", one());
+      one().click();
+      await until(() => card() !== null);
+    };
+
+    await press();
+    expect(card()!.getAttribute("role")).toBe("alertdialog");
+    expect(card()!.getAttribute("aria-label")).toBe("Show a take made on older code?");
+    // The focus moves into the card, onto Show anyway.
+    expect(o!.shadow.activeElement?.hasAttribute("data-question-yes")).toBe(true);
+    // Escape cancels, and the focus goes back to take 1.
+    key("Escape");
+    expect(card()).toBeNull();
+    expect(o!.shadow.activeElement?.getAttribute("data-take")).toBe("r1-1");
+    await sleep(20);
+    expect(fake.state.shown).toBe("r1-2");
+
+    // Tab moves to Cancel, and Enter there cancels.
+    await press();
+    key("Tab");
+    expect(o!.shadow.activeElement?.hasAttribute("data-question-no")).toBe(true);
+    key("Enter");
+    expect(card()).toBeNull();
+    await sleep(20);
+    expect(fake.state.shown).toBe("r1-2");
+
+    // A press outside the card cancels; the page gets the press.
+    await press();
+    document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, composed: true }));
+    expect(card()).toBeNull();
+    await sleep(20);
+    expect(fake.state.shown).toBe("r1-2");
+
+    // Enter on Show anyway shows the take, and the new take button gets the focus.
+    await press();
+    key("Enter");
+    await until(() => fake.state.shown === "r1-1" && !o!.busy);
+    expect(card()).toBeNull();
+    expect(o!.shadow.activeElement?.getAttribute("data-take")).toBe("r1-1");
+  });
+
+  it("asks before Original goes back to a stale chosen take, on the frame's bar", async () => {
+    const s = oneAsk();
+    s.entries[0]!.selection = [{ src: PAGE_STAMPS.budget }];
+    s.takes[1]!.stale = ["src/pages/Invoices.tsx"];
+    s.shown = "";
+    s.showing = [];
+    mount(s);
+    o!.picked.set("r1", "r1-2");
+    await until(() => $(".framebar") !== null);
+    $(".framebar [data-original]")!.click();
+    await until(() => card() !== null);
+    expect(card()!.textContent).toContain("Take 2 was made on an older version of Invoices.tsx.");
+    $("[data-question-yes]")!.click();
+    await until(() => fake.state.shown === "r1-2");
   });
 });
 
@@ -834,7 +914,7 @@ describe("two asks that show a take each (T-019)", () => {
     expect(pressed("[data-takebar] [data-original]")).toBe("false");
   });
 
-  it("shows the original for the newest ask of a group from the Alt view's version menu", async () => {
+  it("hides every shown take of a group with one press of the Alt view's Original (T-023)", async () => {
     mount(both());
     await until(() => o!.thread.takes.length === 3);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true }));
@@ -843,9 +923,22 @@ describe("two asks that show a take each (T-019)", () => {
     $$(".altlabel")[0]!.click();
     const items = () => $$(".page .menu button");
     expect(items().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Take 1 · ask 2");
+    const call = vi.spyOn(o!.client, "call");
     items()[0]!.click();
-    await until(() => fake.state.showing.join() === "r1-2");
+    // Ask 1's take 2 is in the group too: both asks show the original, in one switch.
+    await until(() => fake.state.showing.length === 0 && !o!.busy);
+    expect(call.mock.calls.filter(([route]) => route === "POST show")).toEqual([["POST show", { take: "" }]]);
+    expect(items()[0]!.getAttribute("aria-checked")).toBe("true");
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", cancelable: true }));
+  });
+
+  it("hides only the asks whose shown take is in the group, one switch per ask", async () => {
+    mount(both());
+    await until(() => o!.thread.showing.length === 2);
+    await o!.hideTakes(["r1-1", "r1-2"]);
+    expect(fake.state.showing).toEqual(["r2-1"]);
+    await o!.hideTakes(["r1-1"]);
+    expect(fake.state.showing).toEqual(["r2-1"]);
   });
 
   it("exports the shown take of each ask by default", async () => {

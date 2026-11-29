@@ -48,11 +48,12 @@ import { altKey, frame, h, isTyping, reducedMotion, sleep } from "./dom.ts";
 import { addMarks, barRun, chosenTake, type FrameRun, frameRuns, showingOf, showsOriginal, takeOf } from "./frames.ts";
 import { findMarked, hasLayout, PageLayer, stamped } from "./layer.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
+import { Question } from "./question.ts";
 import { quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
 import { css, MOTION } from "./styles.ts";
 import { NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
-import { changeLine, plural, queuedTag, STALE_CONFIRM, staleToast, takeName } from "./words.ts";
+import { changeLine, plural, queuedTag, staleQuestion, staleToast, takeName } from "./words.ts";
 
 /** The tag of the overlay's host element. */
 export const HOST_TAG = "onsite-overlay";
@@ -120,15 +121,6 @@ const store = {
     }
   },
 };
-
-/** Asks the person a yes-or-no question with the browser's own dialog. No dialog counts as no. */
-function askFirst(question: string): boolean {
-  try {
-    return window.confirm(question) === true;
-  } catch {
-    return false;
-  }
-}
 
 /** A per-browser convenience: hints that show once. */
 const local = {
@@ -223,6 +215,12 @@ export class Overlay {
   lastRun: RunId | "" = "";
   /** The ask that the person moved the panel's take bar to (T-020); "" to follow the shown take. */
   barAsk: RunId | "" = "";
+  /**
+   * What the page showed before "Show the original everywhere" (T-023):
+   * the shown takes in run order, and the take shown last. Null when there
+   * is nothing to go back to.
+   */
+  beforeOriginal: { showing: TakeId[]; shown: TakeId | "" } | null = null;
 
   /** Keys of the thread lines already drawn, so only new lines animate in. */
   readonly drawn = new Set<string>();
@@ -240,6 +238,8 @@ export class Overlay {
   readonly menu: SettingsMenu;
   /** Holds the quick chat's card. */
   readonly quickBox: HTMLElement;
+  /** The question card (question.ts): asks before a stale take shows. */
+  readonly question: Question;
 
   /** A state from the server arrived since the mount. */
   private stateSeen = false;
@@ -286,6 +286,7 @@ export class Overlay {
     this.shadow.append(h("style", null, css));
     this.layer = new PageLayer(this.host, () => this.layerState(), {
       show: (t, run) => this.show(t, run),
+      hideTakes: (takes) => void this.hideTakes(takes),
       toggleAltMenu: (k) => {
         this.altMenu = this.altMenu === k ? "" : k;
         this.layer.draw();
@@ -318,7 +319,8 @@ export class Overlay {
     this.extras = h("div", null);
     this.tipEl = renderTip();
     this.menu = new SettingsMenu(this);
-    this.ui.append(this.quickBox, this.mover, this.hint, this.menu.el, this.extras);
+    this.question = new Question(this.shadow, viewport);
+    this.ui.append(this.quickBox, this.mover, this.hint, this.menu.el, this.extras, this.question.el);
     this.shadow.append(this.layer.root, this.ui);
     this.textarea = h("textarea", { rows: 2 });
     this.textarea.addEventListener("input", () => {
@@ -657,6 +659,12 @@ export class Overlay {
   }
 
   private onKey(e: KeyboardEvent) {
+    // An open question takes Escape, Enter and Tab first.
+    if (this.question.key(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (!e.altKey && !e.metaKey && !e.ctrlKey && this.menu.key(e)) {
       e.preventDefault();
       e.stopPropagation();
@@ -1150,6 +1158,7 @@ export class Overlay {
     beside(this.mover.querySelector<HTMLElement>(".panel"), PANEL_W);
     beside(this.tipEl, TIP_W, TIP_GAP);
     if (this.menu.open) beside(this.menu.el, MENU_W, TIP_GAP);
+    this.question.place();
   }
 
   // ─── The dock's tooltip ──────────────────────────────────────────────
@@ -1385,11 +1394,14 @@ export class Overlay {
     if (take !== "" ? showing.includes(take) : prev.length === 0) return;
     const chosen = this.thread.takes.find((t) => t.id === take);
     // A stale take was made on older code: showing it may break the page.
-    if (chosen?.stale?.length && !askFirst(STALE_CONFIRM)) return;
+    const asked = Boolean(chosen?.stale?.length);
+    if (chosen && asked && (!(await this.askFirst(chosen)) || this.busy)) return;
     if (chosen) {
       this.picked.set(chosen.of, chosen.id);
       this.lastRun = chosen.of;
       this.barAsk = "";
+      // The person chose a take: "Show the original everywhere" has nothing to go back to.
+      this.beforeOriginal = null;
     }
     this.busy = "show";
     this.render();
@@ -1416,7 +1428,84 @@ export class Overlay {
       this.busy = "";
       this.render();
       if (this.alt !== "off") void this.loadMarks();
+      // The render may have put a new control in place of the one that asked: focus it again.
+      if (asked && !this.shadow.activeElement) this.question.refocus();
     }
+  }
+
+  /**
+   * Asks before a stale take shows, in the question card next to the
+   * control that asked. Resolves true for Show anyway.
+   */
+  private askFirst(t: TakeView): Promise<boolean> {
+    return this.question.ask({
+      label: "Show a take made on older code?",
+      text: staleQuestion(t),
+      yes: "Show anyway",
+    });
+  }
+
+  /**
+   * What "Show the original everywhere" offers (T-023): "original" while
+   * a take shows; "back" while every ask shows the original after a press
+   * of it, and a take that showed before is still open and not stale; ""
+   * when it offers nothing.
+   */
+  everywhere(): "original" | "back" | "" {
+    if (showingOf(this.thread).length > 0) return "original";
+    return this.takesBefore().length > 0 ? "back" : "";
+  }
+
+  /** The takes that "Show the takes again" brings back, with the take shown last at the end. */
+  private takesBefore(): TakeView[] {
+    const b = this.beforeOriginal;
+    if (!b) return [];
+    const ids = [...b.showing.filter((id) => id !== b.shown), ...(b.showing.includes(b.shown) ? [b.shown] : [])];
+    return ids
+      .map((id) => this.thread.takes.find((t) => t.id === id))
+      .filter((t): t is TakeView => t?.state === "open" && !t.stale?.length);
+  }
+
+  /**
+   * One press shows the original for every ask, and remembers what showed.
+   * The next press shows each ask's take again: one switch per ask.
+   */
+  async toggleEverywhere() {
+    if (this.busy) return;
+    const now = this.everywhere();
+    if (now === "original") {
+      const before = { showing: showingOf(this.thread), shown: this.thread.shown };
+      await this.show("");
+      if (showingOf(this.thread).length === 0) this.beforeOriginal = before;
+      return;
+    }
+    if (now !== "back") return;
+    const b = this.beforeOriginal;
+    const takes = this.takesBefore();
+    this.beforeOriginal = null;
+    // A take that went stale meanwhile stays hidden: say why.
+    const stale = (b?.showing ?? [])
+      .map((id) => this.thread.takes.find((t) => t.id === id))
+      .find((t) => t?.state === "open" && t.stale?.length);
+    for (const t of takes) await this.show(t.id);
+    if (stale) this.showToast(staleToast(stale));
+  }
+
+  /**
+   * Shows the original for every ask that shows one of these takes: the
+   * hold-Alt version menu's Original. One switch when that is every shown
+   * take, else one switch per ask.
+   */
+  async hideTakes(takes: TakeId[]) {
+    if (this.busy) return;
+    const showing = showingOf(this.thread);
+    const hide = showing.filter((id) => takes.includes(id));
+    if (hide.length === 0) return;
+    if (hide.length === showing.length) return this.show("");
+    const runs = new Set(
+      hide.map((id) => this.thread.takes.find((t) => t.id === id)?.of).filter((r): r is RunId => Boolean(r)),
+    );
+    for (const run of runs) await this.show("", run);
   }
 
   async keep(take: TakeView) {
@@ -1800,6 +1889,7 @@ export class Overlay {
 
   /** Removes the overlay from the page. */
   destroy() {
+    this.question.close(false);
     for (const c of this.cleanups) c();
     this.stopScheme();
     clearTimeout(this.toastTimer);

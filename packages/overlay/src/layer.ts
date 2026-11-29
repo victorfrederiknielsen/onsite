@@ -101,6 +101,8 @@ export interface LayerState {
 
 /** What the layer asks the overlay to do. */
 export interface LayerActions extends FrameActions {
+  /** Shows the original for every ask that shows one of these takes. */
+  hideTakes(takes: TakeId[]): void;
   toggleAltMenu(key: string): void;
   openComment(id: string): void;
   resolve(id: string): void;
@@ -415,8 +417,8 @@ export class PageLayer {
   /**
    * The versions of what a group of takes changed: Original and each take.
    * The page shows the newest run's shown take of the group, so that one
-   * is checked. Original shows the original for that take's run only; when
-   * an older run of the group shows a take too, its version shows next.
+   * is checked. Original hides every shown take of the group in one press
+   * (T-023): each ask with a take in the group shows the original.
    */
   private versionMenu(takes: TakeId[], s: LayerState): HTMLElement {
     const views = takes
@@ -424,7 +426,6 @@ export class PageLayer {
       .filter((t): t is TakeView => Boolean(t))
       .sort((a, b) => a.no - b.no);
     const current = s.showing.findLast((id) => takes.includes(id)) ?? "";
-    const currentRun = s.takes.find((t) => t.id === current)?.of;
     const item = (id: TakeId | "", label: string) =>
       h(
         "button",
@@ -436,7 +437,7 @@ export class PageLayer {
             click: (e) => {
               e.stopPropagation();
               if (id !== "") this.act.show(id);
-              else if (currentRun) this.act.show("", currentRun);
+              else if (current) this.act.hideTakes(takes);
             },
           },
         },

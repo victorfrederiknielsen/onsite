@@ -70,4 +70,51 @@ describe.skipIf(!chrome)("a stale take (real Chrome, fake agent)", () => {
     expect(await page.evaluate(() => (window as unknown as { __marker?: number }).__marker)).toBe(7);
     expect(errors).toEqual([]);
   });
+
+  it("asks in its own card before the stale take shows again, never in a native dialog (T-023)", async () => {
+    const dialogs: string[] = [];
+    page.on("dialog", (d) => {
+      dialogs.push(d.message());
+      void d.dismiss();
+    });
+    const take = (await state()).takes.find((t) => t.stale?.length)!.id;
+    const card = o("[data-question]");
+    /** The data attributes of the control inside the overlay that has the focus. */
+    const focused = (attr: string) =>
+      page.evaluate(([h, a]) => document.querySelector(h!)?.shadowRoot?.activeElement?.getAttribute(a!) ?? null, [
+        HOST,
+        attr,
+      ] as const);
+
+    await o("[data-dock]").click();
+    const button = o(`[data-takebar] [data-take="${take}"]`);
+    await button.click();
+    await card.waitFor();
+    expect((await card.textContent())?.trim()).toContain(
+      "Take 1 was made on an older version of Customers.tsx. Showing it may break the page.",
+    );
+    // The card sits in the middle of the panel, and the focus is on Show anyway.
+    const [c, p] = await Promise.all([card.boundingBox(), o("[data-panel]").boundingBox()]);
+    expect(Math.abs(c!.x + c!.width / 2 - (p!.x + p!.width / 2))).toBeLessThan(2);
+    expect(await focused("data-question-yes")).toBe("");
+
+    // Escape cancels: the original stays, and the focus goes back to the take.
+    await page.keyboard.press("Escape");
+    await card.waitFor({ state: "detached" });
+    expect(await focused("data-take")).toBe(take);
+    expect((await state()).shown).toBe("");
+    expect(await page.textContent("h1")).toBe("New client");
+
+    // Enter on Show anyway shows the take on the newer code.
+    await button.click();
+    await card.waitFor();
+    await page.keyboard.press("Enter");
+    await h1("Add a customer");
+    expect((await state()).shown).toBe(take);
+    await card.waitFor({ state: "detached" });
+    await expect.poll(() => focused("data-take")).toBe(take);
+
+    expect(dialogs).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 });

@@ -106,6 +106,26 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
     await h1("Add a customer");
     expect((await page.textContent("button[type=submit]"))?.trim()).toBe("Save customer");
 
+    // Both takes again, then the menu's "Show the original everywhere" hides both in one press (T-023).
+    await route(page, "POST", "show", { take: second });
+    await save("Create customer");
+    // The overlay keeps the shown takes of its last state in the tab's storage: wait for that state.
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("onsite:shown"))).toBe(`${first} ${second}`);
+    await o("[data-dock]").click({ button: "right" });
+    const everywhere = o('[data-mkey="item:original"]');
+    await expect.poll(() => everywhere.textContent()).toContain("Show the original everywhere");
+    await everywhere.click();
+    await h1("New customer");
+    await save("Save customer");
+    expect((await state()).showing).toEqual([]);
+    // The same item now brings back each ask's take.
+    await expect.poll(() => everywhere.textContent()).toContain("Show the takes again");
+    await everywhere.click();
+    await h1("Add a customer");
+    await save("Create customer");
+    expect((await state()).showing).toEqual([first, second]);
+    await page.keyboard.press("Escape");
+
     // Nothing reached the disk, and the page logged no error.
     expect(readFileSync(join(app.root, PAGE), "utf8")).toContain("<h1>New customer</h1>");
     expect(readFileSync(join(app.root, FORM), "utf8")).toContain(">Save customer<");

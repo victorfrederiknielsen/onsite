@@ -68,8 +68,10 @@ export function takeRef(t: TakeView, list: TakeView[], asks: string[]): string {
 /** The tooltip word of a stale take: its files changed on disk after it was made (T-014). */
 export const STALE_TIP = "Older code";
 
-/** The question before the overlay shows a stale take. */
-export const STALE_CONFIRM = "This take was made on older code and may break the page. Show it anyway?";
+/** The question before the overlay shows a stale take: "Take 2 was made on an older version of styles.css. Showing it may break the page." */
+export function staleQuestion(t: TakeView): string {
+  return `${takeName(t.no)} was made on an older version of ${fileNames(t.stale ?? [])}. Showing it may break the page.`;
+}
 
 /** "a.tsx", "a.tsx and b.css", "a.tsx, b.css and c.ts": the file names of paths. */
 export function fileNames(paths: readonly string[]): string {

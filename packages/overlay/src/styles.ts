@@ -479,6 +479,13 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .framebar[aria-busy="true"], .framebar[aria-busy="true"] button { cursor: progress; }
 .framebar .btn[aria-disabled="true"]:active { transform: none; }
 .framebar:focus-visible, .framefold:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+/* The question card (question.ts): asks before a stale take shows */
+.question { position: fixed; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 10px; background: var(--os-panel);
+  border: 1px solid var(--os-line); box-shadow: var(--os-shadow); color: var(--os-ink); pointer-events: auto; z-index: 1;
+  animation: os-pop ${MOTION.step}ms ${EASE}; }
+.question[data-side="below"] { animation-name: os-drop; }
+.question .text { margin: 0; font-size: 13px; line-height: 19px; overflow-wrap: anywhere; }
+.question .btn { min-height: 32px; }
 .popover .text { font-size: 13px; line-height: 19px; overflow-wrap: anywhere; }
 .popover .where { font: 11.5px/1.3 ${MONO}; color: var(--os-muted); overflow-wrap: anywhere; }
 
@@ -500,7 +507,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 
 @media (prefers-reduced-motion: reduce) {
   .panel.opening, .in, .menu, .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap, .tip, .snaphint,
-  .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .framepulse, .framequeue, .smenu.opening, .quick.opening { animation: none; }
+  .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .framepulse, .framequeue, .smenu.opening, .quick.opening,
+  .question { animation: none; }
   .switch, .switch .knob { transition: none; }
   /* No fade, but the menu button still stays a moment so the pointer can reach it. */
   .dockmore { transition: visibility 0s linear 400ms; }

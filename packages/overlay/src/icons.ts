@@ -54,6 +54,8 @@ export const ICONS = {
   plus: icon('<path d="M12 5v14M5 12h14"/>', 14),
   /** Two stacked sheets: a newer ask's take lies over this take's file (T-019). */
   layers: icon('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>', 12),
+  /** A sheet with a folded corner: your file as it is on disk (T-023). */
+  original: icon('<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/>', 14),
   /** A mouse with its left button pressed: a click. */
   mouse: icon(
     '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v6"/><path d="M12 3a6 6 0 0 0-6 6h6z" fill="currentColor" stroke="none"/>',

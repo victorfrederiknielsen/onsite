@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 // The menu on the Onsite button (T-013), against the fake server.
-import type { Prefs, WsEventName, WsEvents } from "@onsite/core";
+import type { Prefs, ThreadState, WsEventName, WsEvents } from "@onsite/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { httpClient } from "../src/client.ts";
 import { MODELS } from "../src/menu.ts";
 import { Overlay } from "../src/overlay.ts";
-import { FAKE_PRESET, FAKE_SKILLS, FakeHot, FakeOnsite, fakeFetch, PAGE_STAMPS } from "./fake-server.ts";
+import { emptyState, FAKE_PRESET, FAKE_SKILLS, FakeHot, FakeOnsite, fakeFetch, PAGE_STAMPS } from "./fake-server.ts";
 
 const until = async (f: () => boolean, ms = 3000) => {
   for (let t = 0; t < ms && !f(); t += 5) await new Promise((r) => setTimeout(r, 5));
@@ -21,12 +21,14 @@ const PAGE = `
 
 let o: Overlay | null = null;
 let fake: FakeOnsite;
+let hot: FakeHot;
 
-async function mount(prefs?: Partial<Prefs>) {
-  const hot = new FakeHot();
+async function mount(prefs?: Partial<Prefs>, initial?: ThreadState) {
+  hot = new FakeHot();
   fake = new FakeOnsite(
     <E extends WsEventName>(event: E, data: WsEvents[E]) => queueMicrotask(() => hot.emit(event, data)),
     2,
+    initial,
   );
   if (prefs) fake.prefs = { ...fake.prefs, ...prefs };
   o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20 });
@@ -321,5 +323,81 @@ describe("the menu on the Onsite button", () => {
     item("Hide icon")!.click();
     await until(() => fake.prefs.hidden === true);
     expect($(".toast")).toBeNull();
+  });
+});
+
+describe("Show the original everywhere (T-023)", () => {
+  const at = "2026-11-28T10:00:00Z";
+  /** Two asks, each with an open take that shows; ask 1 has a second take. Ask 2's take shows last. */
+  const twoAsks = (): ThreadState => {
+    const s = emptyState();
+    s.entries = [
+      { id: "r1", at, who: "person", kind: "takes", text: "Two ideas for the budget" },
+      { id: "r1", at, who: "agent", kind: "takes", text: "Done.", takes: [1, 2] },
+      { id: "r2", at, who: "person", kind: "ask", text: "Bigger title" },
+      { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
+    ];
+    s.takes = [
+      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
+      { id: "r1-2", no: 2, of: "r1", state: "open", files: [] },
+      { id: "r2-1", no: 1, of: "r2", state: "open", files: [] },
+    ];
+    s.showing = ["r1-2", "r2-1"];
+    s.shown = "r2-1";
+    return s;
+  };
+  const everywhere = () => $('[data-mkey="item:original"]');
+
+  it("offers nothing while no take shows", async () => {
+    await mount();
+    await openMenu();
+    expect(everywhere()).toBeNull();
+  });
+
+  it("shows the original for every ask with one press, and their takes again with the next", async () => {
+    await mount(undefined, twoAsks());
+    await until(() => o!.thread.showing.length === 2);
+    await openMenu();
+    expect(everywhere()!.textContent).toContain("Show the original everywhere");
+    expect(everywhere()!.querySelector(".mhint")?.textContent).toBe("2 asks");
+
+    everywhere()!.click();
+    await until(() => fake.state.showing.length === 0 && !o!.busy);
+    // The menu stays open, and the same item now goes back.
+    await until(() => everywhere()?.textContent?.includes("Show the takes again") === true);
+    expect(menu().hidden).toBe(false);
+    expect(everywhere()!.querySelector(".mhint")?.textContent).toBe("2 asks");
+
+    everywhere()!.click();
+    await until(() => fake.state.showing.length === 2 && !o!.busy);
+    expect(fake.state.showing).toEqual(["r1-2", "r2-1"]);
+    // The take that showed last shows last again: the next ask builds on it.
+    expect(fake.state.shown).toBe("r2-1");
+    await until(() => everywhere()?.textContent?.includes("Show the original everywhere") === true);
+  });
+
+  it("forgets what showed when the person shows a take, and leaves a stale take hidden", async () => {
+    await mount(undefined, twoAsks());
+    await until(() => o!.thread.showing.length === 2);
+    await o!.toggleEverywhere();
+    expect(o!.everywhere()).toBe("back");
+    await o!.show("r1-1");
+    expect(o!.everywhere()).toBe("original");
+    await o!.show("");
+    expect(o!.everywhere()).toBe("");
+
+    // Again, and ask 2's take goes stale while the original shows.
+    await o!.show("r1-2");
+    await o!.show("r2-1");
+    await o!.toggleEverywhere();
+    const s = structuredClone(fake.state);
+    s.takes[2]!.stale = ["src/pages/Projects.tsx"];
+    s.seq += 1;
+    fake.state = s;
+    hot.emit("onsite:state", structuredClone(s));
+    await until(() => o!.thread.takes[2]?.stale !== undefined);
+    await o!.toggleEverywhere();
+    expect(fake.state.showing).toEqual(["r1-2"]);
+    expect(o!.toast?.text).toBe("Take 1 was made on an older version of Projects.tsx, so Onsite shows the original.");
   });
 });

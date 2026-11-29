@@ -1,7 +1,8 @@
 // The menu on the Onsite button (T-013). A right-click on the dock, the
 // "⋯" button beside it, or the "⋯" in the panel's header opens it. It holds
-// Changes, Export, Skills, Presets, Settings and Hide icon. Skills, Presets
-// and Settings open as sections inside the same card, with a way back.
+// Changes, Export, "Show the original everywhere" while a take shows,
+// Skills, Presets, Settings and Hide icon. Skills, Presets and Settings
+// open as sections inside the same card, with a way back.
 //
 // The menu keeps its own element across the overlay's renders, so focus,
 // scroll and typed text survive the server's state events. It draws again
@@ -11,6 +12,7 @@ import type { DockAnchor, InfoResponse, Preset, SchemePref, SkillInfo } from "@o
 import { MAX_TAKES } from "@onsite/core";
 import { ANCHORS } from "./dock.ts";
 import { altKey, h, isTyping, svg } from "./dom.ts";
+import { showingOf } from "./frames.ts";
 import { ICONS, mark } from "./icons.ts";
 import type { Overlay } from "./overlay.ts";
 import { plural } from "./words.ts";
@@ -178,6 +180,7 @@ export class SettingsMenu {
         opts.sub ? svg(ICONS.next) : null,
       );
     const hidden = this.o.hidden;
+    const everywhere = this.o.everywhere();
     return [
       h(
         "div",
@@ -191,6 +194,15 @@ export class SettingsMenu {
         { class: "mlist" },
         item("changes", ICONS.alt, "Changes", { click: () => this.openTab("changes") }),
         item("export", ICONS.export, "Export", { click: () => this.openTab("export") }),
+        // One press shows the original for every ask; the next press shows their takes again (T-023).
+        everywhere
+          ? item(
+              "original",
+              everywhere === "original" ? ICONS.original : ICONS.undo,
+              everywhere === "original" ? "Show the original everywhere" : "Show the takes again",
+              { hint: this.everywhereHint(everywhere), click: () => void this.toggleEverywhere() },
+            )
+          : null,
         h("div", { class: "msep", role: "separator" }),
         item("skills", ICONS.skills, "Skills", {
           sub: true,
@@ -213,6 +225,20 @@ export class SettingsMenu {
         }),
       ),
     ];
+  }
+
+  /** How many asks a press of "Show the original everywhere" or "Show the takes again" switches. */
+  private everywhereHint(now: "original" | "back"): string {
+    const o = this.o;
+    const ids = now === "original" ? showingOf(o.thread) : (o.beforeOriginal?.showing ?? []);
+    const runs = new Set(ids.map((id) => o.thread.takes.find((t) => t.id === id)?.of ?? id));
+    return plural(runs.size, "ask");
+  }
+
+  /** Shows the original for every ask, or their takes again. The menu stays open, so one more press undoes it. */
+  async toggleEverywhere() {
+    await this.o.toggleEverywhere();
+    this.draw();
   }
 
   private openTab(tab: "changes" | "export") {
