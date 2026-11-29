@@ -82,6 +82,8 @@ export const ICONS = {
   ),
   /** lucide message-square: a comment chip. */
   commentChip: icon('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', 12),
+  /** lucide message-square, larger: the speech bubble of a take's note on its frame (T-024). */
+  comment: icon('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', 14),
   /** A mouse with its left button pressed: a click. */
   mouse: icon(
     '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v6"/><path d="M12 3a6 6 0 0 0-6 6h6z" fill="currentColor" stroke="none"/>',
