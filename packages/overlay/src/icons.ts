@@ -34,6 +34,8 @@ export const ICONS = {
     14,
   ),
   back: icon('<path d="M15 6l-6 6 6 6"/>', 16),
+  /** Two arrows out to the corners: open in the chat. */
+  expand: icon('<path d="M14 4h6v6"/><path d="M20 4l-7 7"/><path d="M10 20H4v-6"/><path d="M4 20l7-7"/>', 15),
   next: icon('<path d="M9 6l6 6-6 6"/>', 14),
   export: icon('<path d="M12 15V4M7 9l5-5 5 5M5 14v5h14v-5"/>', 14),
   skills: icon('<path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z"/><path d="M4 20a2 2 0 0 0 2 2h13v-4"/>', 14),

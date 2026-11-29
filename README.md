@@ -61,11 +61,11 @@ npm i -D @onsite/vite
 
 ### Ask for a change
 
-1. Hold <kbd>⌥ Option</kbd> (<kbd>Alt</kbd>) and click an element to select it. Select more to give more context.
+1. Hold <kbd>⌥ Option</kbd> (<kbd>Alt</kbd>) and click an element to select it. A quick chat opens beside it. <kbd>⌥</kbd>-click more elements to give more context.
 2. Type what you want, such as "make the budget easier to read at a glance".
 3. Press <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd>, or choose **Takes** to get two or three different options.
 
-The agent's work streams into the panel. Each change lands on the page as it happens, and the elements it changed flash once.
+A frame on the element shows each step while the agent works. For more room, open the quick chat in the full chat with ↗ or <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧ Shift</kbd> + <kbd>Enter</kbd>. Your draft and selection come along. With the panel open, <kbd>⌥</kbd>-click adds elements to the panel.
 
 ### Compare, keep or skip
 
@@ -106,7 +106,8 @@ Turn each skill on or off in the Onsite menu. The agent sees the name and descri
 | Key | Action |
 |---|---|
 | <kbd>⌥</kbd> <kbd>⌥</kbd> (tap twice) | Open or close Onsite |
-| <kbd>⌥</kbd> + click | Select an element |
+| <kbd>⌥</kbd> + click | Select an element and open the quick chat beside it |
+| <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧</kbd> + <kbd>Enter</kbd> | Open the quick chat in the full chat |
 | Hold <kbd>⌥</kbd> | Show what the takes changed |
 | <kbd>C</kbd> | Comment mode (panel open) |
 | <kbd>⇧</kbd> + arrow key | Move Onsite to the next corner or middle (Onsite button or panel header focused) |
@@ -114,7 +115,7 @@ Turn each skill on or off in the Onsite menu. The agent sees the name and descri
 | <kbd>←</kbd> / <kbd>→</kbd> on a frame's bar | Switch between Original and the takes |
 | <kbd>Enter</kbd> on a frame's bar | Keep the shown take |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Send |
-| <kbd>Esc</kbd> | Leave a mode, or close the panel |
+| <kbd>Esc</kbd> | Leave a mode, close the quick chat, or close the panel |
 
 ## API
 

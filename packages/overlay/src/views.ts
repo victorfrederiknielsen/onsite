@@ -957,8 +957,61 @@ function renderComposer(o: Overlay): HTMLElement {
           } as { src: string; comp?: string })}`,
         )
       : null,
-    chips.length ? h("div", { class: "chips" }, chips) : null,
+    o.quick ? renderQuickHead(o, chips) : chips.length ? h("div", { class: "chips" }, chips) : null,
     h("label", null, ta),
     bar,
+  );
+}
+
+// ─── Quick chat ────────────────────────────────────────────────────────
+
+/** The quick chat's top row: the selection's chips, Open in chat, and Close. */
+function renderQuickHead(o: Overlay, chips: HTMLElement[]): HTMLElement {
+  const expand = isMac() ? "⌘⇧↵" : "Ctrl+Shift+↵";
+  return h(
+    "div",
+    { class: "qhead" },
+    h("div", { class: "chips" }, chips),
+    h(
+      "button",
+      {
+        class: "btn ghost icon",
+        type: "button",
+        "aria-label": "Open in the chat",
+        title: `Open in the chat · ${expand}`,
+        "data-quick-expand": "",
+        on: { click: () => o.expandQuick() },
+      },
+      svg(ICONS.expand),
+    ),
+    h(
+      "button",
+      {
+        class: "btn ghost icon",
+        type: "button",
+        "aria-label": "Close. The draft stays.",
+        title: "Close · Esc. The draft stays.",
+        "data-quick-close": "",
+        on: { click: () => o.closeQuick() },
+      },
+      "×",
+    ),
+  );
+}
+
+/**
+ * The quick chat: the composer in a small card beside the selected
+ * element (quick.ts). `opening` plays the card's entrance once.
+ */
+export function renderQuick(o: Overlay, opening: boolean): HTMLElement {
+  return h(
+    "div",
+    {
+      class: `quick${opening ? " opening" : ""}`,
+      role: "dialog",
+      "aria-label": "Quick chat",
+      "data-quick": "",
+    },
+    renderComposer(o),
   );
 }

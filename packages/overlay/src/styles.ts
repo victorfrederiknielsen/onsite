@@ -370,6 +370,16 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .composer .takes { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--os-muted); }
 .composer .stopdot { width: 10px; height: 10px; border-radius: 2px; background: var(--os-ink); }
 
+/* The quick chat (quick.ts): the composer in a card beside the selected element */
+.quick { position: fixed; border-radius: 12px; background: var(--os-surface); border: 1px solid var(--os-line); box-shadow: var(--os-shadow-md);
+  overflow: hidden; pointer-events: auto; }
+.quick.opening { animation: os-pop ${MOTION.step}ms ${EASE}; }
+.quick .composer { border-top: 0; padding: 8px 12px 12px; }
+.qhead { display: flex; align-items: flex-start; gap: 2px; margin-right: -6px; }
+.qhead .chips { flex: 1 1 auto; min-width: 0; min-height: 28px; align-items: center; }
+.qhead .icon { width: 28px; min-height: 28px; border-radius: 6px; color: var(--os-muted); font-size: 17px; }
+.qhead .icon:hover { color: var(--os-ink); }
+
 /* Menus and toasts */
 .menu { position: fixed; z-index: 3; width: 220px; padding: 6px; border-radius: 10px; background: var(--os-panel); border: 1px solid var(--os-line);
   box-shadow: var(--os-shadow); pointer-events: auto; animation: os-pop 140ms ${EASE}; }
@@ -466,7 +476,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 
 @media (prefers-reduced-motion: reduce) {
   .panel.opening, .in, .menu, .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap, .tip, .snaphint,
-  .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .framepulse, .smenu.opening { animation: none; }
+  .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .framepulse, .smenu.opening, .quick.opening { animation: none; }
   .switch, .switch .knob { transition: none; }
   /* No fade, but the menu button still stays a moment so the pointer can reach it. */
   .dockmore { transition: visibility 0s linear 400ms; }

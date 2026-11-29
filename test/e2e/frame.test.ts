@@ -79,8 +79,9 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
       ],
       reply: "Take 1: a short heading\nTake 2: another short heading",
     });
+    // Alt-click opens the quick chat beside the heading; the ask goes from there.
     await page.click("h1", { modifiers: ["Alt"] });
-    await o("[data-panel]").waitFor();
+    await o("[data-quick]").waitFor();
     await o('[aria-label="Takes to make"]').getByRole("button", { name: "2", exact: true }).click();
     await o("textarea").fill("Two ideas for the heading");
     await o("[data-send]").click();

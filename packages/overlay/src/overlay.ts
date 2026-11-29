@@ -46,11 +46,12 @@ import {
 } from "./dock.ts";
 import { altKey, frame, h, isTyping, reducedMotion, sleep } from "./dom.ts";
 import { addMarks, barRun, type FrameRun, frameRuns, takeOf } from "./frames.ts";
-import { findMarked, PageLayer, stamped } from "./layer.ts";
+import { findMarked, hasLayout, PageLayer, stamped } from "./layer.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
+import { quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
 import { css, MOTION } from "./styles.ts";
-import { NOT_A_HANDLE, renderDock, renderMoreMenu, renderPanel, renderTip, renderToast } from "./views.ts";
+import { NOT_A_HANDLE, renderDock, renderMoreMenu, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
 import { changeLine, plural, takeName } from "./words.ts";
 
 /** The tag of the overlay's host element. */
@@ -164,6 +165,12 @@ export class Overlay {
   tab: Tab = (store.get("tab") as Tab | null) ?? "thread";
   mode: Mode = "idle";
   pins: Element[] = [];
+  /**
+   * The quick chat is open (quick.ts): an Alt-click with the panel closed
+   * opened it. It shows while the panel is closed and the selection holds
+   * an element.
+   */
+  quick = false;
   commentTarget: Element | null = null;
   chosen: CommentId[] = [];
   openComment = "";
@@ -217,8 +224,11 @@ export class Overlay {
   readonly tipEl: HTMLElement;
   /** The menu on the Onsite button (menu.ts). */
   readonly menu: SettingsMenu;
+  /** Holds the quick chat's card. */
+  readonly quickBox: HTMLElement;
 
   private wasOpen = false;
+  private quickWas = false;
   private tipTimer = 0;
   private resizeTimer = 0;
   /** The timer of a snap that runs. The dock and the panel are not drawn again until it ends. */
@@ -279,14 +289,17 @@ export class Overlay {
       openFrame: (run) => this.openFrame(run),
       // After the draw that changed them: the panel checks its targets again.
       framesChanged: () => queueMicrotask(() => this.avoid()),
+      // The quick chat follows its element as the page scrolls and changes.
+      positioned: () => this.placeQuick(),
     });
     this.ui = h("div", { class: "ui", "data-layer": "ui" });
     this.mover = h("div", { class: "mover", "data-mover": "" });
+    this.quickBox = h("div", { "data-quickbox": "" });
     this.hint = h("div", { class: "snaphint", hidden: true, "aria-hidden": "true", "data-snaphint": "" });
     this.extras = h("div", null);
     this.tipEl = renderTip();
     this.menu = new SettingsMenu(this);
-    this.ui.append(this.mover, this.hint, this.menu.el, this.extras);
+    this.ui.append(this.quickBox, this.mover, this.hint, this.menu.el, this.extras);
     this.shadow.append(this.layer.root, this.ui);
     this.textarea = h("textarea", { rows: 2 });
     this.textarea.addEventListener("input", () => {
@@ -296,7 +309,8 @@ export class Overlay {
     this.textarea.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
-        if (this.mode === "comment") void this.addComment();
+        if (this.quick && e.shiftKey) this.expandQuick();
+        else if (this.mode === "comment") void this.addComment();
         else void this.send();
       }
     });
@@ -510,6 +524,8 @@ export class Overlay {
       this.openComment = "";
       this.layer.draw();
     }
+    // A plain click on the page closes the quick chat, and the app gets the click.
+    if (this.quick && !this.picking(e)) return this.closeQuick();
     if (!this.picking(e)) return;
     const el = stamped(e.target);
     if (!el) return;
@@ -527,13 +543,62 @@ export class Overlay {
     this.togglePin(el);
   }
 
+  /**
+   * Adds an element to the selection, or leaves it out. With the panel
+   * closed, the quick chat holds the selection; it closes when the last
+   * element goes.
+   */
   togglePin(el: Element) {
     const i = this.pins.indexOf(el);
     if (i >= 0) this.pins.splice(i, 1);
     else this.pins.push(el);
-    if (!this.open) this.setOpen(true);
+    if (!this.open) {
+      this.quick = this.pins.length > 0;
+      this.setTip(false);
+      this.menu.close();
+    }
     this.render();
+    if (this.quick) this.textarea.focus({ preventScroll: true });
     if (i < 0) this.avoid();
+  }
+
+  /** Closes the quick chat. The selection clears; the draft stays for the next one. */
+  closeQuick() {
+    if (!this.quick) return;
+    this.quick = false;
+    this.pins = [];
+    this.hover = null;
+    this.render();
+  }
+
+  /** Moves the quick chat into the panel: the draft, the selection and the number of takes come along. */
+  expandQuick() {
+    this.quick = false;
+    this.setOpen(true);
+  }
+
+  /** Puts the quick chat's card beside the first selected element (quick.ts), or hides it when that element is gone. */
+  placeQuick() {
+    const card = this.quickBox.firstElementChild as HTMLElement | null;
+    if (!card) return;
+    const el = this.pins[0];
+    const r = el?.isConnected ? el.getBoundingClientRect() : null;
+    const v = viewport();
+    card.style.width = `${quickWidth(v)}px`;
+    if (!r || (r.width === 0 && r.height === 0 && hasLayout())) {
+      card.style.visibility = "hidden";
+      return;
+    }
+    card.style.visibility = "";
+    const pad = 4;
+    const spot = quickSpot(
+      { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 },
+      { w: card.offsetWidth || quickWidth(v), h: card.offsetHeight || 150 },
+      v,
+    );
+    card.style.left = `${spot.left}px`;
+    card.style.top = `${spot.top}px`;
+    card.dataset.side = spot.side;
   }
 
   private activeInside(): Element | null {
@@ -590,7 +655,11 @@ export class Overlay {
       else if (this.moreOpen) this.moreOpen = false;
       else if (this.altMenu) this.altMenu = "";
       else if (this.mode !== "idle") this.setMode("idle");
-      else if (this.open && this.isOurs(e)) this.setOpen(false);
+      else if (this.quick) {
+        this.quick = false;
+        this.pins = [];
+        this.hover = null;
+      } else if (this.open && this.isOurs(e)) this.setOpen(false);
       else return;
       this.render();
       return;
@@ -780,6 +849,8 @@ export class Overlay {
     store.set("open", open ? "1" : null);
     if (open) this.setTip(false);
     if (open) this.menu.close();
+    // The panel takes over the quick chat's draft and selection.
+    if (open) this.quick = false;
     if (!open) {
       this.mode = "idle";
       this.commentTarget = null;
@@ -1146,6 +1217,7 @@ export class Overlay {
         ...(comments.length ? { comments } : {}),
       });
       this.pins = [];
+      this.quick = false;
       this.count = this.takes;
       this.mode = "idle";
       this.tab = "thread";
@@ -1480,6 +1552,7 @@ export class Overlay {
     this.host.dataset.motion = reducedMotion() ? "reduce" : "full";
     if (this.drag || this.snapTimer) this.stale = true;
     else this.renderMover();
+    this.renderQuick();
     this.extras.replaceChildren(
       ...[renderToast(this), this.open && this.moreOpen ? renderMoreMenu(this) : null].filter(
         (el): el is HTMLElement => el !== null,
@@ -1519,6 +1592,28 @@ export class Overlay {
     }
     const next = this.ui.querySelector<HTMLElement>(".body");
     if (next) next.scrollTop = stick ? next.scrollHeight : scroll;
+  }
+
+  /**
+   * Draws the quick chat while it is open and the panel is closed. The
+   * textarea moves into the new card; moving it drops its focus, so keep it.
+   */
+  private renderQuick() {
+    if (this.quick && (this.open || this.pins.length === 0)) this.quick = false;
+    if (!this.quick) {
+      this.quickWas = false;
+      if (this.quickBox.firstChild) this.quickBox.replaceChildren();
+      return;
+    }
+    const focused = this.shadow.activeElement === this.textarea;
+    const { selectionStart, selectionEnd } = this.textarea;
+    this.quickBox.replaceChildren(renderQuick(this, !this.quickWas));
+    this.quickWas = true;
+    if (focused) {
+      this.textarea.focus({ preventScroll: true });
+      this.textarea.setSelectionRange(selectionStart, selectionEnd);
+    }
+    this.placeQuick();
   }
 
   /** Puts the reply so far in place, without a whole render. */

@@ -1,8 +1,8 @@
 // No layout impact (AGENTS.md rule 10): the overlay's flash, its pins and
 // its Alt view never move or resize the app's elements, and Onsite never
 // sets an attribute on them. The test loads the example app with the real
-// overlay in a real Chrome. It pins an element with Alt-click (the panel
-// opens), lets a streamed write land and flash, holds Alt and opens a
+// overlay in a real Chrome. It pins an element with Alt-click (the quick
+// chat opens), lets a streamed write land and flash, holds Alt and opens a
 // version menu. It compares every stamped element's box and the page's
 // scroll size, with the flash on and with the Alt view on, to those after
 // the overlay's host is removed.
@@ -49,9 +49,9 @@ describe.skipIf(!chrome)("the overlay and the app's layout (real Chrome)", () =>
     await host.waitFor({ state: "attached" });
     const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
-    // Pin an element with Alt-click: the panel opens with a pin box on the heading.
+    // Pin an element with Alt-click: the quick chat opens beside a pin box on the heading.
     await page.click("h1", { modifiers: ["Alt"] });
-    await page.locator(`${HOST} [data-panel]`).waitFor();
+    await page.locator(`${HOST} [data-quick]`).waitFor();
     await page.locator(`${HOST} .box.pinned`).first().waitFor();
 
     // A run writes the shown take twice: each write lands by HMR and flashes.
@@ -83,7 +83,7 @@ describe.skipIf(!chrome)("the overlay and the app's layout (real Chrome)", () =>
     await frames();
     const alt = await page.evaluate(measure);
     const drawn = await page.evaluate(
-      (h) => document.querySelector(h)!.shadowRoot!.querySelectorAll(".box.alt, .box.pinned, [data-panel]").length,
+      (h) => document.querySelector(h)!.shadowRoot!.querySelectorAll(".box.alt, .box.pinned, [data-quick]").length,
       HOST,
     );
     await page.keyboard.up("Alt");

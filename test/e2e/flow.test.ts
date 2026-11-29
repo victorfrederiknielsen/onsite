@@ -58,8 +58,12 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
         { text: " Done." },
       ],
     });
-    // Alt-click selects the heading and opens the panel, with the element as a chip.
+    // Alt-click selects the heading and opens the quick chat beside it, with the element as a chip.
     await page.click("h1", { modifiers: ["Alt"] });
+    await o("[data-quick]").waitFor();
+    await expect.poll(() => o("[data-quick] .chip").count()).toBe(1);
+    // Open in the chat: the panel takes over the selection.
+    await o("[data-quick-expand]").click();
     await o("[data-panel]").waitFor();
     await expect.poll(() => o(".composer .chip").count()).toBe(1);
     await ask("Make the heading clearer");

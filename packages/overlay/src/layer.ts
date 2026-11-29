@@ -99,6 +99,8 @@ export interface LayerActions extends FrameActions {
   altKeyName(): string;
   /** The frames now outline other elements, or their bar opened or closed. */
   framesChanged(): void;
+  /** The layer moved its drawings onto their elements: on a draw, a scroll or a change of the page. */
+  positioned?(): void;
 }
 
 /** A run's frame as drawn: its elements, the main element, and its tag or bar. */
@@ -461,6 +463,7 @@ export class PageLayer {
       this.card.box.style.left = `${left}px`;
       this.card.box.style.top = `${Math.max(8, Math.min(below, innerHeight - h0 - 8))}px`;
     }
+    this.act.positioned?.();
   }
 
   private positionAlt(rect: (el: Element) => DOMRect) {
@@ -618,7 +621,7 @@ export class PageLayer {
 }
 
 /** False in a DOM with no layout (tests): every box is zero there. */
-function hasLayout(): boolean {
+export function hasLayout(): boolean {
   const r = document.documentElement.getBoundingClientRect();
   return r.width > 0 || r.height > 0;
 }

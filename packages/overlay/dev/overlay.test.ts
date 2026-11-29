@@ -422,8 +422,8 @@ describe("the panel keeps off the selection", () => {
     mount();
     await sleep(20);
     const el = target();
+    o!.setOpen(true);
     o!.togglePin(el);
-    expect(o!.open).toBe(true);
     expect(o!.anchor).toBe("bottom-center");
     expect(o!.saved).toBe("bottom-right");
     // Typing goes on while the panel moves.
@@ -443,6 +443,7 @@ describe("the panel keeps off the selection", () => {
 
   it("goes back to the saved anchor when the panel closes", () => {
     mount();
+    o!.setOpen(true);
     o!.togglePin(target());
     expect(o!.anchor).toBe("bottom-center");
     o!.setOpen(false);
@@ -451,6 +452,7 @@ describe("the panel keeps off the selection", () => {
 
   it("makes a drag while it keeps off the selection the new saved anchor", async () => {
     mount();
+    o!.setOpen(true);
     o!.togglePin(target());
     expect(o!.anchor).toBe("bottom-center");
     $("[data-grip]")!.focus();
@@ -728,5 +730,97 @@ describe("the frame of a run", () => {
     seg("Take 2")!.click();
     await until(() => fake.state.shown === "r1-2");
     expect(appAttributes()).toEqual(before);
+  });
+});
+
+describe("the quick chat", () => {
+  const altClick = (el: Element) =>
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
+  const budget = () => document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
+
+  it("opens beside the element on an Alt-click with the panel closed, not the panel", async () => {
+    mount();
+    altClick(budget());
+    expect(o!.open).toBe(false);
+    expect(o!.quick).toBe(true);
+    expect($("[data-panel]")).toBeNull();
+    expect($("[data-quick] .composer .chip")?.textContent).toContain("1 ·");
+    // The quick chat is the panel's composer: the same textarea, takes and Send.
+    expect($("[data-quick] textarea")).toBe(o!.textarea);
+    expect($('[data-quick] [aria-label="Takes to make"]')).not.toBeNull();
+    expect($("[data-quick] [data-send]")).not.toBeNull();
+    await sleep(0);
+    expect(o!.shadow.activeElement).toBe(o!.textarea);
+  });
+
+  it("adds and leaves out elements with more Alt-clicks, and closes with the last one", () => {
+    mount();
+    altClick(budget());
+    altClick(document.querySelector("h1")!);
+    expect($$("[data-quick] .chip")).toHaveLength(2);
+    altClick(budget());
+    altClick(document.querySelector("h1")!);
+    expect(o!.quick).toBe(false);
+    expect($("[data-quick]")).toBeNull();
+  });
+
+  it("sends an ask from the card; the card closes and the frame takes over", async () => {
+    mount();
+    altClick(budget());
+    o!.textarea.value = "Make the budget easier to read";
+    o!.textarea.dispatchEvent(new Event("input"));
+    o!.textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }));
+    await until(() => fake.state.entries.length > 0);
+    expect(fake.state.entries[0]?.selection?.[0]?.src).toBe(PAGE_STAMPS.budget);
+    await until(() => $("[data-quick]") === null);
+    expect(o!.open).toBe(false);
+    await until(() => $(".box.frame") !== null);
+  });
+
+  it("moves into the panel with the draft and the selection", () => {
+    mount();
+    altClick(budget());
+    o!.textarea.value = "Bigger";
+    o!.textarea.dispatchEvent(new Event("input"));
+    o!.setCount(2);
+    $("[data-quick-expand]")!.click();
+    expect(o!.open).toBe(true);
+    expect(o!.quick).toBe(false);
+    expect($("[data-quick]")).toBeNull();
+    expect($("[data-panel] textarea")).toBe(o!.textarea);
+    expect(o!.textarea.value).toBe("Bigger");
+    expect($$("[data-panel] .composer .chip")).toHaveLength(1);
+    expect(o!.count).toBe(2);
+  });
+
+  it("closes on Escape and on a plain click on the page, which goes to the app; the draft stays", () => {
+    mount();
+    altClick(budget());
+    o!.textarea.value = "Keep this";
+    o!.textarea.dispatchEvent(new Event("input"));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(o!.quick).toBe(false);
+    expect(o!.pins).toHaveLength(0);
+    altClick(budget());
+    expect(o!.textarea.value).toBe("Keep this");
+    const app = vi.fn();
+    document.querySelector("h1")!.addEventListener("click", app);
+    document.querySelector("h1")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(o!.quick).toBe(false);
+    expect(app).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives way to the panel on a double tap of Alt", async () => {
+    mount();
+    altClick(budget());
+    const tap = () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true }));
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt" }));
+    };
+    tap();
+    tap();
+    expect(o!.open).toBe(true);
+    expect($("[data-quick]")).toBeNull();
+    expect(o!.pins).toHaveLength(1);
   });
 });
