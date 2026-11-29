@@ -77,10 +77,12 @@ Ask while a run works, and the new ask waits in a queue: the Send button reads *
 
 ### Compare, keep or skip
 
-- **Switch** between the takes of an ask: each ask numbers its takes 1, 2, 3. **Original** is a toggle apart from them: press it to see your code as it is on disk, and press it again to go back to the take you chose. When more than one ask has takes, ‹ and › in the chat's take bar move between asks. Your page keeps its state, such as text in a form.
+- **Each ask shows one of its takes**, at the same time as your other asks. Ask about a card and then about a chart, and the page shows both changes.
+- **Switch** between the takes of an ask: each ask numbers its takes 1, 2, 3. **Original** is a toggle apart from them: press it to see that ask's part of your code as it is on disk, and press it again to go back to the take you chose. Your other asks keep what they show. When more than one ask has takes, ‹ and › in the chat's take bar move between asks. Your page keeps its state, such as text in a form.
+- When two asks change the same file, the page shows the newer ask's version of that file. The older ask's bar says which ask holds the file, such as "Ask 2 holds styles.css".
 - **Hold ⌥** to see every element that a take changed. Click a label to switch versions right there.
-- **Keep** writes the take to your files. **Skip** drops it. **Undo** puts back your last keep or skip.
-- Ask again while a take shows, and the next take builds on it.
+- **Keep** writes the take to your files. **Skip** drops it. **Undo** puts back your last keep or skip. A keep ends its own ask; your other asks keep their takes. A take of another ask that changes a kept file was made on the old code, so its ask shows the original.
+- Ask again while a take shows, and the next take builds on the take that showed last.
 
 ### Comment
 
@@ -217,9 +219,10 @@ Your code and page content go to Claude through your own account when you ask fo
 
 ## Limits
 
-- While a take shows, a hand edit to the same file shows only after you keep or skip the take.
+- While a take shows, a hand edit to one of its files makes the take stale: its ask shows the original, with your edit. Ask again to redo the take on the new code.
 - One agent run works at a time. Asks you send meanwhile wait in a queue of up to three, and start in order.
-- The page shows one take at a time. Showing a take of one ask shows the original for the others.
+- Each ask shows one take. When two asks change the same file, only the newer ask's version of that file shows. Onsite does not merge them.
+- An ask that you send while takes show builds on the take that showed last, not on every shown take. To start a new ask from your files on disk, press **Original** for each ask first.
 - An ask that waits in the queue never builds on a take of a run that is still working or waiting. It starts from your files on disk then.
 
 ## Contributing
