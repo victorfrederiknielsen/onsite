@@ -1,6 +1,6 @@
 import type { Entry, TakeView, ThreadState } from "@onsite/core";
 import { describe, expect, it } from "vitest";
-import { BAR_GAP, barRun, barSpot, clearOf, frameRuns, runMarks, stepTag } from "./frames.ts";
+import { BAR_GAP, barRun, barSpot, clearOf, frameRuns, LABEL_GAP, labelSpots, runMarks, stepTag } from "./frames.ts";
 
 const at = "2026-11-28T10:00:00Z";
 const ask = (id: string, src: string[] = []): Entry => ({
@@ -176,5 +176,84 @@ describe("where the bar sits", () => {
     const wide = clearOf({ left: 100, top: 104, width: 600, height: 24 }, [bar], v);
     expect(wide.left).toBe(100);
     expect(wide.top).toBeGreaterThanOrEqual(134);
+  });
+});
+
+describe("where the hold-Alt labels sit", () => {
+  const v = { w: 1200, h: 800 };
+  const g = LABEL_GAP;
+  type B = { left: number; top: number; width: number; height: number };
+  const hit = (a: B, b: B) =>
+    a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
+  const label = (anchor: B, w = 180, own: B[] = [anchor]) => ({ anchor, own, size: { w, h: 24 } });
+  const noneOverlap = (spots: B[]) => {
+    for (const [i, a] of spots.entries()) for (const b of spots.slice(i + 1)) expect(hit(a, b)).toBe(false);
+  };
+
+  // A project card with three outlined parts: the title, the budget block and its amounts.
+  const card = { left: 240, top: 200, width: 360, height: 300 };
+  const title = { left: 256, top: 216, width: 200, height: 30 };
+  const budget = { left: 256, top: 380, width: 328, height: 70 };
+  const amounts = { left: 260, top: 420, width: 200, height: 26 };
+
+  it("sits above its outline, lined up with its right edge", () => {
+    const [at] = labelSpots([label(budget)], v);
+    expect(at).toEqual({ left: 256 + 328 - 180, top: 380 - g - 24, width: 180, height: 24 });
+  });
+
+  it("moves labels that start on one element apart, and keeps each off its outline", () => {
+    // The T-005 run: three groups on the budget block of the first card.
+    const asks = [label(budget, 170), label(budget, 190), label(budget, 200)];
+    const spots = labelSpots(asks, v);
+    noneOverlap(spots);
+    for (const at of spots) expect(hit(at, budget)).toBe(false);
+    // The second label slides along the top edge or goes below; none goes inside.
+    expect(spots.every((at) => at.top + at.height <= budget.top || at.top >= budget.top + budget.height)).toBe(true);
+  });
+
+  it("keeps a label off the elements of the other groups when a spot near its own is free", () => {
+    // The amounts' label would go above the amounts, inside the budget block that another group outlines.
+    const spots = labelSpots([label(budget, 160), label(amounts, 160)], v);
+    noneOverlap(spots);
+    expect(hit(spots[1]!, budget)).toBe(false);
+    expect(hit(spots[1]!, amounts)).toBe(false);
+  });
+
+  it("stays near its element when a card that holds the element covers every spot near it", () => {
+    const spots = labelSpots([label(card), label(title)], v);
+    noneOverlap(spots);
+    const at = spots[1]!;
+    // The title's label sits right above the title, though that is on the card.
+    expect(at.top).toBe(title.top - g - 24);
+    expect(hit(at, title)).toBe(false);
+    expect(hit(at, card)).toBe(true);
+  });
+
+  it("goes below the outline when there is no room above", () => {
+    const top = { left: 100, top: 6, width: 300, height: 40 };
+    const [at] = labelSpots([label(top)], v);
+    expect(at!.top).toBe(6 + 40 + g);
+  });
+
+  it("goes inside the outline only when nothing else fits, and stays in the viewport", () => {
+    const page = { left: 0, top: 0, width: 1200, height: 800 };
+    const spots = labelSpots([label(page), label(page)], v);
+    noneOverlap(spots);
+    for (const at of spots) {
+      expect(at.left).toBeGreaterThanOrEqual(g);
+      expect(at.top).toBeGreaterThanOrEqual(g);
+      expect(at.left + at.width).toBeLessThanOrEqual(v.w - g);
+      expect(at.top + at.height).toBeLessThanOrEqual(v.h - g);
+    }
+  });
+
+  it("keeps a label off every outline of its own group, not only the first", () => {
+    // The group's first element on screen, and another of its elements just above it:
+    // the spot above the first element is on the other one.
+    const first = { left: 100, top: 300, width: 120, height: 30 };
+    const above = { left: 20, top: 266, width: 300, height: 30 };
+    const [at] = labelSpots([label(first, 180, [first, above])], v);
+    expect(hit(at!, first)).toBe(false);
+    expect(hit(at!, above)).toBe(false);
   });
 });

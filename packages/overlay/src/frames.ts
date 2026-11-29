@@ -165,6 +165,95 @@ export function clearOf(b: Box, placed: Box[], v: Viewport): Box {
   return at;
 }
 
+/** One hold-Alt label to place (T-010). The boxes are the outlines, not the bare elements. */
+export interface LabelAsk {
+  /** The outline of the group's first element on screen: the label sits beside it. */
+  anchor: Box;
+  /** The outline of every element of the group on screen: the label never covers them when it can. */
+  own: Box[];
+  size: { w: number; h: number };
+}
+
+/** The space between a label and an outline, between two labels, and between a label and the viewport's edge. */
+export const LABEL_GAP = 4;
+
+const overlaps = (a: Box, b: Box) =>
+  a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
+
+const holds = (a: Box, b: Box) =>
+  a.left <= b.left && a.top <= b.top && a.left + a.width >= b.left + b.width && a.top + a.height >= b.top + b.height;
+
+/** The distance between two boxes along x plus the distance along y; 0 when they touch or overlap. */
+const apart = (a: Box, b: Box) =>
+  Math.max(0, b.left - (a.left + a.width), a.left - (b.left + b.width)) +
+  Math.max(0, b.top - (a.top + a.height), a.top - (b.top + b.height));
+
+/**
+ * Where each hold-Alt label sits, in the order given. Two labels never
+ * overlap. A label sits outside its outline: above it, lined up with its
+ * right edge, when there is room. A label that would hit a label already
+ * placed slides along the outline's edge, then goes below the outline,
+ * then to its side, then a row further out. It goes inside the outline,
+ * at the bottom edge, only when nothing else fits. A label keeps off the
+ * elements of the other groups when a spot near its own outline is free.
+ * An element that holds its outline counts less: a card that holds the
+ * element covers most spots near it, so the label leaves the card only
+ * when a spot outside is about as near. Every label stays inside the viewport.
+ */
+export function labelSpots(asks: LabelAsk[], v: Viewport): Box[] {
+  const g = LABEL_GAP;
+  const placed: Box[] = [];
+  return asks.map((a, i) => {
+    const { anchor: b, size: s } = a;
+    const others = asks.flatMap((o, j) => (j === i ? [] : o.own));
+    const around = others.filter((o) => holds(o, b));
+    const near = others.filter((o) => !holds(o, b));
+    const box = (left: number, top: number): Box => ({
+      left: Math.max(g, Math.min(left, v.w - s.w - g)),
+      top: Math.max(g, Math.min(top, v.h - s.h - g)),
+      width: s.w,
+      height: s.h,
+    });
+    // The spots in the order of preference.
+    const spots: Box[] = [];
+    const row = (top: number) => {
+      spots.push(box(b.left + b.width - s.w, top), box(b.left, top));
+      for (const p of placed) spots.push(box(p.left - g - s.w, top), box(p.left + p.width + g, top));
+    };
+    const side = (left: number) => {
+      spots.push(box(left, b.top));
+      for (const p of placed) spots.push(box(left, p.top + p.height + g));
+    };
+    for (let k = 0; k < 3; k++) {
+      row(b.top - g - s.h - k * (s.h + g));
+      row(b.top + b.height + g + k * (s.h + g));
+      if (k === 0) {
+        side(b.left - g - s.w);
+        side(b.left + b.width + g);
+      }
+    }
+    spots.push(box(b.left + b.width - g - s.w, b.top + b.height - g - s.h));
+    let best: Box | null = null;
+    let bestCost = Number.POSITIVE_INFINITY;
+    for (const [n, at] of spots.entries()) {
+      if (placed.some((p) => overlaps(at, p))) continue;
+      const cost =
+        (a.own.some((o) => overlaps(at, o)) ? 1000 : 0) +
+        100 * near.filter((o) => overlaps(at, o)).length +
+        20 * around.filter((o) => overlaps(at, o)).length +
+        apart(at, b) +
+        n / 1000;
+      if (cost < bestCost) {
+        best = at;
+        bestCost = cost;
+      }
+    }
+    const at = best ?? clearOf(spots[0]!, placed, v);
+    placed.push(at);
+    return at;
+  });
+}
+
 /** What the bar asks the overlay to do. */
 export interface FrameActions {
   show(take: TakeId | ""): void;
