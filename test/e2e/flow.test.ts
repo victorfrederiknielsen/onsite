@@ -146,17 +146,28 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     expect(await marker()).toBe(42);
   });
 
-  it("pins a comment, lists it in the changes view, and exports a prompt", async () => {
-    await o(".modes")
-      .getByRole("button", { name: /Comment/ })
-      .click();
-    await page.click("h1");
-    await o("textarea").fill("Make this friendlier");
-    await o("[data-add-comment]").click();
+  it("pins a comment from the quick chat, lists it in the changes view, and exports a prompt", async () => {
+    // Close the panel: an Alt-click then opens the quick chat.
+    await o("[data-dock]").click();
+    await expect.poll(() => o("[data-panel]").count()).toBe(0);
+    await page.click("h1", { modifiers: ["Alt"] });
+    await o("[data-quick]").waitFor();
+    await o("[data-quick] textarea").fill("Make this friendlier");
+    // ⌥↵ pins: the card closes, a numbered pin stays, and no run starts.
+    const runs = (await state()).entries.length;
+    await o("[data-quick] textarea").press("Alt+Enter");
     await o(".cpin").first().waitFor();
-    await o(".modes")
-      .getByRole("button", { name: /Comment/ })
-      .click();
+    await expect.poll(() => o("[data-quick]").count()).toBe(0);
+    expect(await o(".toast").textContent()).toBe("Comment 1 pinned · it starts no run");
+    const s = await state();
+    expect(s.entries).toHaveLength(runs);
+    expect(s.comments.map((c) => c.text)).toEqual(["Make this friendlier"]);
+    // Alt in ⌥↵ is part of a shortcut: it neither opens the panel nor shows the Alt view.
+    await page.waitForTimeout(500);
+    expect(await o("[data-panel]").count()).toBe(0);
+    expect(await o(".altlabel").count()).toBe(0);
+    await o("[data-dock]").click();
+    await o("[data-panel]").waitFor();
 
     await o(".tabs")
       .getByRole("tab", { name: /Changes/ })

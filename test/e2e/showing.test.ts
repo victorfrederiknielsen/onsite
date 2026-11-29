@@ -148,7 +148,8 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
       reply: "Done.",
     });
     await page.click("h1", { modifiers: ["Alt"] });
-    await expect.poll(() => o("[data-quick] .hint").textContent()).toBe("On Take 1 · ask 1");
+    // The hint names the shortcuts, then the take the ask builds on.
+    await expect.poll(() => o("[data-quick] .hint").textContent()).toMatch(/ pin · On Take 1 · ask 1$/);
     await o("[data-quick] textarea").fill("Say it is new");
     await o("[data-quick] [data-send]").click();
 

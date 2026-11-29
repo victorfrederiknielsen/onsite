@@ -376,12 +376,16 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 
 /* Composer */
 .composer { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 14px; border-top: 1px solid var(--os-line); background: var(--os-surface); }
-.composer .target { font-size: 12px; font-weight: 600; color: var(--os-accent-text); overflow-wrap: anywhere; }
 .composer textarea { display: block; width: 100%; resize: none; border: 0; outline: none; background: transparent; padding: 0;
   font: 400 13.5px/20px ${SANS}; color: var(--os-ink); }
 .composer textarea::placeholder { color: var(--os-muted); }
-.composer .bar { display: flex; align-items: center; gap: 8px; }
-.composer .hint { font-size: 11.5px; color: var(--os-muted); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The bar: the hint, then the buttons (T-018). The hint wraps onto its own line when the buttons need the room. */
+.composer .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.composer .hint { font-size: 11.5px; color: var(--os-muted); flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 8px; margin-left: auto; max-width: 100%; }
+.composer [data-pin-comment] { padding: 0 10px; }
+.composer .bar > [data-stop] { min-height: 28px; padding: 0 8px; margin-left: -8px; }
+.quick .takes > span { display: none; }
 .composer .takes { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--os-muted); }
 .composer .stopdot { width: 10px; height: 10px; border-radius: 2px; background: var(--os-ink); }
 

@@ -227,23 +227,107 @@ describe("the overlay", () => {
     expect(o!.open).toBe(false);
   });
 
-  it("pins a comment in comment mode, with the page context", async () => {
+  it("has no Comment mode: no button in the modes row, and the C key does nothing (T-018)", () => {
     mount();
     o!.setOpen(true);
-    o!.setMode("comment");
-    document.querySelector("h1")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    expect(o!.commentTarget).toBe(document.querySelector("h1"));
-    expect($(".composer .target")?.textContent).toBe("Comment on Projects · src/pages/Projects.tsx:14");
+    const label = (b: HTMLElement) => b.firstElementChild?.nextSibling?.textContent;
+    expect($$(".modes .btn").map(label)).toEqual(["Select", "Changes"]);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));
+    expect(o!.mode).toBe("idle");
+  });
+
+  it("pins the panel's text as a comment on the selected element, with the page context; the panel stays (T-018)", async () => {
+    mount();
+    o!.setOpen(true);
+    o!.togglePin(document.querySelector("h1")!);
+    const pin = () => $("[data-panel] [data-pin-comment]") as HTMLButtonElement;
+    expect(pin().textContent).toBe("Pin as comment");
+    expect(pin().querySelector("svg")).not.toBeNull();
+    expect(pin().classList.contains("ghost")).toBe(true);
+    // It needs text.
+    expect(pin().disabled).toBe(true);
     o!.textarea.value = "Count only published projects.";
     o!.textarea.dispatchEvent(new Event("input"));
-    await o!.addComment();
-    const c = fake.state.comments[0]!;
-    expect(c).toMatchObject({
+    expect(pin().disabled).toBe(false);
+    expect(pin().title).toContain("Pin this note on Projects");
+    // Pin as comment sits left of Send.
+    const acts = [...$("[data-panel] .acts")!.children];
+    expect(acts.indexOf(pin())).toBe(acts.indexOf($("[data-panel] [data-send]")!) - 1);
+    pin().click();
+    await until(() => fake.state.comments.length === 1 && !o!.busy);
+    expect(fake.state.comments[0]).toMatchObject({
       text: "Count only published projects.",
       stamp: { src: PAGE_STAMPS.title, comp: "Projects" },
     });
+    // No run starts; the text and the selection clear; the panel stays open.
+    expect(fake.state.entries).toHaveLength(0);
+    expect(o!.textarea.value).toBe("");
+    expect(o!.pins).toHaveLength(0);
+    expect(o!.open).toBe(true);
     await until(() => $$(".cpin").length === 1);
-    expect($(".toast")?.textContent).toBe("Comment added · it starts no run");
+    expect($(".toast")?.textContent).toBe("Comment 1 pinned · it starts no run");
+  });
+
+  it("pins on the first selected element when there are more, and says which (T-018)", async () => {
+    mount();
+    o!.setOpen(true);
+    o!.togglePin(document.querySelector(`[data-onsite-src="${PAGE_STAMPS.card}"]`)!);
+    o!.togglePin(document.querySelector("h1")!);
+    o!.textarea.value = "Too loud";
+    o!.textarea.dispatchEvent(new Event("input"));
+    expect($(".composer .hint")?.textContent).toContain("pins on ProjectCard");
+    expect($("[data-pin-comment]")?.title).toContain("Pins on ProjectCard");
+    await o!.pinComment();
+    expect(fake.state.comments.map((c) => c.stamp.src)).toEqual([PAGE_STAMPS.card]);
+  });
+
+  const mac = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+  it("names both shortcuts in the composer's hint (T-018)", () => {
+    mount();
+    o!.setOpen(true);
+    expect($(".composer .hint")?.textContent).toBe(mac() ? "⌘↵ send · ⌥↵ pin" : "Ctrl+↵ send · Alt+↵ pin");
+  });
+
+  it("names both shortcuts in the composer's hint while a run works (T-018)", async () => {
+    const [send, pin] = mac() ? ["⌘↵", "⌥↵"] : ["Ctrl+↵", "Alt+↵"];
+    const s = emptyState();
+    s.entries = [{ id: "r1", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Long" }];
+    s.running = "r1";
+    mount(s);
+    o!.setOpen(true);
+    await until(() => $("[data-send]")?.textContent === "Queue");
+    expect($(".composer .hint")?.textContent).toBe(
+      `${send} queue · ${pin} pin · it starts when the run before it ends`,
+    );
+  });
+
+  it("pins while a run works: a comment starts no run and never queues (T-018)", async () => {
+    const s = emptyState();
+    s.entries = [{ id: "r1", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Long" }];
+    s.running = "r1";
+    mount(s);
+    o!.setOpen(true);
+    await until(() => $("[data-send]")?.textContent === "Queue");
+    o!.togglePin(document.querySelector("h1")!);
+    o!.textarea.value = "Later";
+    o!.textarea.dispatchEvent(new Event("input"));
+    expect(($("[data-pin-comment]") as HTMLButtonElement).disabled).toBe(false);
+    $("[data-pin-comment]")!.click();
+    await until(() => fake.state.comments.length === 1 && !o!.busy);
+    expect(fake.state.queue ?? []).toHaveLength(0);
+    expect(fake.state.running).toBe("r1");
+  });
+
+  it("says to choose an element when ⌥↵ comes with no selection", () => {
+    mount();
+    o!.setOpen(true);
+    o!.textarea.value = "A note";
+    o!.textarea.dispatchEvent(new Event("input"));
+    expect(($("[data-pin-comment]") as HTMLButtonElement).disabled).toBe(true);
+    o!.textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true }));
+    expect($(".toast")?.textContent).toContain("Choose an element first");
+    expect(o!.textarea.value).toBe("A note");
   });
 
   it("pins the panel's scheme through prefs", async () => {
@@ -413,7 +497,8 @@ describe("the dock's tooltip", () => {
     ]);
     const keys = [...tip().querySelectorAll("dd")].map((d) => [...d.querySelectorAll("kbd")].map((k) => k.textContent));
     const alt = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
-    expect(keys).toEqual([[alt], [alt], [alt], ["C"], [], ["⇧", "arrows"]]);
+    expect(keys).toEqual([[alt], [alt], [alt], [alt, "↵"], [], ["⇧", "arrows"]]);
+    expect(tip().querySelectorAll("dd")[3]?.textContent).toContain("type, then");
     expect(tip().querySelectorAll("dd")[1]?.querySelector("svg")).not.toBeNull();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(tip().hidden).toBe(true);
@@ -943,7 +1028,8 @@ describe("two asks that show a take each (T-019)", () => {
 
   describe("a new ask (T-022)", () => {
     const el = (stamp: string) => document.querySelector<HTMLElement>(`[data-onsite-src="${stamp}"]`)!;
-    const hint = () => $(".composer .hint")?.textContent;
+    /** The hint's words about the base, after the two shortcuts (T-018). */
+    const hint = () => $(".composer .hint")?.textContent?.replace(/^.+? send · .+? pins? (on \S+ )?· /, "");
     /** Sends an ask and returns the base it named. */
     const sendBase = async () => {
       const ask = vi.spyOn(fake.routes, "POST ask");
@@ -1329,6 +1415,75 @@ describe("the quick chat", () => {
     document.querySelector("h1")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(o!.quick).toBe(false);
     expect(app).toHaveBeenCalledTimes(1);
+  });
+
+  it("pins its text as a comment on ⌥↵; the card closes, and neither the panel nor the Alt view opens (T-018)", async () => {
+    mount();
+    // A take, so the Alt view would have something to show.
+    await fake.routes["POST ask"]({ message: "x", count: 1, context: { selection: [], page: o!.thread as never } });
+    await until(() => o!.thread.takes.length === 1 && o!.thread.running === "");
+    const key = (type: string, init: KeyboardEventInit) =>
+      o!.textarea.dispatchEvent(new KeyboardEvent(type, { bubbles: true, composed: true, cancelable: true, ...init }));
+    const pinOnce = async (text: string) => {
+      altClick(budget());
+      await sleep(0);
+      expect(o!.shadow.activeElement).toBe(o!.textarea);
+      expect($("[data-quick] [data-pin-comment]")?.textContent).toBe("Pin as comment");
+      o!.textarea.value = text;
+      o!.textarea.dispatchEvent(new Event("input"));
+      key("keydown", { key: "Alt", altKey: true });
+      const enter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        altKey: true,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      });
+      o!.textarea.dispatchEvent(enter);
+      // No new line goes into the text.
+      expect(enter.defaultPrevented).toBe(true);
+      key("keyup", { key: "Enter", altKey: true });
+      key("keyup", { key: "Alt" });
+      await until(() => !o!.busy && $("[data-quick]") === null);
+    };
+    // Twice in quick succession: two Alt presses must not count as a double tap.
+    await pinOnce("Too loud");
+    await pinOnce("Check the copy");
+    expect(fake.state.comments.map((c) => [c.text, c.stamp.src])).toEqual([
+      ["Too loud", PAGE_STAMPS.budget],
+      ["Check the copy", PAGE_STAMPS.budget],
+    ]);
+    expect(o!.open).toBe(false);
+    expect(o!.quick).toBe(false);
+    expect(o!.pins).toHaveLength(0);
+    expect(o!.textarea.value).toBe("");
+    expect($(".toast")?.textContent).toBe("Comment 2 pinned · it starts no run");
+    // The Alt view never showed, not even after its wait.
+    await sleep(450);
+    expect(o!.alt).toBe("off");
+    expect($$(".altlabel")).toHaveLength(0);
+    await until(() => $$(".cpin").length === 2);
+  });
+
+  it("hides the Alt view on ⌥↵ when Alt was held long enough to show it", async () => {
+    mount();
+    await fake.routes["POST ask"]({ message: "x", count: 1, context: { selection: [], page: o!.thread as never } });
+    await until(() => o!.thread.takes.length === 1 && o!.thread.running === "");
+    altClick(budget());
+    await sleep(0);
+    o!.textarea.value = "Slow fingers";
+    o!.textarea.dispatchEvent(new Event("input"));
+    const init = { bubbles: true, composed: true, cancelable: true };
+    o!.textarea.dispatchEvent(new KeyboardEvent("keydown", { ...init, key: "Alt", altKey: true }));
+    // In the composer the Alt view waits longer than its usual 150 ms.
+    await sleep(200);
+    expect(o!.alt).toBe("off");
+    await until(() => o!.alt === "held");
+    o!.textarea.dispatchEvent(new KeyboardEvent("keydown", { ...init, key: "Enter", altKey: true }));
+    expect(o!.alt).toBe("off");
+    await until(() => fake.state.comments.length === 1);
+    o!.textarea.dispatchEvent(new KeyboardEvent("keyup", { ...init, key: "Alt" }));
+    expect(o!.open).toBe(false);
   });
 
   it("gives way to the panel on a double tap of Alt", async () => {

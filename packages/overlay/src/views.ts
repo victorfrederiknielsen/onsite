@@ -125,7 +125,7 @@ export function renderTip(): HTMLElement {
       row("Open", "2×", key(alt)),
       row("Select", svg(ICONS.mouse), h("span", { class: "sr" }, "click"), "+", key(alt)),
       row("Changes", "hold", key(alt)),
-      row("Comment", key("C")),
+      row("Comment", "type, then", key(alt), "+", key("↵")),
       row("Menu", "right-click or ⋯"),
       row("Move", "drag or", key("⇧"), "+", key("arrows")),
     ),
@@ -258,9 +258,6 @@ function renderModes(o: Overlay): HTMLElement {
       alt,
       `Click elements to mention them. ${alt}-click works too.`,
       () => o.setMode(o.mode === "select" ? "idle" : "select"),
-    ),
-    mode(o.mode === "comment", ICONS.comment, "Comment", "C", "Click an element to pin a comment on it. Key: C", () =>
-      o.setMode(o.mode === "comment" ? "idle" : "comment"),
     ),
     mode(
       o.alt !== "off",
@@ -797,7 +794,6 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
 // ─── Composer ──────────────────────────────────────────────────────────
 
 function renderComposer(o: Overlay): HTMLElement {
-  const commenting = o.mode === "comment";
   // The take that the ask builds on: the one that serves the selection, else the take shown last (T-022).
   const base = o.basePick();
   const running = Boolean(o.thread.running);
@@ -805,15 +801,10 @@ function renderComposer(o: Overlay): HTMLElement {
   const onBase = (queued: boolean) => (base ? baseWords(base, nameIn(o, base.take.id), asks, queued) : "");
   const ta = o.textarea;
   if (ta.value !== o.draft) ta.value = o.draft;
-  ta.placeholder = commenting
-    ? o.commentTarget
-      ? "Write the comment"
-      : "Click an element on the page to comment on it"
-    : base
-      ? `Refine ${nameIn(o, base.take.id)}, or ask for something else`
-      : "Say what to change";
-  ta.setAttribute("aria-label", commenting ? "Comment" : "Message to Onsite");
-  ta.disabled = commenting && !o.commentTarget;
+  ta.placeholder = base
+    ? `Refine ${nameIn(o, base.take.id)}, or ask for something else`
+    : "Say what to change, or leave a note";
+  ta.setAttribute("aria-label", "Message to Onsite");
 
   const chips = [
     ...o.pins.map((el, i) =>
@@ -847,20 +838,40 @@ function renderComposer(o: Overlay): HTMLElement {
   ];
 
   const send = isMac() ? "⌘↵" : "Ctrl+↵";
+  const pinKey = isMac() ? "⌥↵" : "Alt+↵";
+  // A comment belongs to one element: with more than one selected, it pins on the first.
+  const first = o.pins[0];
+  const firstName = first
+    ? (first.getAttribute("data-onsite-comp") ?? stampChip(first.getAttribute("data-onsite-src") ?? ""))
+    : "";
+  const pinWords = o.pins.length > 1 ? `${pinKey} pins on ${firstName}` : `${pinKey} pin`;
   const hint =
     o.mode === "select"
       ? "Click elements to mention them"
-      : commenting
-        ? "Comments start no run"
-        : running
-          ? o.queueFull()
-            ? `${MAX_QUEUE} asks wait already`
-            : base
-              ? `${send} to queue · ${onBase(true)}`
-              : `${send} to queue · it starts when the run before it ends`
-          : base
-            ? onBase(false)
-            : `${send} to send`;
+      : running
+        ? o.queueFull()
+          ? `${MAX_QUEUE} asks wait already · ${pinWords}`
+          : `${send} queue · ${pinWords} · ${base ? onBase(true) : "it starts when the run before it ends"}`
+        : `${send} send · ${pinWords}${base ? ` · ${onBase(false)}` : ""}`;
+  const pinTitle = !first
+    ? "Choose an element to pin a comment on it"
+    : o.pins.length > 1
+      ? `Pins on ${firstName}, the first selected element. It starts no run. ${pinKey}`
+      : `Pin this note on ${firstName}. It starts no run. ${pinKey}`;
+  const pin = h(
+    "button",
+    {
+      class: "btn ghost",
+      type: "button",
+      title: pinTitle,
+      "aria-keyshortcuts": "Alt+Enter",
+      "data-pin-comment": "",
+      disabled: !o.canPin(),
+      on: { click: () => void o.pinComment() },
+    },
+    svg(ICONS.comment),
+    "Pin as comment",
+  );
 
   const takes = h(
     "div",
@@ -879,24 +890,14 @@ function renderComposer(o: Overlay): HTMLElement {
     ),
   );
 
-  const bar = h("div", { class: "bar" }, h("span", { class: "hint" }, hint));
-  if (commenting) {
-    bar.append(
-      h(
-        "button",
-        {
-          class: "btn primary",
-          type: "button",
-          "data-add-comment": "",
-          disabled: !o.commentTarget || !o.draft.trim() || Boolean(o.busy),
-          on: { click: () => void o.addComment() },
-        },
-        "Add comment",
-      ),
-    );
-  } else if (running) {
+  // The hint wraps onto its own line when the buttons need the room, as in the quick chat.
+  const acts = h("div", { class: "acts" });
+  const bar = h("div", { class: "bar" }, h("span", { class: "hint", title: hint }, hint), acts);
+  if (running) {
     // A run works: Stop ends it, and a new ask waits its turn in the queue.
-    bar.append(
+    // Stop sits before the hint, so the buttons keep one row in the quick chat.
+    // A comment starts no run, so Pin as comment works as usual.
+    bar.prepend(
       h(
         "button",
         {
@@ -909,14 +910,17 @@ function renderComposer(o: Overlay): HTMLElement {
         h("span", { class: "stopdot", "aria-hidden": "true" }),
         "Stop",
       ),
+    );
+    acts.append(
       takes,
+      pin,
       h(
         "button",
         {
           class: "btn primary",
           type: "button",
           "data-send": "",
-          title: "Waits until the run before it ends, then starts",
+          title: `Waits until the run before it ends, then starts. ${send}`,
           disabled: !o.canSend(),
           on: { click: () => void o.send() },
         },
@@ -924,14 +928,16 @@ function renderComposer(o: Overlay): HTMLElement {
       ),
     );
   } else {
-    bar.append(
+    acts.append(
       takes,
+      pin,
       h(
         "button",
         {
           class: "btn primary",
           type: "button",
           "data-send": "",
+          title: `Ask the agent for this change. ${send}`,
           disabled: !o.canSend(),
           on: { click: () => void o.send() },
         },
@@ -943,16 +949,6 @@ function renderComposer(o: Overlay): HTMLElement {
   return h(
     "div",
     { class: "composer" },
-    commenting && o.commentTarget
-      ? h(
-          "span",
-          { class: "target" },
-          `Comment on ${stampWhere({
-            src: o.commentTarget.getAttribute("data-onsite-src") ?? "",
-            comp: o.commentTarget.getAttribute("data-onsite-comp") ?? undefined,
-          } as { src: string; comp?: string })}`,
-        )
-      : null,
     o.quick ? renderQuickHead(o, chips) : chips.length ? h("div", { class: "chips" }, chips) : null,
     h("label", null, ta),
     bar,

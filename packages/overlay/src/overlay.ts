@@ -45,7 +45,7 @@ import {
   TIP_W,
   type Viewport,
 } from "./dock.ts";
-import { altKey, frame, h, isTyping, reducedMotion, sleep } from "./dom.ts";
+import { altKey, frame, h, reducedMotion, sleep } from "./dom.ts";
 import { addMarks, barRun, chosenTake, type FrameRun, frameRuns, showingOf, showsOriginal, takeOf } from "./frames.ts";
 import { findMarked, hasLayout, PageLayer, stamped } from "./layer.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
@@ -60,7 +60,7 @@ import { changeLine, plural, queuedTag, staleQuestion, staleToast, takeName } fr
 export const HOST_TAG = "onsite-overlay";
 
 export type Tab = "thread" | "changes" | "export";
-export type Mode = "idle" | "select" | "comment";
+export type Mode = "idle" | "select";
 
 export interface MountOptions {
   /** Default: the HTTP client for /__onsite/. */
@@ -75,6 +75,10 @@ export interface MountOptions {
 const TAP_MS = 250;
 /** The longest gap between two taps of Alt that toggles the panel, in milliseconds. */
 const DOUBLE_TAP_MS = 400;
+/** How long Alt is held before the Alt view shows, in milliseconds. */
+const ALT_WAIT = 150;
+/** The same, while the composer's textarea has the focus, where ⌥↵ pins a comment. */
+const ALT_WAIT_TYPING = 400;
 
 /** How long the pointer rests on the dock before its tooltip shows, in milliseconds. */
 const TIP_DELAY = 400;
@@ -173,7 +177,6 @@ export class Overlay {
    * an element.
    */
   quick = false;
-  commentTarget: Element | null = null;
   chosen: CommentId[] = [];
   openComment = "";
   draft = "";
@@ -329,11 +332,17 @@ export class Overlay {
       this.renderComposerState();
     });
     this.textarea.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      if (e.key !== "Enter") return;
+      if (e.metaKey || e.ctrlKey) {
         e.preventDefault();
         if (this.quick && e.shiftKey) this.expandQuick();
-        else if (this.mode === "comment") void this.addComment();
         else void this.send();
+      } else if (e.altKey) {
+        // ⌥↵ pins the text as a comment. Alt here is part of a shortcut: onKey
+        // already made sure it is no tap, and the Alt view must not stay.
+        e.preventDefault();
+        this.dropAltView();
+        void this.pinComment();
       }
     });
     (document.documentElement ?? document.body).append(this.host);
@@ -555,7 +564,7 @@ export class Overlay {
     }
   }
 
-  /** In Select and Comment mode, a press on the page goes to the overlay, not the app. */
+  /** In Select mode and on an Alt-click, a press on the page goes to the overlay, not the app. */
   private onDown(e: MouseEvent) {
     // A press outside the menu and the buttons that open it closes the menu.
     if (
@@ -584,14 +593,6 @@ export class Overlay {
     e.preventDefault();
     e.stopPropagation();
     this.altAlone = false;
-    if (this.mode === "comment" && !e.altKey) {
-      this.commentTarget = el;
-      this.setOpen(true);
-      this.render();
-      this.textarea.focus();
-      this.avoid();
-      return;
-    }
     this.togglePin(el);
   }
 
@@ -682,7 +683,9 @@ export class Overlay {
         this.altDownAt = performance.now();
         clearTimeout(this.altTimer);
         // After a moment, so a shortcut such as Alt+L does not flash the view.
-        this.altTimer = window.setTimeout(() => this.altDown(), 150);
+        // In the composer the wait is longer, so ⌥↵ (pin as comment) does not flash it.
+        const wait = this.activeInside() === this.textarea ? ALT_WAIT_TYPING : ALT_WAIT;
+        this.altTimer = window.setTimeout(() => this.altDown(), wait);
       }
       return;
     }
@@ -720,11 +723,6 @@ export class Overlay {
       else return;
       this.render();
       return;
-    }
-    const typing = isTyping(this.activeInside());
-    if (this.open && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "c" || e.key === "C")) {
-      e.preventDefault();
-      this.setMode(this.mode === "comment" ? "idle" : "comment");
     }
   }
 
@@ -769,6 +767,17 @@ export class Overlay {
       this.altMarks = null;
       this.altMenu = "";
     }
+    this.render();
+  }
+
+  /** Hides the Alt view that a hold of Alt showed, as a release of Alt does. */
+  private dropAltView() {
+    clearTimeout(this.altTimer);
+    this.altTimer = 0;
+    if (this.alt !== "held") return;
+    this.alt = "off";
+    this.altMarks = null;
+    this.altMenu = "";
     this.render();
   }
 
@@ -910,7 +919,6 @@ export class Overlay {
     if (open) this.quick = false;
     if (!open) {
       this.mode = "idle";
-      this.commentTarget = null;
       if (this.alt === "pinned") {
         this.alt = "off";
         this.altMarks = null;
@@ -1083,17 +1091,12 @@ export class Overlay {
   }
 
   /**
-   * The elements the person works on now: the selection, the comment
-   * target, an open version menu's elements, and the frame with the open
-   * bar (or of the run that works), with that bar.
+   * The elements the person works on now: the selection, an open version
+   * menu's elements, and the frame with the open bar (or of the run that
+   * works), with that bar.
    */
   private targets(): Element[] {
-    return [
-      ...this.pins,
-      ...(this.commentTarget ? [this.commentTarget] : []),
-      ...this.layer.menuTargets(),
-      ...this.layer.frameTargets(),
-    ];
+    return [...this.pins, ...this.layer.menuTargets(), ...this.layer.frameTargets()];
   }
 
   /**
@@ -1120,11 +1123,7 @@ export class Overlay {
   /** Back to the saved anchor when the panel closes or the targets clear. */
   private goBack() {
     if (this.anchor === this.saved || this.drag || this.snapTimer) return;
-    const targets =
-      this.pins.length > 0 ||
-      this.commentTarget !== null ||
-      this.altMenu !== "" ||
-      this.layer.frameTargets().length > 0;
+    const targets = this.pins.length > 0 || this.altMenu !== "" || this.layer.frameTargets().length > 0;
     if (!this.open || !targets) this.snapTo(this.saved, "back");
   }
 
@@ -1202,7 +1201,6 @@ export class Overlay {
 
   setMode(mode: Mode) {
     this.mode = mode;
-    this.commentTarget = null;
     if (mode === "idle") this.hover = null;
     this.render();
     if (mode !== "idle") this.textarea.focus();
@@ -1592,23 +1590,45 @@ export class Overlay {
     return last && last.kind !== "undo" && !last.undone ? last.id : "";
   }
 
-  async addComment() {
-    const el = this.commentTarget;
+  /**
+   * True when the composer can pin its text as a comment: it needs text and
+   * a selected element. A comment starts no run, so a run that works does
+   * not stop it.
+   */
+  canPin(): boolean {
+    return !this.busy && this.draft.trim() !== "" && this.pins.length > 0;
+  }
+
+  /**
+   * Pin as comment (T-018): pins the composer's text as a comment on the
+   * first selected element. The text and the selection clear, the quick
+   * chat closes, and the panel stays as it is.
+   */
+  async pinComment() {
+    const el = this.pins[0];
     const text = this.draft.trim();
-    if (!el || !text || this.busy) return;
+    if (!text || this.busy) return;
+    if (!el) {
+      this.showToast(`Choose an element first: ${altKey()}-click it, then pin.`);
+      return;
+    }
     this.busy = "comment";
     this.render();
     try {
       const comp = el.getAttribute("data-onsite-comp");
-      await this.client.call("POST comment", {
+      const out = await this.client.call("POST comment", {
         text,
         stamp: { src: el.getAttribute(SRC_ATTR) ?? "", ...(comp ? { comp } : {}) },
         context: pageContext([el], { host: this.host, scheme: this.pageScheme }),
       });
+      // The new state may not be here yet: then the comment is the next number.
+      const no = this.thread.comments.findIndex((c) => c.id === out.id) + 1 || this.thread.comments.length + 1;
       this.draft = "";
       this.textarea.value = "";
-      this.commentTarget = null;
-      this.showToast("Comment added · it starts no run");
+      this.pins = [];
+      this.quick = false;
+      this.hover = null;
+      this.showToast(`Comment ${no} pinned · it starts no run`);
     } catch (e) {
       this.showToast((e as Error).message);
     } finally {
@@ -1785,7 +1805,6 @@ export class Overlay {
       pageScheme: this.pageScheme,
       hover: this.hover,
       pins: this.pins,
-      commentTarget: this.commentTarget,
       comments: this.thread.comments,
       chosen: this.chosen,
       openComment: this.openComment,
@@ -1887,12 +1906,12 @@ export class Overlay {
     if (body && body.scrollHeight - body.scrollTop - body.clientHeight < 80) body.scrollTop = body.scrollHeight;
   }
 
-  /** Updates the Send button as the person types, without a whole render. */
+  /** Updates Send and Pin as comment as the person types, without a whole render. */
   private renderComposerState() {
     const send = this.ui.querySelector<HTMLButtonElement>("[data-send]");
     if (send) send.disabled = !this.canSend();
-    const add = this.ui.querySelector<HTMLButtonElement>("[data-add-comment]");
-    if (add) add.disabled = !this.commentTarget || !this.draft.trim() || Boolean(this.busy);
+    const pin = this.ui.querySelector<HTMLButtonElement>("[data-pin-comment]");
+    if (pin) pin.disabled = !this.canPin();
   }
 
   /** Removes the overlay from the page. */

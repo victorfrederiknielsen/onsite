@@ -66,7 +66,6 @@ export interface LayerState {
   pageScheme: Scheme;
   hover: Element | null;
   pins: Element[];
-  commentTarget: Element | null;
   comments: CommentView[];
   /** The comments chosen for the next ask. */
   chosen: string[];
@@ -179,11 +178,7 @@ export class PageLayer {
       const box = h("div", { class: "box pinned" }, h("span", { class: "pinno" }, String(i + 1)));
       this.keep({ el, box, pad: 4 });
     });
-    if (s.commentTarget) {
-      const box = h("div", { class: "box pinned" });
-      this.keep({ el: s.commentTarget, box, pad: 4 });
-    }
-    if (s.hover && !s.pins.includes(s.hover) && s.hover !== s.commentTarget) {
+    if (s.hover && !s.pins.includes(s.hover)) {
       const src = s.hover.getAttribute(SRC_ATTR) ?? "";
       const comp = s.hover.getAttribute(COMP_ATTR);
       const box = h(
