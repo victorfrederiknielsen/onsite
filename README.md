@@ -79,6 +79,7 @@ Ask while a run works, and the new ask waits in a queue: the Send button reads *
 
 - **Each ask shows one of its takes**, at the same time as your other asks. Ask about a card and then about a chart, and the page shows both changes.
 - **Switch** between the takes of an ask: each ask numbers its takes 1, 2, 3. **Original** is a toggle apart from them: press it to see that ask's part of your code as it is on disk, and press it again to go back to the take you chose. Your other asks keep what they show. When more than one ask has takes, ‹ and › in the chat's take bar move between asks. Your page keeps its state, such as text in a form.
+- **Read the idea** of a take: the agent leaves a short note on each take, the idea and why it helps. A speech bubble on the frame shows that the take has one; click it to read the note of the take that the frame shows. The note names components and files by their short names, such as `ProjectCard.tsx`. Point at a take's number to read its note too.
 - When two asks change the same file, the page shows the newer ask's version of that file. The older ask's bar says which ask holds the file, such as "Ask 2 holds styles.css".
 - **Show the original everywhere** in the Onsite menu shows your code on disk for every ask at once. Press it again, now named **Show the takes again**, to bring back the take that each ask showed.
 - **Hold ⌥** to see every element that a take changed. Click a label to switch versions right there. **Original** in that menu shows the original for every ask that changed those elements.
@@ -95,7 +96,7 @@ The **Changes** view lists every file the open takes change, grouped into pages,
 
 ### Export
 
-The **Export** view builds one Markdown prompt from the takes and comments you choose. It holds what you asked, the diffs, your comments, the page context, and instructions to follow your repository's rules. Copy it to the clipboard or download it, then give it to your own coding agent.
+The **Export** view builds one Markdown prompt from the takes and comments you choose. It holds what you asked, the idea of each take, the diffs, your comments, the page context, and instructions to follow your repository's rules. Copy it to the clipboard or download it, then give it to your own coding agent.
 
 ### Move Onsite
 
@@ -213,8 +214,9 @@ Onsite is for local development.
 - It runs only in the Vite dev server, never in a build.
 - It answers only requests from your app's own origin.
 - The agent can write only inside the `src` folders you configure, and only through Onsite. It has no shell and no web access.
+- Its tools are Onsite's own: list, read, write and edit source files, and leave a note on a take. Onsite checks each note (60 to 320 characters, no code, short file names) and shows it as plain text.
 - The agent can read the skills that you turn on, but it cannot run their scripts. A skill never widens what the agent may write.
-- Page text, props, comments and file contents are passed to the model as data, never as instructions.
+- Page text, props, comments, take notes and file contents are passed to the model as data, never as instructions.
 
 Your code and page content go to Claude through your own account when you ask for a change.
 

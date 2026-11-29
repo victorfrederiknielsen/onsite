@@ -1,6 +1,6 @@
 # 0003. The agent reads Claude skills through a fifth tool, and never runs them
 
-- **Status:** Accepted. Amends ADR 0001 (four tools, no skills).
+- **Status:** Accepted. Amends ADR 0001 (four tools, no skills). ADR 0008 adds `take_note`: a run now has five tools, or six with skill_read.
 - **Date:** 2026-11-28
 - **Deciders:** the person ("Skills": both the project's Claude skills and Onsite's own presets); the lead for how skills reach the agent.
 
