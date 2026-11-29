@@ -348,7 +348,10 @@ export class PageLayer {
 
   private drawCard(el: Element, c: CommentView, no: number, s: LayerState) {
     const chosen = s.chosen.includes(c.id);
-    const on = c.take ? `on ${takeName(c.takeNo ?? 0)}` : "on the original";
+    // Each ask numbers its takes from 1: the card names the ask when more than one ask has takes (T-020).
+    const take = s.takes.find((t) => t.id === c.take);
+    const listed = s.takes.filter((t) => t.state === "open" || t.state === "kept");
+    const on = !c.take ? "on the original" : `on ${take ? takeRef(take, listed, s.asks) : takeName(c.takeNo ?? 0)}`;
     const box = h(
       "div",
       { class: "popover", role: "dialog", "aria-label": `Comment ${no}` },

@@ -561,6 +561,53 @@ describe("the take bar", () => {
       "Take 1 · ask 2",
     ]);
   });
+
+  it("moves between asks with ‹ and ›, and follows the shown take again after a switch (T-020)", async () => {
+    mount(twoAsks());
+    o!.setOpen(true);
+    await until(() => bar() !== null);
+    expect(bar()!.getAttribute("data-takebar")).toBe("r1");
+    $("[data-takebar] [data-askstep='1']")!.click();
+    expect(bar()!.getAttribute("data-takebar")).toBe("r2");
+    expect($("[data-takebar] .takeof")?.textContent).toBe("Ask 2");
+    expect(nums()).toEqual(["1"]);
+    // Ask 2's take does not show: its Original toggle is on, and nothing switched on the page.
+    expect($("[data-takebar] [data-original]")?.getAttribute("aria-pressed")).toBe("true");
+    expect(fake.state.shown).toBe("r1-2");
+    // The step wraps around.
+    $("[data-takebar] [data-askstep='1']")!.click();
+    expect(bar()!.getAttribute("data-takebar")).toBe("r1");
+    $("[data-takebar] [data-askstep='-1']")!.click();
+    expect(bar()!.getAttribute("data-takebar")).toBe("r2");
+    // Showing ask 2's take keeps the bar on ask 2; showing ask 1's take from elsewhere brings it back.
+    $("[data-takebar] [data-original]")!.click();
+    await until(() => fake.state.shown === "r2-1" && !o!.busy);
+    expect(bar()!.getAttribute("data-takebar")).toBe("r2");
+    await o!.show("r1-1");
+    await until(() => bar()!.getAttribute("data-takebar") === "r1");
+  });
+
+  it("names a comment's take with its ask when several asks have takes (T-020)", async () => {
+    const s = twoAsks();
+    s.comments = [
+      {
+        id: "m1",
+        at: "2026-11-28T10:00:00Z",
+        text: "Too tight",
+        stamp: { src: PAGE_STAMPS.budget },
+        file: "src/components/ProjectCard.tsx",
+        line: 21,
+        take: "r2-1",
+        takeNo: 1,
+        resolved: false,
+      },
+    ];
+    mount(s);
+    o!.setOpen(true);
+    o!.setTab("changes");
+    await until(() => $(".comment") !== null);
+    expect($(".group .card")?.textContent).toContain("on Take 1 · ask 2");
+  });
 });
 
 describe("the frame of a run", () => {

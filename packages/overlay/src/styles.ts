@@ -359,7 +359,11 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .takebar .seg button { flex: 0 0 auto; min-width: 32px; padding: 0 8px; }
 .takebar .btn { padding: 0 10px; }
 .takebar [data-frame-skip] { margin-left: auto; }
-.takebar .takeof { font-size: 11.5px; font-weight: 600; color: var(--os-muted); white-space: nowrap; }
+.takebar .takeof { display: inline-flex; align-items: center; gap: 2px; font-size: 11.5px; font-weight: 600; color: var(--os-muted); white-space: nowrap; }
+.askstep { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 26px; padding: 0; border: 0; border-radius: 5px;
+  background: none; color: var(--os-muted); cursor: pointer; }
+.askstep:hover { background: var(--os-hover); color: var(--os-ink); }
+.askstep:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
 /* The take switch (frames.ts): Original is a toggle apart from the takes. While it is on, the chosen take keeps a quiet mark. */
 .origin[aria-pressed="true"] { background: var(--os-ink); border-color: var(--os-ink); color: var(--os-panel); }
 .seg.dim button[aria-pressed="true"] { background: transparent; box-shadow: inset 0 0 0 1px var(--os-line); color: var(--os-ink); }

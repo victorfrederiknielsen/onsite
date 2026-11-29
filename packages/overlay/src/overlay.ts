@@ -212,6 +212,8 @@ export class Overlay {
   readonly picked = new Map<RunId, TakeId>();
   /** The run of the take that the person showed last: the panel's take switch shows its takes. */
   lastRun: RunId | "" = "";
+  /** The ask that the person moved the panel's take bar to (T-020); "" to follow the shown take. */
+  barAsk: RunId | "" = "";
 
   /** Keys of the thread lines already drawn, so only new lines animate in. */
   readonly drawn = new Set<string>();
@@ -386,6 +388,8 @@ export class Overlay {
     this.thread = s;
     // The shown take is its run's chosen take, wherever the switch came from.
     const shownTake = s.takes.find((t) => t.id === s.shown);
+    // A new shown take: the panel's take bar follows it again.
+    if (s.shown !== before.shown) this.barAsk = "";
     if (shownTake) {
       this.picked.set(shownTake.of, shownTake.id);
       this.lastRun = shownTake.of;
@@ -1286,16 +1290,32 @@ export class Overlay {
   }
 
   /**
-   * The run whose takes the panel's switch shows: the shown take's run,
-   * else the run the person showed last, else the newest run with an open
-   * take. "" when no take is open.
+   * The run whose takes the panel's switch shows: the ask the person moved
+   * the bar to, else the shown take's run, else the run the person showed
+   * last, else the newest run with an open take. "" when no take is open.
    */
   takeRun(): RunId | "" {
     const open = this.openTakes();
+    if (this.barAsk && open.some((t) => t.of === this.barAsk)) return this.barAsk;
     const shown = open.find((t) => t.id === this.thread.shown);
     if (shown) return shown.of;
     if (this.lastRun && open.some((t) => t.of === this.lastRun)) return this.lastRun;
     return open.at(-1)?.of ?? "";
+  }
+
+  /** The runs with an open take, in thread order: the asks the panel's take bar moves between. */
+  takeRuns(): RunId[] {
+    const runs = new Set(this.openTakes().map((t) => t.of));
+    return this.thread.entries.filter((e) => e.who === "person" && runs.has(e.id)).map((e) => e.id);
+  }
+
+  /** Moves the panel's take bar to the previous (-1) or next (1) ask with open takes. It shows nothing new. */
+  stepAsk(dir: -1 | 1) {
+    const runs = this.takeRuns();
+    if (runs.length < 2) return;
+    const i = Math.max(0, runs.indexOf(this.takeRun()));
+    this.barAsk = runs[(i + dir + runs.length) % runs.length]!;
+    this.render();
   }
 
   /** Shows a take, or the original, by HMR. The elements it switches get a short unblur. */
@@ -1305,6 +1325,7 @@ export class Overlay {
     if (chosen) {
       this.picked.set(chosen.of, chosen.id);
       this.lastRun = chosen.of;
+      this.barAsk = "";
     }
     const prev = this.thread.shown;
     this.busy = "show";

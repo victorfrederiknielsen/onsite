@@ -77,7 +77,7 @@ Ask while a run works, and the new ask waits in a queue: the Send button reads *
 
 ### Compare, keep or skip
 
-- **Switch** between the takes of an ask: each ask numbers its takes 1, 2, 3. **Original** is a toggle apart from them: press it to see your code as it is on disk, and press it again to go back to the take you chose. Your page keeps its state, such as text in a form.
+- **Switch** between the takes of an ask: each ask numbers its takes 1, 2, 3. **Original** is a toggle apart from them: press it to see your code as it is on disk, and press it again to go back to the take you chose. When more than one ask has takes, ‹ and › in the chat's take bar move between asks. Your page keeps its state, such as text in a form.
 - **Hold ⌥** to see every element that a take changed. Click a label to switch versions right there.
 - **Keep** writes the take to your files. **Skip** drops it. **Undo** puts back your last keep or skip.
 - Ask again while a take shows, and the next take builds on it.

@@ -480,7 +480,7 @@ function renderChanges(o: Overlay): HTMLElement {
         comments.map((c) => {
           const no = commentNo(o, c.id);
           const chosen = o.chosen.includes(c.id);
-          const on = c.take ? ` · on ${takeName(c.takeNo ?? 0)}` : "";
+          const on = c.take ? ` · on ${nameIn(o, c.take)}` : "";
           return h(
             "div",
             { class: "card" },
@@ -727,6 +727,24 @@ function renderExport(o: Overlay): HTMLElement {
 
 // ─── Take bar ──────────────────────────────────────────────────────────
 
+/** "‹ Ask 2 ›": moves the take bar to the previous or next ask with open takes (T-020). */
+function renderAskStep(o: Overlay, k: number, text: string): HTMLElement {
+  const step = (dir: -1 | 1) =>
+    h(
+      "button",
+      {
+        class: "askstep",
+        type: "button",
+        "aria-label": dir < 0 ? "Takes of the previous ask" : "Takes of the next ask",
+        title: dir < 0 ? "Takes of the previous ask" : "Takes of the next ask",
+        "data-askstep": String(dir),
+        on: { click: () => o.stepAsk(dir) },
+      },
+      svg(dir < 0 ? ICONS.back : ICONS.next),
+    );
+  return h("span", { class: "takeof" }, step(-1), h("span", { title: text }, `Ask ${k}`), step(1));
+}
+
 /**
  * The take bar above the composer: the takes of one ask (Overlay.takeRun),
  * with the Original toggle apart from them, as on the frame's bar. When
@@ -759,7 +777,7 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
       "aria-busy": o.busy ? "true" : null,
       "data-takebar": run,
     },
-    runs > 1 && k ? h("span", { class: "takeof", title: asks[k - 1]?.text ?? "" }, `Ask ${k}`) : null,
+    runs > 1 && k ? renderAskStep(o, k, asks[k - 1]?.text ?? "") : null,
   );
   bar.append(renderTakeSwitch(run, takes, o.thread.shown, o.picked, act, `p:${run}`));
   // The run that works still writes its takes: they switch, but keep and skip wait.
