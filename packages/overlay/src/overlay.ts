@@ -1241,7 +1241,7 @@ export class Overlay {
    */
   baseTake(): TakeView | undefined {
     const t = this.shownTake();
-    if (!t || t.state !== "open") return undefined;
+    if (t?.state !== "open") return undefined;
     if (t.of === this.thread.running || this.thread.queue?.includes(t.of)) return undefined;
     return t;
   }

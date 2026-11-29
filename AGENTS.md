@@ -36,7 +36,7 @@ Line: **"Onsite: design in your running app."**
 
 - **Run:** one ask and the agent's work on it.
 - **Take:** a set of file overlays that a run wrote. It lives in the log, not on disk.
-- **Shown take:** the take that the app serves now. "Original" is the code on disk.
+- **Shown take:** a take that the app serves now. Each ask shows at most one of its takes, and the asks show theirs at the same time (ADR 0006). "Original" is the code on disk.
 - **Keep:** write a take's files to disk. **Skip:** drop a take. **Undo:** put back the newest keep or skip.
 - **Stamp:** `data-onsite-src="<file>:<line>:<col>"` on each host JSX element, in dev only.
 - **Mark:** an element that a change touched, by stamp or CSS selector.
