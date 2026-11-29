@@ -1,7 +1,7 @@
 ---
 id: T-003
 title: The Vite plugin stamps, serves takes by HMR, hosts the routes and the stream, and the example app runs it in real Chrome tests
-status: review
+status: done
 owner: agent "plugin" (streams C and F of the bootstrap prompt)
 adr: 0001
 ---
@@ -78,3 +78,7 @@ Loupe is at `LOUPE=/Users/victornielsen/Documents/designthingy`.
 - **HMR fallback** is not covered by a test: the hook always ran in Vite 6 and 8.
 - `@babel/parser` 8 declares `node: ^22.18.0 || >=24.11.0`, narrower than our `engines.node` `>=20.19`.
 - Kept from Loupe: while a take shows, a hand edit to the same file on disk does not show. `base` other than "/" is handled for the routes and the script tag, but not tested.
+
+### Closed
+
+2026-11-29: closed by the lead. The open points moved to T-006 to T-011.

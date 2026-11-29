@@ -1,7 +1,7 @@
 ---
 id: T-005
 title: The overlay, the plugin, the core and the agent work together on the example app, with the fake agent and one real run
-status: review
+status: done
 owner: agent "plugin" (with the lead)
 adr: 0001
 ---
@@ -65,3 +65,7 @@ Also seen, not filed:
 - After a reload, the overlay restores its open panel from `sessionStorage`, so the dock is hidden. The tests wait for the host, not the dock.
 - The browser asks for `/favicon.ico` and gets a 404; the example app has no icon.
 - The first Haiku 4.5 run took 7 turns and about 62,000 input tokens for a one-component change. A stronger model may cost more per token but fewer turns; worth a comparison when the prompt changes.
+
+### Closed
+
+2026-11-29: closed by the lead. The open points moved to T-006 to T-011.

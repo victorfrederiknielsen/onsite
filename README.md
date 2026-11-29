@@ -218,7 +218,9 @@ Your code and page content go to Claude through your own account when you ask fo
 ## Limits
 
 - While a take shows, a hand edit to the same file shows only after you keep or skip the take.
-- One agent run works at a time.
+- One agent run works at a time. Asks you send meanwhile wait in a queue of up to three, and start in order.
+- The page shows one take at a time. Showing a take of one ask shows the original for the others.
+- An ask that waits in the queue starts from your files on disk, not from the take that shows.
 
 ## Contributing
 
