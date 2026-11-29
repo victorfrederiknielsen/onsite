@@ -222,29 +222,11 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     const todo = fold.unfinished();
     for (const c of todo) {
       const moved: string[] = [];
-      for (const f of c.files) {
-        let abs: string;
-        let cur: string | null;
-        try {
-          abs = scope.writable(f.path);
-          cur = await readOpt(abs);
-        } catch {
-          moved.push(f.path);
-          continue;
-        }
-        if (cur === f.after) continue;
-        if (cur === f.before) {
-          try {
-            await writeAtomic(abs, f.after);
-          } catch (e) {
-            throw new OnsiteError(
-              "internal",
-              `Onsite could not finish a ${c.kind}: ${f.path}: ${(e as Error).message}. It tries again on the next request.`,
-            );
-          }
-        } else {
-          moved.push(f.path);
-        }
+      if (c.files.length > 0) emit({ type: "writing", change: c.id, files: c.files.map((f) => f.path) });
+      try {
+        await finishFiles(c, moved);
+      } finally {
+        if (c.files.length > 0) emit({ type: "written", change: c.id });
       }
       const done: LogPayloads["changed"] = { id: c.id };
       if (moved.length > 0) {
@@ -253,6 +235,34 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       append("changed", done, c.kind);
     }
     if (todo.length > 0) await checkStale(new Set(todo.flatMap((c) => c.files.map((f) => f.path))));
+  }
+
+  /** Writes the files of an unfinished change that are as before; notes the ones changed by hand in moved. */
+  async function finishFiles(c: LogPayloads["changing"], moved: string[]): Promise<void> {
+    for (const f of c.files) {
+      let abs: string;
+      let cur: string | null;
+      try {
+        abs = scope.writable(f.path);
+        cur = await readOpt(abs);
+      } catch {
+        moved.push(f.path);
+        continue;
+      }
+      if (cur === f.after) continue;
+      if (cur === f.before) {
+        try {
+          await writeAtomic(abs, f.after);
+        } catch (e) {
+          throw new OnsiteError(
+            "internal",
+            `Onsite could not finish a ${c.kind}: ${f.path}: ${(e as Error).message}. It tries again on the next request.`,
+          );
+        }
+      } else {
+        moved.push(f.path);
+      }
+    }
   }
 
   /** The files of a take whose disk version is not the take's `before`. A file that cannot be read counts as moved. */
@@ -350,20 +360,27 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   /** Writes a planned change, write-ahead: changing, then each file, then changed. */
   async function apply(p: LogPayloads["changing"], beforeWrites?: () => void): Promise<ChangeResponse> {
     append("changing", p);
-    beforeWrites?.();
-    for (const f of p.files) {
-      try {
-        await writeAtomic(scope.writable(f.path), f.after);
-      } catch (e) {
-        throw new OnsiteError(
-          "internal",
-          `Onsite could not write ${f.path}: ${(e as Error).message}. It finishes the ${p.kind} on the next request.`,
-        );
+    // The plugin sends the files that land in one HMR round (T-011).
+    const writes = p.files.length > 0;
+    if (writes) emit({ type: "writing", change: p.id, files: p.files.map((f) => f.path) });
+    try {
+      beforeWrites?.();
+      for (const f of p.files) {
+        try {
+          await writeAtomic(scope.writable(f.path), f.after);
+        } catch (e) {
+          throw new OnsiteError(
+            "internal",
+            `Onsite could not write ${f.path}: ${(e as Error).message}. It finishes the ${p.kind} on the next request.`,
+          );
+        }
       }
+      append("changed", { id: p.id }, p.kind);
+      // The files on disk changed: an open take made on the old code is stale now.
+      await checkStale(new Set(p.files.map((f) => f.path)));
+    } finally {
+      if (writes) emit({ type: "written", change: p.id });
     }
-    append("changed", { id: p.id }, p.kind);
-    // The files on disk changed: an open take made on the old code is stale now.
-    await checkStale(new Set(p.files.map((f) => f.path)));
     return { change: p.id, files: p.files.map(fileStat) };
   }
 

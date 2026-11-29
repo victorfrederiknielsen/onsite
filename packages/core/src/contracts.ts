@@ -771,6 +771,14 @@ export type CoreEvent =
   /** A write landed in a take (logged). The plugin re-serves it when it is the shown take. */
   | { type: "wrote"; take: TakeId; path: string; from: number; to: number }
   /**
+   * A keep, an undo or a recovery starts to write these files to disk
+   * (root-relative paths). The plugin holds the watcher's updates for them
+   * until `written`, then sends them in one HMR round (T-011).
+   */
+  | { type: "writing"; change: ChangeId; files: string[] }
+  /** The change stopped writing files: every file is written, or a write failed. */
+  | { type: "written"; change: ChangeId }
+  /**
    * The shown take changed. `reason: "keep"` comes before the keep writes
    * any file: the plugin then stops serving the take without an HMR round,
    * so the files that land on disk arrive as a normal update with nothing

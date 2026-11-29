@@ -214,6 +214,53 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
   /** The newest switch round, for the show route's answer. */
   let round: { n: number; files: string[]; done: Promise<void> } = { n: 0, files: [], done: Promise.resolve() };
 
+  /**
+   * The files that a keep, an undo or a recovery writes now (T-011). Vite's
+   * watcher sees each file on its own, so the hotUpdate hook holds their
+   * updates; when the core has written them all, they go out in one round,
+   * with the files of a switch that came meanwhile (`extra`).
+   */
+  let hold: {
+    change: string;
+    files: Set<string>;
+    seen: Set<string>;
+    extra: Set<string>;
+    /** Resolves when the watcher has reported every file. */
+    allSeen?: () => void;
+    /** Resolves when the round went out. */
+    done: Promise<void>;
+    sent: () => void;
+  } | null = null;
+
+  const onWriting = (e: Extract<CoreEvent, { type: "writing" }>) => {
+    let sent = () => {};
+    const done = new Promise<void>((ok) => {
+      sent = ok;
+    });
+    const files = new Set(e.files.filter(inScope).map((p) => resolve(root, p)));
+    hold = { change: e.change, files, seen: new Set(), extra: new Set(), done, sent };
+  };
+
+  const onWritten = (e: Extract<CoreEvent, { type: "written" }>) => {
+    const h = hold;
+    if (!h || h.change !== e.change) return;
+    enqueue(async () => {
+      // The watcher reports a write a moment after it lands: wait for each
+      // file, at most batchWait. A late report then gets its own update.
+      if (h.seen.size < h.files.size) {
+        await new Promise<void>((ok) => {
+          const timer = setTimeout(ok, internal.batchWait ?? 1000);
+          h.allSeen = () => {
+            clearTimeout(timer);
+            ok();
+          };
+        });
+      }
+      if (hold === h) hold = null;
+      await update([...new Set([...h.files, ...h.extra])].sort());
+    }).finally(h.sent);
+  };
+
   const serveShown = (take: TakeId | "") => {
     if (!core) return [];
     return shown.set(take, toFiles(root, folders, core.shownFiles()));
@@ -232,6 +279,13 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
       return;
     }
     const changed = serveShown(e.take);
+    // A keep or an undo writes files now: the switch joins their round.
+    if (hold) {
+      for (const f of changed) hold.extra.add(f);
+      pending.delete(e.take);
+      round = { n: round.n + 1, files: changed.map(rel), done: hold.done };
+      return;
+    }
     // A file of the shown take changed on disk, and Vite handles that change
     // now (the watchChange hook waits for the core). The take's other files
     // join that update, so the original lands in one round (T-014).
@@ -277,6 +331,8 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
       else if (e.type === "text") server?.ws.send("onsite:text", { run: e.run, text: e.text });
       else if (e.type === "wrote") onWrote(e);
       else if (e.type === "shown") onShown(e);
+      else if (e.type === "writing") onWriting(e);
+      else if (e.type === "written") onWritten(e);
     } catch (err) {
       log(`the ${e.type} event failed`, err);
     }
@@ -500,13 +556,23 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
       return check;
     },
 
-    // A switch's batch: the anchor file's change carries every module.
     hotUpdate(o) {
-      if (this.environment.name !== "client" || !batch || o.file !== batch.anchor) return;
-      const b = batch;
-      batch = null;
-      afterSend = b.sent;
-      return b.mods;
+      if (this.environment.name !== "client") return;
+      // A switch's batch: the anchor file's change carries every module.
+      if (batch && o.file === batch.anchor) {
+        const b = batch;
+        batch = null;
+        afterSend = b.sent;
+        return b.mods;
+      }
+      // A file that a keep or an undo writes: its update waits for the
+      // change's one round (T-011).
+      const h = hold;
+      if (h?.files.has(o.file)) {
+        h.seen.add(o.file);
+        if (h.seen.size >= h.files.size) h.allSeen?.();
+        return [];
+      }
     },
 
     resolveId: {

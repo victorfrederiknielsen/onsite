@@ -277,6 +277,33 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     expect(readdirSync(join(root, "src")).filter((f) => f.includes(".onsite-tmp-"))).toEqual([]);
   });
 
+  it("sends the files of an undo, and of a keep, in one update each (T-011)", async () => {
+    const take2 = core.state().takes.find((t) => t.state === "kept")!.id;
+    const keep = core.state().entries.findLast((e) => e.kind === "keep")!.id;
+    // The kept take wrote four files: the card, the style, the app and the new note.
+    const files = ["/src/App.tsx", "/src/Card.tsx", "/src/styles.css"];
+    const oneRound = async (what: string) => {
+      await until(what, () => hmr().length > 0, 8000);
+      // Let a second update show up, if one came.
+      await new Promise((r) => setTimeout(r, 500));
+      expect(hmr(), JSON.stringify(hmr())).toHaveLength(1);
+      expect(hmr()[0]?.type).toBe("update");
+      expect(paths()).toEqual(expect.arrayContaining(files));
+    };
+
+    msgs.length = 0;
+    await ok(post("undo", { change: keep }));
+    await oneRound("the undo's update");
+    expect(await code("/src/Card.tsx")).not.toContain("take");
+    expect(await code("/src/styles.css")).toContain("black");
+
+    // Keep it again, so the tests after this one find the same state.
+    msgs.length = 0;
+    await ok(post("keep", { take: take2 }));
+    await oneRound("the keep's update");
+    expect(await code("/src/Card.tsx")).toContain("take two");
+  });
+
   it("answers the routes as the contract says", async () => {
     const state = await ok<ThreadState>(fetch(`${app}/__onsite/state`));
     expect(state.shown).toBe("");
