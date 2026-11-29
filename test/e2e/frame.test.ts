@@ -130,14 +130,16 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     app.script({
       steps: [
         { tool: "src_edit", input: { path: FILE, old: "<h1>Take two</h1>", new: "<h1>Queued one</h1>" } },
-        { wait: 1500 },
+        // Long enough that the second ask goes while this run still works, also on a busy machine.
+        { wait: 4000 },
       ],
       reply: "Done.",
     });
     await page.click("h1", { modifiers: ["Alt"] });
     await o("[data-quick] textarea").fill("Change the heading");
     await o("[data-quick] [data-send]").click();
-    await expect.poll(async () => (await state()).running).not.toBe("");
+    // The run reads its script a moment after it starts: its first edit proves it read this one.
+    await h1("Queued one");
     app.script({
       steps: [{ tool: "src_edit", input: { path: FILE, old: lead, new: "Queued two." } }],
       reply: "Done.",
@@ -145,7 +147,8 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     // The second ask, from the quick chat on the lead paragraph, waits its turn.
     await page.click("p.lead", { modifiers: ["Alt"] });
     await o("[data-quick] textarea").fill("Shorter lead");
-    expect(await o("[data-quick] [data-send]").textContent()).toBe("Queue");
+    // The overlay learns that a run works from its state stream: wait for it.
+    await expect.poll(() => o("[data-quick] [data-send]").textContent()).toBe("Queue");
     await o("[data-quick] [data-send]").click();
     await o(".framequeue").waitFor();
     expect(await o(".framequeue").textContent()).toContain("Queued · next");
@@ -153,7 +156,7 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     await sameLayout();
     // The first run ends, and the second starts and writes on its own.
     await page.waitForFunction(() => document.querySelector("p.lead")?.textContent === "Queued two.", null, {
-      timeout: 10_000,
+      timeout: 15_000,
     });
     await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
     expect((await state()).queue).toBeUndefined();
