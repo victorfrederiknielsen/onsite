@@ -112,6 +112,33 @@ describe("the overlay", () => {
     expect($(".reply")?.textContent).toContain('<img src=x onerror="alert(1)">');
   });
 
+  it("shows **bold** as bold, as text nodes, with code inside and no HTML", async () => {
+    const s = emptyState();
+    s.entries = [
+      { id: "r1", at: "2026-11-28T10:00:00Z", who: "person", kind: "takes", text: "Hi", steps: [] },
+      {
+        id: "r1",
+        at: "2026-11-28T10:00:05Z",
+        who: "agent",
+        kind: "takes",
+        text: [
+          '**Take 2: Direct remaining focus** — Shows remaining budget ($10,500) as the primary number with "left" label.',
+          "**Uses `<Ring />` <b>here</b>** and `a**b**c` stays code. 2 ** 3 stays text.",
+        ].join("\n"),
+      },
+    ];
+    mount(s);
+    o!.setOpen(true);
+    await until(() => $(".reply") !== null);
+    const strong = $$(".reply strong");
+    expect(strong.map((b) => b.textContent)).toEqual(["Take 2: Direct remaining focus", "Uses <Ring /> <b>here</b>"]);
+    expect(strong[1]!.querySelector("code")?.textContent).toBe("<Ring />");
+    expect($(".reply b")).toBeNull();
+    expect($$(".reply code").map((c) => c.textContent)).toEqual(["<Ring />", "a**b**c"]);
+    expect($(".reply")?.textContent).not.toContain("**Take");
+    expect($(".reply")?.textContent).toContain("2 ** 3 stays text.");
+  });
+
   it("restores the reply so far after a reload", async () => {
     const s = emptyState();
     s.entries = [{ id: "r9", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Hi", steps: [] }];

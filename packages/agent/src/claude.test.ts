@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { type AgentAsk, MAX_CALLS, type PageContext, type Tool } from "@onsite/core";
 import { describe, expect, it } from "vitest";
-import { createClaudeAgent, MAX_TURNS, type QueryFn } from "./claude.ts";
+import { createClaudeAgent, finalReply, MAX_TURNS, type QueryFn } from "./claude.ts";
 
 const context: PageContext = {
   selection: [],
@@ -128,12 +128,71 @@ describe("createClaudeAgent", () => {
       new AbortController().signal,
     );
     expect(texts).toEqual(["I will make", "I will make the row red.", "I will make the row red.\n\nDone."]);
+    // The live text holds every turn; the stored reply is the last turn only.
     expect(out).toEqual({
-      reply: "I will make the row red.\n\nDone.",
+      reply: "Done.",
       usage: { costUSD: 0.07, inputTokens: 125, outputTokens: 50, turns: 3, durationMs: 1234 },
     });
     expect(seen.prompt).toContain('kind="message"');
     expect(seen.closed).toBe(true);
+  });
+
+  it("stores the final answer once, not each turn's narration (T-005 run)", async () => {
+    // Two turns opened with nearly the same sentence; the live text keeps both.
+    const turns = [
+      "I'll improve the project budget display to make it easier to scan at a glance by enhancing the visual hierarchy and emphasis.",
+      "I'll improve the budget display by making the spent amount more prominent and creating a better visual hierarchy.",
+      "I've reorganized the budget display in `ProjectCard.tsx`: the spent amount is larger and the total is quieter.",
+    ];
+    const { query } = stubQuery(async function* () {
+      yield init();
+      for (const [i, t] of turns.entries()) {
+        yield start(`m${i}`);
+        yield textStart();
+        yield delta(t);
+        yield blockStop();
+        if (i < turns.length - 1) {
+          yield toolStart(1);
+          yield blockStop(1);
+        }
+      }
+      yield success(turns[2]);
+    });
+    const texts: string[] = [];
+    const out = await createClaudeAgent({ query }).run(
+      ask,
+      context,
+      stubTools(),
+      (e) => texts.push(e.text),
+      new AbortController().signal,
+    );
+    expect(texts.at(-1)).toBe(turns.join("\n\n"));
+    expect(out.reply).toBe(turns[2]);
+  });
+
+  it("keeps the concept lines of a takes run when the last turn has no text", async () => {
+    const { query } = stubQuery(async function* () {
+      yield init();
+      yield start("m1");
+      yield textStart();
+      yield delta("Take 1: A progress ring\nTake 2: A slim bar");
+      yield blockStop();
+      yield toolStart(1);
+      yield blockStop(1);
+      yield start("m2");
+      yield toolStart(0);
+      yield blockStop(0);
+      yield start("m3");
+      yield success("");
+    });
+    const out = await createClaudeAgent({ query }).run(
+      { ...ask, count: 2 },
+      context,
+      stubTools(),
+      () => {},
+      new AbortController().signal,
+    );
+    expect(out.reply).toBe("Take 1: A progress ring\nTake 2: A slim bar");
   });
 
   it("uses whole assistant messages when no stream comes", async () => {
@@ -442,5 +501,30 @@ describe("createClaudeAgent", () => {
         new AbortController().signal,
       ),
     ).rejects.toThrow("The run took longer than");
+  });
+});
+
+describe("finalReply", () => {
+  it("is the last turn's text, else the result, else the newest turn with text", () => {
+    expect(finalReply(["I will look.", "Changed the card."], 1)).toBe("Changed the card.");
+    expect(finalReply(["I will look.", ""], 1, " Changed it. ")).toBe("Changed it.");
+    expect(finalReply(["I will look.", ""], 1)).toBe("I will look.");
+    expect(finalReply([], 1, "done")).toBe("done");
+    expect(finalReply([], 1)).toBe("");
+  });
+
+  it("puts the concept lines first in a takes run, for each take that the answer does not name", () => {
+    const first = "Take 1: Show remaining budget as a secondary stat\nTake 2: Put the remaining budget first";
+    expect(finalReply([first, "", ""], 2)).toBe(first);
+    expect(finalReply([first, "Take 2 is unfinished: the label is missing."], 2)).toBe(
+      `${first}\n\nTake 2 is unfinished: the label is missing.`,
+    );
+    // The answer names take 2 in bold: only take 1's line comes first.
+    const answer = "**Take 2: Direct remaining focus** — Shows remaining budget ($10,500) as the primary number.";
+    expect(finalReply([first, answer], 2)).toBe(`Take 1: Show remaining budget as a secondary stat\n\n${answer}`);
+    // A line for a take that the run does not have does not count.
+    expect(finalReply(["Take 1: A\nTake 3: C", "Done."], 2)).toBe("Take 1: A\n\nDone.");
+    // One take: no concept lines.
+    expect(finalReply(["Take 1: A", "Done."], 1)).toBe("Done.");
   });
 });

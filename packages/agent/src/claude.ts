@@ -22,6 +22,7 @@ import {
   type AgentAsk,
   type AgentEvent,
   type AgentResult,
+  labels,
   MAX_CALLS,
   type PageContext,
   RUN_TIMEOUT_MS,
@@ -141,7 +142,8 @@ async function runQuery(
     (q as { close?: () => void }).close?.();
   }
 
-  const text = reply.text();
+  // The live text showed every turn. The stored reply is the final answer only.
+  const text = reply.final(ask.count, result?.subtype === "success" ? result.result : "");
   if (signal.aborted) return { reply: text, usage: result ? usageOf(result) : elapsed(), stopped: true };
   if (timedOut)
     throw new Error(`The run took longer than ${Math.round((opts.timeoutMs ?? RUN_TIMEOUT_MS) / 1000)} seconds.`);
@@ -155,7 +157,7 @@ async function runQuery(
     const detail = result.subtype === "success" ? result.result : result.errors.join("; ") || result.subtype;
     throw new Error(failureText(accountError, detail));
   }
-  return { reply: text || result.result.trim(), usage: usageOf(result) };
+  return { reply: text, usage: usageOf(result) };
 }
 
 /** The SDK options of one run: Onsite's tools and nothing else. */
@@ -263,15 +265,43 @@ function failureText(accountError: string | undefined, detail: string): string {
 type StreamEvent = Extract<SDKMessage, { type: "stream_event" }>["event"];
 type Message = Extract<SDKMessage, { type: "assistant" }>["message"];
 
+/** Joins text blocks into paragraphs and leaves out empty ones. */
+const paragraphs = (parts: string[]) =>
+  parts
+    .map((p) => p.trim())
+    .filter((p) => p !== "")
+    .join("\n\n");
+
 /**
- * The reply so far: every text block of the agent's top-level messages, in
- * order. Partial messages fill it as the text streams. A whole assistant
- * message adds its text only when its stream was not seen.
+ * The stored reply of a run, from the text of each turn in order. It is the
+ * last turn's text; when that is empty, the result text; else the newest
+ * turn with text. In a run of more than one take, the concept lines
+ * ("Take N: ...") of earlier turns come first, for each take that the
+ * answer does not name. The fold reads each take's label from these lines.
+ */
+export function finalReply(turns: string[], count: number, result = ""): string {
+  const texts = turns.map((t) => t.trim());
+  const answer = texts.at(-1) || result.trim() || texts.findLast((t) => t !== "") || "";
+  if (count <= 1) return answer;
+  const named = labels(answer);
+  const lines = [...labels(texts.join("\n\n"))]
+    .filter(([n]) => n >= 1 && n <= count && !named.has(n))
+    .sort(([a], [b]) => a - b)
+    .map(([n, label]) => `Take ${n}: ${label}`);
+  return paragraphs([lines.join("\n"), answer]);
+}
+
+/**
+ * The agent's text, by turn: every text block of the agent's top-level
+ * messages, in order. Partial messages fill it as the text streams. A whole
+ * assistant message adds its text only when its stream was not seen.
  */
 class Reply {
-  private readonly parts: string[] = [];
+  private readonly parts: Array<{ turn: string; text: string }> = [];
   private readonly streamed = new Set<string>();
+  /** The ids of the turns seen, in order. */
   private readonly seen = new Set<string>();
+  private turn = "";
   private current: number | undefined;
 
   /** The number of model turns seen. */
@@ -284,13 +314,17 @@ class Reply {
       case "message_start":
         this.streamed.add(e.message.id);
         this.seen.add(e.message.id);
+        this.turn = e.message.id;
         this.current = undefined;
         return;
       case "content_block_start":
-        this.current = e.content_block.type === "text" ? this.parts.push(e.content_block.text) - 1 : undefined;
+        this.current =
+          e.content_block.type === "text"
+            ? this.parts.push({ turn: this.turn, text: e.content_block.text }) - 1
+            : undefined;
         return;
       case "content_block_delta":
-        if (e.delta.type === "text_delta" && this.current !== undefined) this.parts[this.current] += e.delta.text;
+        if (e.delta.type === "text_delta" && this.current !== undefined) this.parts[this.current]!.text += e.delta.text;
         return;
       case "content_block_stop":
         this.current = undefined;
@@ -301,13 +335,17 @@ class Reply {
   assistant(m: Message): void {
     this.seen.add(m.id);
     if (this.streamed.has(m.id)) return;
-    for (const b of m.content) if (b.type === "text") this.parts.push(b.text);
+    for (const b of m.content) if (b.type === "text") this.parts.push({ turn: m.id, text: b.text });
   }
 
+  /** The text of every turn, for the live view while the run works. */
   text(): string {
-    return this.parts
-      .map((p) => p.trim())
-      .filter((p) => p !== "")
-      .join("\n\n");
+    return paragraphs(this.parts.map((p) => p.text));
+  }
+
+  /** The stored reply: see finalReply. */
+  final(count: number, result?: string): string {
+    const turns = [...this.seen].map((id) => paragraphs(this.parts.filter((p) => p.turn === id).map((p) => p.text)));
+    return finalReply(turns, count, result);
   }
 }

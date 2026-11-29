@@ -218,8 +218,39 @@ describe("fold", () => {
     expect(s.entries[2]).toMatchObject({ kind: "keep", take: 1, text: "left src/App.tsx" });
   });
 
+  it("takes the first concept line of each take, short and without Markdown (T-005 reply)", () => {
+    // The reply of the T-005 real run, with the concept lines at the top and again in the summary.
+    const reply = [
+      "Take 1: Show remaining budget as a secondary stat below the total",
+      "Take 2: Put the remaining budget first",
+      "",
+      "I've made two takes of the budget display:",
+      "",
+      "**Take 1: Secondary remaining** — Keeps the total as the main number and shows the remaining budget below it.",
+      '**Take 2: Direct remaining focus** — Shows remaining budget ($10,500) as the primary number with "left" label, displays the total below.',
+    ].join("\n");
+    expect([...labels(reply)]).toEqual([
+      [1, "Show remaining budget as a secondary stat below the total"],
+      [2, "Put the remaining budget first"],
+    ]);
+    // Only the summary: the label stops at " — " and drops the bold marks.
+    expect(labels(reply.split("\n").slice(5).join("\n")).get(2)).toBe("Direct remaining focus");
+    // A period ends the label; a period inside a number does not.
+    expect(labels("Take 1: A $10.50 ring. It shows the rest.").get(1)).toBe("A $10.50 ring");
+    expect(labels("Take 1: `ProgressRing` in the *card*").get(1)).toBe("ProgressRing in the card");
+    // A long label stops at a word, at most 80 characters with the ellipsis.
+    const long = labels(`Take 1: ${"word ".repeat(30)}`).get(1)!;
+    expect(long.length).toBeLessThanOrEqual(80);
+    expect(long).toMatch(/^word( word)*…$/);
+  });
+
   it("reads labels and stamps", () => {
     expect([...labels("Take 1: a ring\n**Take 2.** **a bar**\nnot a take")]).toEqual([
+      [1, "a ring"],
+      [2, "a bar"],
+    ]);
+    // A list mark or a heading mark may open the line; a line without a concept does not count.
+    expect([...labels("- **Take 1:** a ring\n### Take 2:\n1. Take 2 — a bar")]).toEqual([
       [1, "a ring"],
       [2, "a bar"],
     ]);

@@ -1,17 +1,28 @@
-// Renders the agent's reply as plain text with code. Backtick spans become
-// <code> and fenced blocks become <pre>. Everything goes in as text nodes:
-// no HTML from the reply ever reaches the page.
+// Renders the agent's reply as plain text with code and bold. Backtick spans
+// become <code>, **bold** spans become <strong> and fenced blocks become
+// <pre>. Everything goes in as text nodes: no HTML from the reply ever
+// reaches the page.
 
-/** Splits one paragraph into text and `code` spans. */
-function inline(p: HTMLElement, text: string) {
-  const parts = text.split(/(`[^`\n]+`)/);
-  for (const part of parts) {
-    if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) {
+/** A `code` span. */
+const CODE = /(`[^`\n]+`)/;
+/** A `code` span, or a **bold** span on one line that may hold code spans. */
+const SPAN = /(`[^`\n]+`|\*\*(?=\S)(?:`[^`\n]+`|[^`\n])+?(?<=\S)\*\*)/;
+
+/** Splits text into text nodes, `code` spans and, outside bold, **bold** spans. */
+function inline(p: HTMLElement, text: string, bold = true) {
+  text.split(bold ? SPAN : CODE).forEach((part, i) => {
+    if (i % 2 === 0) {
+      if (part) p.append(document.createTextNode(part));
+    } else if (part.startsWith("`")) {
       const code = document.createElement("code");
       code.textContent = part.slice(1, -1);
       p.append(code);
-    } else if (part) p.append(document.createTextNode(part));
-  }
+    } else {
+      const strong = document.createElement("strong");
+      inline(strong, part.slice(2, -2), false);
+      p.append(strong);
+    }
+  });
 }
 
 /** The reply as paragraphs, inline code and code blocks. */
