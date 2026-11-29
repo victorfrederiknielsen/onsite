@@ -369,7 +369,8 @@ export interface ThreadState {
   comments: CommentView[];
   /**
    * The open take that the person or a run showed last, or "" when every
-   * run shows the original. A new ask refines it by default.
+   * run shows the original. A new ask refines it by default when no shown
+   * take holds a selected element's file (T-022).
    */
   shown: TakeId | "";
   /**
@@ -403,8 +404,11 @@ export interface AskRequest {
   /** 1 to MAX_TAKES; default 1. */
   count?: number;
   /**
-   * Start from this take. Default: the shown take, if any. An ask that
-   * waits in the queue starts from the files on disk and takes no base.
+   * Start from this take. Default (T-022): the shown take that serves the
+   * files of `context.selection`, the newest when they show takes of more
+   * than one ask; when no shown take holds those files, the take shown
+   * last. An ask that waits in the queue builds only on a take of a
+   * finished run (T-021); else it starts from the files on disk.
    */
   base?: TakeId;
   context: PageContext;
