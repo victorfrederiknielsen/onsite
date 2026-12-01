@@ -10,7 +10,7 @@
 import type { AltMarks, Entry, Marks, RunId, StepView, TakeId, TakeView, ThreadState } from "@onsite/core";
 import type { Box, Viewport } from "./dock.ts";
 import { altKey, h, svg } from "./dom.ts";
-import { ICONS } from "./icons.ts";
+import { BAR_ICONS, ICONS } from "./icons.ts";
 import {
   baseName,
   coverNote,
@@ -373,6 +373,8 @@ export interface FrameActions {
   skip(take: TakeView): void;
   /** Opens the bar of a run; "" closes every bar. */
   openFrame(run: RunId | ""): void;
+  /** Opens the full chat, on the run's ask. */
+  openChat(run: RunId): void;
   /** Cancels an ask that waits in the queue. */
   cancel(run: RunId): void;
   /** Asks again, on the code on disk, for a stale take (T-014). */
@@ -408,6 +410,8 @@ export interface SwitchView {
   all: readonly TakeView[];
   /** The runs in thread order, to name an ask by its number. */
   asks: readonly RunId[];
+  /** The chat (the panel) is open. While it is closed, the bar has no status line and has an expand icon. */
+  chatOpen?: boolean;
 }
 
 /** The tag on the main element while the run works. */
@@ -586,9 +590,9 @@ export function renderFrameBar(
       "aria-busy": busy ? "true" : null,
       "data-fkey": `bar:${f.run}`,
     },
-    // The agent's step on its own line, until the first take is ready. The tag being written has the
-    // only spinner.
-    f.running && !begun
+    // The agent's step on its own line, until the first take is ready, while the chat is open. With
+    // the chat closed, the step lives in the spinning tag's tooltip. That tag has the only spinner.
+    f.running && !begun && view.chatOpen
       ? h("div", { class: "fstat", role: "status", "data-fstat": "" }, h("span", { class: "fstt" }, f.step))
       : null,
     h(
@@ -633,6 +637,23 @@ export function renderFrameBar(
         : null,
       icon("skip"),
       icon("keep"),
+      // With the chat closed, expand opens it on this ask.
+      view.chatOpen ? null : h("span", { class: "fsep", "aria-hidden": "true" }),
+      view.chatOpen
+        ? null
+        : h(
+            "button",
+            {
+              class: "fib expand",
+              type: "button",
+              "aria-label": "Open the chat",
+              title: "Open the chat",
+              "data-fkey": `expand:${f.run}`,
+              "data-frame-expand": "",
+              on: { click: () => act.openChat(f.run) },
+            },
+            svg(BAR_ICONS.expand),
+          ),
     ),
   );
 }

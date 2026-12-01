@@ -99,4 +99,6 @@ export const BAR_ICONS = {
   skip: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 16),
   /** lucide check: keep the chosen take. */
   keep: icon('<path d="M20 6 9 17l-5-5"/>', 16),
+  /** lucide maximize-2: open the full chat from the frame's bar. */
+  expand: icon('<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>', 16),
 };

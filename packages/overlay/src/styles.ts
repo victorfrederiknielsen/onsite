@@ -585,6 +585,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .fib { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: 7px; background: none; color: var(--os-ink); cursor: pointer; transition: color .12s ${EASE}; }
 .fib.keep { color: var(--os-accent-text); }
+.fib.expand { color: var(--os-muted); }
 .fib:hover, .fib:focus-visible { color: var(--os-mark); }
 .fib[aria-disabled="true"] { color: var(--os-muted); opacity: .45; cursor: default; }
 .ftag:focus-visible, .fib:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }

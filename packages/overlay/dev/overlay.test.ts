@@ -1389,6 +1389,8 @@ describe("the frame of a run", () => {
     const budget = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
     budget.getBoundingClientRect = () => new DOMRect(100, 200, 180, 40);
     mount(s);
+    // The status line shows while the chat is open.
+    o!.setOpen(true);
     await until(() => $(".framebar .fstt")?.textContent === "Reading ProjectCard.tsx");
     const bar = $(".framebar")!;
     expect(bar.hidden).toBe(false);
@@ -1433,10 +1435,19 @@ describe("the frame of a run", () => {
     mount(s);
     await until(() => framed("r7") === 1);
     expect(frames("r7")[0]?.classList.contains("working")).toBe(true);
-    expect($(".framebar .fstt")?.textContent).toBe("Reading ProjectCard.tsx");
     expect($(".frametag")).toBeNull();
     // The panel is closed: the frame shows without Alt and without the panel.
     expect(o!.open).toBe(false);
+    // With the chat closed, the bar has no status line: the step is in the spinning tag's name.
+    await until(() => $(".framebar [data-frame-expand]") !== null);
+    expect($(".framebar .fstat")).toBeNull();
+    expect($(".framebar .ftag.writing")?.getAttribute("aria-label")).toContain("Reading ProjectCard.tsx");
+    // Expand opens the full chat on this ask; then the step shows on its own line.
+    $(".framebar [data-frame-expand]")!.click();
+    expect(o!.open).toBe(true);
+    await until(() => $(".framebar .fstt")?.textContent === "Reading ProjectCard.tsx");
+    expect($(".framebar [data-frame-expand]")).toBeNull();
+    o!.setOpen(false);
     hot.emit("onsite:flash", {
       take: "r7-1",
       path: "x",

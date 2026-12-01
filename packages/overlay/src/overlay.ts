@@ -332,6 +332,12 @@ export class Overlay {
       cancel: (run) => void this.cancel(run),
       again: (t) => void this.again(t),
       openFrame: (run) => this.openFrame(run),
+      // Expand on a frame's bar: the full chat, on that ask's thread and takes.
+      openChat: (run) => {
+        this.barAsk = run;
+        this.setTab("thread");
+        this.setOpen(true);
+      },
       // After the draw that changed them: the panel checks its targets again.
       framesChanged: () => queueMicrotask(() => this.avoid()),
       // The quick chat follows its element as the page scrolls and changes.

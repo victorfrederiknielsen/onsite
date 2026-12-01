@@ -87,6 +87,8 @@ afterEach(() => {
 describe("takes as they land (T-028)", () => {
   it("shows one bar from the ask, with a tag per take, and only the states change", async () => {
     await start();
+    // The status line shows while the chat is open; with it closed, the bar has expand instead.
+    o!.setOpen(true);
     await until(() => fake.waitsAt("after-read") && bar() !== null);
     await until(() => o!.thread.seq === fake.state.seq);
     const el = bar()!;

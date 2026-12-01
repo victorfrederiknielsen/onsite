@@ -365,7 +365,7 @@ export class PageLayer {
           : f.run === s.barRun
             ? renderFrameBar(
                 f,
-                { showing: s.showing, picked: s.picked, all: s.takes, asks: s.asks },
+                { showing: s.showing, picked: s.picked, all: s.takes, asks: s.asks, chatOpen: s.avoid !== null },
                 s.busy,
                 this.act,
                 pulses,
