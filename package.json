@@ -25,7 +25,7 @@
     "reset": "npm run reset -w examples/react-app",
     "dev:overlay": "vite packages/overlay/dev",
     "release:pack": "node packages/vite/scripts/pack.mjs",
-    "release:publish": "node packages/vite/scripts/pack.mjs --publish",
+    "release:publish": "node packages/vite/scripts/release.mjs",
     "check:pack": "node packages/vite/scripts/smoke.mjs"
   },
   "devDependencies": {

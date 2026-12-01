@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type Manifest, PUBLISHED_EXPORTS, packedFiles, publishedManifest } from "./release.ts";
+import {
+  type Manifest,
+  PUBLISHED_EXPORTS,
+  packedFiles,
+  publishedManifest,
+  type ReleaseState,
+  releaseProblems,
+} from "./release.ts";
 
 const workspace = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as Manifest;
 
@@ -43,5 +50,41 @@ describe("the published manifest", () => {
       "LICENSE",
       "README.md",
     ]);
+  });
+});
+
+describe("the checks before a publish (releaseProblems)", () => {
+  const ready: ReleaseState = {
+    version: "0.2.0",
+    published: ["0.1.0", "0.1.1"],
+    dirty: [],
+    tagged: false,
+    unpushed: false,
+  };
+
+  it("lets a new, committed, pushed version go", () => {
+    expect(releaseProblems(ready)).toEqual([]);
+  });
+
+  it("refuses a version that is on npm or tagged already", () => {
+    expect(releaseProblems({ ...ready, version: "0.1.1", tagged: true }).join(" ")).toMatch(
+      /already on npm.*tag v0\.1\.1 exists/,
+    );
+  });
+
+  it("refuses 0.0.0 and a version that is not x.y.z", () => {
+    expect(releaseProblems({ ...ready, version: "0.0.0" })).toHaveLength(1);
+    expect(releaseProblems({ ...ready, version: "1.0" })).toHaveLength(1);
+  });
+
+  it("refuses uncommitted changes and names a few of them", () => {
+    const dirty = ["a", "b", "c", "d", "e", "f", "g"].map((f) => `packages/vite/src/${f}.ts`);
+    const [p] = releaseProblems({ ...ready, dirty });
+    expect(p).toContain("packages/vite/src/a.ts");
+    expect(p).toContain("and 2 more");
+  });
+
+  it("refuses when HEAD is not pushed", () => {
+    expect(releaseProblems({ ...ready, unpushed: true })[0]).toContain("Push");
   });
 });

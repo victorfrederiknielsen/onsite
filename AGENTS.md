@@ -49,7 +49,13 @@ Line: **"Onsite: design in your running app."**
 - `npm run dev` starts the example app with Onsite.
 - `npm run dev:overlay` starts the overlay alone, against the fake server.
 - `npm run release:pack` builds and packs `@useonsite/vite` into `packages/vite/.pack/`. A plain `npm pack` in `packages/vite` refuses: it would pack the source form.
-- `npm run release:publish` packs without `private` and publishes the tarball to npm. Only the person decides when. Bump `version` in `packages/vite/package.json` first, and run `npm run check:pack`. Add `-- --dry-run` to see what npm would publish. The account needs a one-time password: when npm refuses, run the `npm publish <tarball> --otp=<code>` command that the script prints, with a fresh code.
+- `npm run release:publish` releases the plugin in one step. Only the person decides when. Bump `version` in `packages/vite/package.json`, commit and push, then run it in a real terminal: npm asks to confirm in the browser.
+  1. It refuses when the version is on npm or tagged already, when files under `packages/` or the root manifest or lockfile have uncommitted changes, or when HEAD is not pushed.
+  2. It runs the `check:pack` smoke test.
+  3. It packs without `private` and publishes.
+  4. It tags `v<version>` and pushes the tag.
+
+  Add `-- --dry-run` to check everything without publishing or tagging.
 - The Vite 6 test run installs in `packages/vite/test/vite6` through the plugin's postinstall (ADR 0004). Update its lockfile with `npm i` in that folder.
 - `npm run check:pack` packs the plugin, installs the tarball offline into a fresh Vite and React app, and checks the overlay, a stamp and a route. Run it before a publish.
 

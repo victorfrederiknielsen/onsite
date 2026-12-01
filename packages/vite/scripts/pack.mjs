@@ -10,8 +10,9 @@
 // plain `npm pack` in packages/vite, which would pack the source form,
 // stops with a pointer to this script.
 //
-// With --publish (`npm run release:publish`), the staged manifest has no
-// `private`, and step 4 runs `npm publish` on the tarball. Pass
+// With --publish (step 3 of `npm run release:publish`, scripts/release.mjs),
+// the staged manifest has no `private`, and step 4 runs `npm publish` on
+// the tarball. Pass
 // --otp=<code> when the account needs a one-time password. The build takes
 // a while and a code lasts about 30 seconds, so after a refusal publish the
 // tarball directly: the script prints that command. Add --dry-run to see
