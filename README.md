@@ -136,6 +136,21 @@ Turn each skill on or off in the Onsite menu. The agent sees the name and descri
 
 **Presets** are saved asks. Select elements, then pick a preset to run its ask on them. Onsite ships with a few, such as "Tighten spacing" and "Add realistic sample data". The presets you write are saved in `.onsite/presets.json` in your project.
 
+### Design base
+
+A design base gives the agent a known baseline look when your app has little to build on. Choose it in the Onsite menu, under **Settings** > **Design base**:
+
+- **Off** (the default): the agent follows your app's own look.
+- **shadcn/ui + Lucide**
+- **Radix Themes + Radix Icons**
+- **Material 3 + Material Symbols**
+
+With a base, the agent gets a short written guide for it: spacing, radius, type scale, colours, borders and shadows, buttons, inputs, cards, badges, tables, dialogs, the hover, focus and disabled states, and the icon set. Your words win over the base. Your app's brand colours and fonts stay. The base sets the rest.
+
+Onsite adds no packages. It reads your `package.json` and tells the agent which of the base's packages you have, such as `lucide-react` or `@radix-ui/themes`. The agent imports from those. For the rest, it builds the look with your app's own styling and draws icons as inline SVG.
+
+The base is saved for your project in `.onsite/prefs.json` and applies to every later ask. Each ask remembers the base it ran with, and the export names it.
+
 ## Keyboard
 
 | Key | Action |
