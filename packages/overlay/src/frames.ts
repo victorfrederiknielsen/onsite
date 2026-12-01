@@ -586,14 +586,10 @@ export function renderFrameBar(
       "aria-busy": busy ? "true" : null,
       "data-fkey": `bar:${f.run}`,
     },
-    // The agent's step on its own line, until the first take is ready.
+    // The agent's step on its own line, until the first take is ready. The tag being written has the
+    // only spinner.
     f.running && !begun
-      ? h(
-          "div",
-          { class: "fstat", role: "status", "data-fstat": "" },
-          h("span", { class: "spin", "aria-hidden": "true" }),
-          h("span", { class: "fstt" }, f.step),
-        )
+      ? h("div", { class: "fstat", role: "status", "data-fstat": "" }, h("span", { class: "fstt" }, f.step))
       : null,
     h(
       "div",

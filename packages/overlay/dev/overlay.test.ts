@@ -177,7 +177,10 @@ describe("the overlay", () => {
     await until(() => fake.state.running === "");
     await until(() => o!.thread.takes.length === 2);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true }));
-    await until(() => $$(".altlabel").length === 2);
+    // One ask, one label, though its two takes changed different elements.
+    await until(() => $$(".altlabel").length === 1);
+    await sleep(20);
+    expect($$(".altlabel")).toHaveLength(1);
     expect($$(".altlabel")[0]?.textContent).toContain("3 versions");
     $$(".altlabel")[0]!.click();
     expect($$(".page .menu button").map((b) => b.textContent)).toEqual([
@@ -1521,13 +1524,21 @@ describe("the frame of a run", () => {
     await until(() => $(".framebar") !== null);
   });
 
-  it("has no hide control, and shows ✕ and ✓ only when they can act", async () => {
+  it("has no hide control; ✕ and ✓ stay dim; [O] is a round toggle; the step shows whole", async () => {
     mount(done(2));
     await until(() => $(".framebar") !== null);
     expect($(".framebar .hide")).toBeNull();
     expect($(".framebar .fsep:last-of-type")?.nextElementSibling).not.toBeNull();
-    expect(css).toMatch(/\.fib\[aria-disabled="true"\] \{ visibility: hidden; \}/);
-    expect(css).toMatch(/\.takebar \.ib\[aria-disabled="true"\] \{ visibility: hidden; \}/);
+    // ✕ and ✓ that cannot act stay in view, dim.
+    expect(css).not.toMatch(/visibility: hidden; \}\n?.*fib/);
+    expect(css).toMatch(/\.fib\[aria-disabled="true"\] \{ color: var\(--os-muted\); opacity: \.45;/);
+    // [O] is a toggle: round, and orange while it is on.
+    expect(css).toMatch(/\.ftag\.forig\[aria-pressed="true"\] \{[^}]*var\(--os-mark\)/);
+    expect(css).toMatch(/\.ptag\.orig\[aria-pressed="true"\] \{[^}]*var\(--os-mark\)/);
+    // The status line has no spinner of its own, and shows the whole step.
+    expect(css).toMatch(/\.framebar \.fstt \{ white-space: normal;/);
+    // The shown take while it is written: an orange tint, not a white fill.
+    expect(css).toMatch(/\.ftag\.writing\[aria-pressed="true"\] \{ background: var\(--os-mark-tint\)/);
   });
 
   it("switches takes with Left and Right, shows the original with O, keeps with Enter, and closes with Escape", async () => {

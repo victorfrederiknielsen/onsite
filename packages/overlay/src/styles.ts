@@ -373,11 +373,15 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .ptag:hover { background: var(--os-hover); }
 .ptag[aria-pressed="true"] { background: var(--os-ink); border-color: var(--os-ink); color: var(--os-panel); }
 .ptags.dim .ptag[aria-pressed="true"] { background: transparent; color: var(--os-ink); }
+/* [O] is a toggle over the takes, not one of them: round, and orange while it is on. */
+.ptag.orig { border-radius: 50%; }
+.ptag.orig[aria-pressed="true"] { background: var(--os-mark-tint); border-color: var(--os-mark); color: var(--os-mark); }
 .ptag.stale { opacity: .5; }
 /* T-028's states on the panel's tags: waiting, being written with a corner spinner, and off. */
 .ptag { position: relative; }
 .ptag.wait { color: var(--os-muted); border-style: dashed; cursor: default; }
 .ptag.writing { color: var(--os-mark); border-color: var(--os-mark); cursor: default; }
+.ptag.writing[aria-pressed="true"] { background: var(--os-mark-tint); border-color: var(--os-mark); color: var(--os-mark); }
 .ptag[aria-disabled="true"]:hover { background: transparent; }
 .ptag .spin { position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-width: 1.5px; border-color: var(--os-line);
   border-top-color: var(--os-mark); background: var(--os-panel); }
@@ -386,8 +390,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .ptag:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
 .psep { flex: 0 0 auto; width: 1px; height: 16px; background: var(--os-line); }
 .takebar .ib { width: 30px; height: 30px; }
-/* ✕ and ✓ that cannot act are not shown, but keep their place. */
-.takebar .ib[aria-disabled="true"] { visibility: hidden; }
 
 /* The composer (T-025), version A "Pill": a round box with the text and icon buttons. The buttons show only the icon, with no
    fill in any state. One outline (four 1 px drop shadows) wraps the box and the quick chat's tab as one shape. In the panel the
@@ -550,8 +552,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .framebar .fstat { display: flex; align-items: center; gap: 7px; width: 0; min-width: 100%; contain: inline-size; overflow: hidden;
   padding: 3px 2px 5px; color: var(--os-mark); font: 500 11.5px/14px ${MONO}; }
 .framebar:not([data-side="above"]):not([data-side="inside"]) .fstat { order: 1; padding: 5px 2px 3px; }
-.framebar .fstat .spin { flex: 0 0 auto; width: 9px; height: 9px; border-width: 1.5px; border-color: var(--os-line); border-top-color: var(--os-mark); }
-.framebar .fstt { overflow: hidden; text-overflow: ellipsis; }
+/* The whole step shows: it wraps onto more lines, never wider than the bar. */
+.framebar .fstt { white-space: normal; overflow-wrap: anywhere; }
 /* A take's tag, and [O]: small squares of one size, with the number only. */
 .ftag { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
   padding: 0; border: 1px solid var(--os-line); border-radius: 7px; background: var(--os-surface); color: var(--os-ink);
@@ -560,9 +562,13 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .ftag:hover { border-color: var(--os-muted); }
 .ftag[aria-pressed="true"] { background: var(--os-ink); border-color: var(--os-ink); color: var(--os-panel); }
 .ftag.chosen { border-color: var(--os-ink); }
+/* [O] is a toggle over the takes, not one of them: round, and orange while it is on. */
+.ftag.forig { border-radius: 50%; }
+.ftag.forig[aria-pressed="true"] { background: var(--os-mark-tint); border-color: var(--os-mark); color: var(--os-mark); }
 .ftag.wait { color: var(--os-muted); border-style: dashed; background: transparent; cursor: default; }
 .ftag.writing { color: var(--os-mark); border-color: var(--os-mark); cursor: default; }
-.ftag.writing[aria-pressed="true"] { color: var(--os-mark); }
+/* The shown take while it is written: an orange tint, not the white fill of a shown take. */
+.ftag.writing[aria-pressed="true"] { background: var(--os-mark-tint); border-color: var(--os-mark); color: var(--os-mark); }
 .ftag.gone { color: var(--os-muted); border-style: dashed; background: transparent; text-decoration: line-through; opacity: .6; cursor: default; }
 .ftag.stale { opacity: .6; }
 .ftag[aria-disabled="true"] { cursor: default; }
@@ -575,12 +581,12 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .ftag.pulse { animation: os-ready ${MOTION.ready}ms ${EASE}; }
 @keyframes os-ready { 0% { box-shadow: 0 0 0 0 var(--os-mark); } 40% { box-shadow: 0 0 0 4px var(--os-mark-tint); } 100% { box-shadow: 0 0 0 8px transparent; } }
 /* ✕ Skip and ✓ Keep: plain icons with no background in any state. Hover and focus change the colour.
-   While they cannot act, they are not shown, but keep their place, so nothing in the bar moves. */
+   While they cannot act, they are dim. */
 .fib { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: 7px; background: none; color: var(--os-ink); cursor: pointer; transition: color .12s ${EASE}; }
 .fib.keep { color: var(--os-accent-text); }
 .fib:hover, .fib:focus-visible { color: var(--os-mark); }
-.fib[aria-disabled="true"] { visibility: hidden; }
+.fib[aria-disabled="true"] { color: var(--os-muted); opacity: .45; cursor: default; }
 .ftag:focus-visible, .fib:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
 .framebar .btn { min-height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12.5px; }
 .framebar[aria-busy="true"], .framebar[aria-busy="true"] button { cursor: progress; }

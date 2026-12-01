@@ -587,9 +587,23 @@ export class PageLayer {
 
   private drawAlt(s: LayerState) {
     const marks = s.altMarks!;
-    const outlined = new Set<Element>();
+    // One group for each set of asks: the takes of one ask share one label and one versions menu,
+    // even when they changed different elements.
+    const runOf = (id: TakeId) => s.takes.find((t) => t.id === id)?.of ?? id;
+    const merged = new Map<string, Marks & { takes: TakeId[] }>();
     for (const g of marks.groups) {
-      const els = findMarked(g, this.host);
+      const key = [...new Set(g.takes.map(runOf))].sort().join(" ");
+      const m = merged.get(key) ?? { takes: [], stamps: [], selectors: [] };
+      for (const t of g.takes) if (!m.takes.includes(t)) m.takes.push(t);
+      m.stamps.push(...g.stamps);
+      m.selectors.push(...g.selectors);
+      merged.set(key, m);
+    }
+    const outlined = new Set<Element>();
+    for (const g of merged.values()) {
+      const found = findMarked(g, this.host);
+      // Only the outermost changed elements: a change inside a marked element shows on that element.
+      const els = found.filter((el) => !found.some((o) => o !== el && o.contains(el)));
       if (!els.length) continue;
       for (const el of els) {
         if (outlined.has(el)) continue;
