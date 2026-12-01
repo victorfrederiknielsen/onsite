@@ -17,7 +17,7 @@ export interface CoreInput {
 }
 
 /**
- * The @onsite/vite version. Both this file (src/core.ts) and the published
+ * The @useonsite/vite version. Both this file (src/core.ts) and the published
  * bundle (dist/index.mjs) sit one folder below the package.json.
  */
 export function pluginVersion(): string {

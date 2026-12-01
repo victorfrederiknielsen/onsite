@@ -1,4 +1,4 @@
-// Packs @onsite/vite for a release (T-006): `npm run release:pack`.
+// Packs @useonsite/vite for a release (T-006): `npm run release:pack`.
 //
 // 1. Builds the overlay and the plugin into packages/vite/dist.
 // 2. Writes the published manifest (src/release.ts) and the files to

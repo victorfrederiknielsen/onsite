@@ -55,7 +55,7 @@ export interface CreateCoreOptions extends CoreOptions {
    * the reader of the run's turned-on skills, for the skill_read tool.
    */
   makeTools: (ws: Workspace, skills?: SkillReader) => Tool[];
-  /** The @onsite/vite version, for info(). Default "0.0.0". */
+  /** The @useonsite/vite version, for info(). Default "0.0.0". */
   version?: string;
   /** The plugin's `model` option, for info(). The plugin also gives it to the agent itself. */
   model?: string;

@@ -1,4 +1,4 @@
-// Proves the packed @onsite/vite in a fresh app (T-006): `npm run check:pack`.
+// Proves the packed @useonsite/vite in a fresh app (T-006): `npm run check:pack`.
 //
 // It packs the plugin (scripts/pack.mjs), makes a small Vite and React app
 // in a temporary folder, installs the tarball there from the npm cache
@@ -44,7 +44,7 @@ try {
         private: true,
         type: "module",
         dependencies: {
-          "@onsite/vite": `file:${tarball}`,
+          "@useonsite/vite": `file:${tarball}`,
           "@vitejs/plugin-react": version("package.json", "@vitejs/plugin-react"),
           react: version("examples/react-app/package.json", "react"),
           "react-dom": version("examples/react-app/package.json", "react-dom"),
@@ -57,7 +57,7 @@ try {
   );
   writeFileSync(
     path.join(app, "vite.config.js"),
-    'import onsite from "@onsite/vite";\nimport react from "@vitejs/plugin-react";\nexport default { plugins: [onsite(), react()] };\n',
+    'import onsite from "@useonsite/vite";\nimport react from "@vitejs/plugin-react";\nexport default { plugins: [onsite(), react()] };\n',
   );
   writeFileSync(
     path.join(app, "index.html"),

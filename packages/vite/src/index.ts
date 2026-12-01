@@ -1,6 +1,6 @@
-// @onsite/vite: the Onsite plugin for Vite.
+// @useonsite/vite: the Onsite plugin for Vite.
 //
-//   import onsite from "@onsite/vite";
+//   import onsite from "@useonsite/vite";
 //   export default defineConfig({ plugins: [onsite(), react()] });
 
 import type { OnsiteOptions, WsEvents } from "@onsite/core";

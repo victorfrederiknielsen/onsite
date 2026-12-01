@@ -14,7 +14,7 @@ Onsite is a Vite plugin that puts a design agent inside your app while you devel
 When you like the result, keep it, or **export** a prompt that your own coding agent uses to build it properly.
 
 ```bash
-npm i -D @onsite/vite
+npm i -D @useonsite/vite
 ```
 
 > **Status:** early development, not published to npm yet.
@@ -32,7 +32,7 @@ npm i -D @onsite/vite
 1. Install the plugin:
 
    ```bash
-   npm i -D @onsite/vite
+   npm i -D @useonsite/vite
    ```
 
 2. Add it to `vite.config.ts`, before your framework plugin:
@@ -40,7 +40,7 @@ npm i -D @onsite/vite
    ```ts
    import { defineConfig } from "vite";
    import react from "@vitejs/plugin-react";
-   import onsite from "@onsite/vite";
+   import onsite from "@useonsite/vite";
 
    export default defineConfig({
      plugins: [onsite(), react()],

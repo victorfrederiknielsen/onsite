@@ -617,7 +617,7 @@ export interface PresetRequest {
 
 /** Read-only facts for the settings menu. */
 export interface InfoResponse {
-  /** The @onsite/vite version. */
+  /** The @useonsite/vite version. */
   version: string;
   /** The source folders the agent may write. */
   src: string[];

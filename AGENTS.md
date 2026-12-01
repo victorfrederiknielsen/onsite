@@ -10,7 +10,7 @@ Line: **"Onsite: design in your running app."**
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/core`      | The log, takes, keep, skip, undo, recovery, path scope, the changes view and the export. `src/contracts.ts` holds the shared types.                                  |
 | `packages/agent`     | The Claude Agent SDK runner, the file tools and the system prompt. `src/fake.ts` is the fake agent.                                                                  |
-| `packages/vite`      | The Vite plugin `@onsite/vite`: stamps, take serving, HMR, the `/__onsite/` routes and the WebSocket bridge. The only published package; it bundles the other three. |
+| `packages/vite`      | The Vite plugin `@useonsite/vite`: stamps, take serving, HMR, the `/__onsite/` routes and the WebSocket bridge. The only published package; it bundles the other three. |
 | `packages/overlay`   | The in-page UI. One bundled browser file. `dev/` has a fake server for working on it alone.                                                                          |
 | `examples/react-app` | Ledgerly, the example app with made-up data.                                                                                                                         |
 | `test/e2e`           | Tests in a real Chrome.                                                                                                                                              |
@@ -48,7 +48,7 @@ Line: **"Onsite: design in your running app."**
 - `npm run check` runs every check.
 - `npm run dev` starts the example app with Onsite.
 - `npm run dev:overlay` starts the overlay alone, against the fake server.
-- `npm run release:pack` builds and packs `@onsite/vite` into `packages/vite/.pack/`. A plain `npm pack` in `packages/vite` refuses: it would pack the source form.
+- `npm run release:pack` builds and packs `@useonsite/vite` into `packages/vite/.pack/`. A plain `npm pack` in `packages/vite` refuses: it would pack the source form.
 - `npm run release:publish` packs without `private` and publishes the tarball to npm. Only the person decides when. Bump `version` in `packages/vite/package.json` first, and run `npm run check:pack`. Add `-- --dry-run` to see what npm would publish. The account needs a one-time password: when npm refuses, run the `npm publish <tarball> --otp=<code>` command that the script prints, with a fresh code.
 - The Vite 6 test run installs in `packages/vite/test/vite6` through the plugin's postinstall (ADR 0004). Update its lockfile with `npm i` in that folder.
 - `npm run check:pack` packs the plugin, installs the tarball offline into a fresh Vite and React app, and checks the overlay, a stamp and a route. Run it before a publish.

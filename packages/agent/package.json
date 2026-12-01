@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Onsite agent: the Claude Agent SDK runner, its tools and its system prompt. Internal; bundled into @onsite/vite.",
+  "description": "Onsite agent: the Claude Agent SDK runner, its tools and its system prompt. Internal; bundled into @useonsite/vite.",
   "exports": {
     ".": "./src/index.ts"
   },

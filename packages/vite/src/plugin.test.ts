@@ -89,9 +89,9 @@ describe("onsite()", () => {
     }
   });
 
-  it("reads its own version from @onsite/vite's package.json, for info", () => {
+  it("reads its own version from @useonsite/vite's package.json, for info", () => {
     const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")) as { name: string; version: string };
-    expect(pkg.name).toBe("@onsite/vite");
+    expect(pkg.name).toBe("@useonsite/vite");
     expect(pluginVersion()).toBe(pkg.version);
   });
 

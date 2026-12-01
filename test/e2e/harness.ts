@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createTools, FakeAgent, type Script } from "@onsite/agent";
 import { createCore, type OnsiteCore } from "@onsite/core";
-import { createPlugin } from "@onsite/vite/internal";
+import { createPlugin } from "@useonsite/vite/internal";
 import react from "@vitejs/plugin-react";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { createServer, type ViteDevServer } from "vite";

@@ -1,4 +1,4 @@
-import onsite from "@onsite/vite";
+import onsite from "@useonsite/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { playground } from "./playground.ts";

@@ -52,7 +52,7 @@ const config = (port: number, scriptFile: string, eventsFile: string) => `
 import { appendFileSync, readFileSync } from "node:fs";
 import { createTools, FakeAgent } from "@onsite/agent";
 import { createCore } from "@onsite/core";
-import { createPlugin } from "@onsite/vite/internal";
+import { createPlugin } from "@useonsite/vite/internal";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { playground } from "./playground.ts";
