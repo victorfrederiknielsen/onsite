@@ -113,6 +113,17 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
   const contracts = coreEntry ? join(dirname(coreEntry), "contracts.ts") : "";
 
   const rel = (abs: string) => relative(root, abs).split(sep).join("/");
+  /** Whether a resolved module ID is the app's own code: a file in a source folder, outside node_modules. */
+  const ownCode = (id: string) => {
+    const file = cleanId(id);
+    return inFolders(file, folders) && !file.includes(`${sep}node_modules${sep}`);
+  };
+  /**
+   * Whether an import specifier names a package, by the importer's folder
+   * and the specifier. An import that does not resolve is not kept, so it
+   * is asked again after its file appears.
+   */
+  const packages = new Map<string, Promise<boolean>>();
   const inScope = (path: string) => inFolders(resolve(root, path), folders);
   const log = (msg: string, e?: unknown) =>
     server?.config.logger.error(`[onsite] ${msg}${e ? `: ${(e as Error)?.stack ?? e}` : ""}`, { timestamp: true });
@@ -620,11 +631,35 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
 
     transform: {
       order: "pre",
-      handler(code, id) {
+      async handler(code, id) {
         const file = cleanId(id);
         if (!inFolders(file, folders) || !/\.[jt]sx$/.test(file) || file.includes(`${sep}node_modules${sep}`))
           return null;
-        const out = stamp(code, rel(file));
+        // A bare specifier names a package unless Vite resolves it into a
+        // source folder, as an alias such as "@/components" does. An import
+        // that does not resolve gets no stamp.
+        const isPackage =
+          opts.stampPackages === false
+            ? null
+            : (spec: string) => {
+                const key = `${dirname(file)}\0${spec}`;
+                let answer = packages.get(key);
+                if (!answer) {
+                  answer = this.resolve(spec, file, { skipSelf: true }).then(
+                    (r) => {
+                      if (!r) packages.delete(key);
+                      return Boolean(r) && !ownCode(r!.id);
+                    },
+                    () => {
+                      packages.delete(key);
+                      return false;
+                    },
+                  );
+                  packages.set(key, answer);
+                }
+                return answer;
+              };
+        const out = await stamp(code, rel(file), { isPackage });
         return out ? { code: out.code, map: out.map } : null;
       },
     },

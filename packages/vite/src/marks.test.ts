@@ -37,8 +37,8 @@ const card = [
 const s = (line: number, col: number) => `${file}:${line}:${col}`;
 
 describe("touched", () => {
-  it("names the same stamps that stamp() writes", () => {
-    const out = stamp(card, file)!;
+  it("names the same stamps that stamp() writes", async () => {
+    const out = (await stamp(card, file))!;
     for (const st of touched(card, file, [{ from: 1, to: 16 }])) expect(out.code).toContain(`data-onsite-src="${st}"`);
   });
 

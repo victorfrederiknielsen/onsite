@@ -953,4 +953,10 @@ export interface OnsiteOptions {
   model?: string;
   /** Turn Onsite off without removing the plugin. Default true. */
   enabled?: boolean;
+  /**
+   * Stamp a component imported from a package, such as `<WaButton>` or
+   * `<Dialog.Root>`, at its usage site, so a click selects it on its own.
+   * Set to false when a library rejects unknown props. Default true.
+   */
+  stampPackages?: boolean;
 }

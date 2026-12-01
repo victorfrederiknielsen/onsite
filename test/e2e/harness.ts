@@ -45,8 +45,12 @@ export function copyApp(): string {
   return root;
 }
 
-export async function startApp(opts: { https?: boolean; plugins?: unknown[] } = {}): Promise<App> {
+export async function startApp(
+  opts: { https?: boolean; plugins?: unknown[]; prepare?: (root: string) => void } = {},
+): Promise<App> {
   const root = copyApp();
+  // Changes the copy before the server starts, such as to add a package to its node_modules.
+  opts.prepare?.(root);
   let next: Script = { steps: [] };
   const core = await createCore({ root, agent: new FakeAgent(() => next), makeTools: createTools });
   const server = await createServer({
