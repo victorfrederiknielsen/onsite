@@ -231,8 +231,6 @@ export class Overlay {
   frameMarks: AltMarks | null = null;
   /** What each run's writes flashed as they landed. */
   readonly liveMarks = new Map<RunId, Marks>();
-  /** The runs whose frame the person hid in this tab. */
-  readonly hiddenFrames = new Set<RunId>(readList(store.get("hidden-frames")));
   /** The run whose bar the person opened; "" when they closed every bar; undefined for the newest. */
   chosenBar: RunId | "" | undefined = undefined;
   /** The take of each run that the person showed last. Original toggles back to it (frames.ts, chosenTake). */
@@ -333,7 +331,6 @@ export class Overlay {
       toggleOriginal: (run) => this.toggleOriginal(run),
       cancel: (run) => void this.cancel(run),
       again: (t) => void this.again(t),
-      hideFrame: (run) => this.hideFrame(run),
       openFrame: (run) => this.openFrame(run),
       // After the draw that changed them: the panel checks its targets again.
       framesChanged: () => queueMicrotask(() => this.avoid()),
@@ -912,7 +909,7 @@ export class Overlay {
 
   /** The runs that show a frame now. The page layer draws none while the Alt view is on. */
   frames(): FrameRun[] {
-    return frameRuns(this.thread, this.hiddenFrames);
+    return frameRuns(this.thread);
   }
 
   /** Reads what the open takes change again, for the frames, once the calls in a short while settle. */
@@ -933,13 +930,6 @@ export class Overlay {
         // The server did not answer: the frames keep what they had.
       }
     }, ms);
-  }
-
-  /** × on a frame's bar: the frame goes; the take bar and the Alt view still reach its takes. */
-  hideFrame(run: RunId) {
-    this.hiddenFrames.add(run);
-    store.set("hidden-frames", JSON.stringify([...this.hiddenFrames]));
-    this.render();
   }
 
   /** Opens the bar of a run's frame; "" closes every bar. */
@@ -2068,14 +2058,4 @@ const writes = (s: ThreadState) =>
 /** A number of takes from 1 to MAX_TAKES; 1 for anything else. */
 function clampTakes(v: unknown): number {
   return typeof v === "number" && Number.isInteger(v) ? Math.max(1, Math.min(MAX_TAKES, v)) : 1;
-}
-
-/** A JSON list of strings from storage, or none. */
-function readList(v: string | null): string[] {
-  try {
-    const list: unknown = JSON.parse(v ?? "[]");
-    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
 }

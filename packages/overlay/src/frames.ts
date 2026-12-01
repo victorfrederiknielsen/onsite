@@ -75,13 +75,12 @@ export const isReady = (t: Pick<TakeView, "of" | "note">, running: RunId | ""): 
 
 /**
  * The runs that show a frame, oldest first: a run that works, an ask that
- * waits in the queue, or a run that has an open take, and that the person
- * did not hide.
+ * waits in the queue, or a run that has an open take.
  */
-export function frameRuns(t: ThreadState, hidden: ReadonlySet<RunId>): FrameRun[] {
+export function frameRuns(t: ThreadState): FrameRun[] {
   const out: FrameRun[] = [];
   for (const e of t.entries) {
-    if (e.who !== "person" || hidden.has(e.id)) continue;
+    if (e.who !== "person") continue;
     const running = t.running === e.id;
     const queued = (t.queue?.indexOf(e.id) ?? -1) + 1;
     const takes = t.takes.filter((x) => x.of === e.id && x.state === "open").sort((a, b) => a.no - b.no);
@@ -372,7 +371,6 @@ export interface FrameActions {
   toggleOriginal(run: RunId): void;
   keep(take: TakeView): void;
   skip(take: TakeView): void;
-  hideFrame(run: RunId): void;
   /** Opens the bar of a run; "" closes every bar. */
   openFrame(run: RunId | ""): void;
   /** Cancels an ask that waits in the queue. */
@@ -639,20 +637,6 @@ export function renderFrameBar(
         : null,
       icon("skip"),
       icon("keep"),
-      h("span", { class: "fsep", "aria-hidden": "true" }),
-      h(
-        "button",
-        {
-          class: "fib hide",
-          type: "button",
-          "aria-label": "Hide this frame. The takes stay open.",
-          title: "Hide this frame. The takes stay open.",
-          "data-fkey": `hide:${f.run}`,
-          "data-frame-hide": "",
-          on: { click: () => act.hideFrame(f.run) },
-        },
-        svg(ICONS.hide),
-      ),
     ),
   );
 }

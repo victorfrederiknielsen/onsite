@@ -98,7 +98,7 @@ describe("takes as they land (T-028)", () => {
     expect(tag(2).getAttribute("aria-label")).toBe("Take 2 · a ring with the amount left · waits its turn");
     expect(off(original()) && original().classList.contains("wait")).toBe(true);
     expect(off(skip()) && off(keep())).toBe(true);
-    expect($$(".framebar .frow > *").length).toBe(9);
+    expect($$(".framebar .frow > *").length).toBe(7);
 
     // Take 1 is written and noted: it is ready, and take 2 gets the spinner.
     await next("after-read", "after-1");
@@ -134,7 +134,7 @@ describe("takes as they land (T-028)", () => {
     expect(bar()).toBe(el);
     expect(states()).toEqual(["ready", "ready", "ready"]);
     expect(keep().title).toBe("Keep take 1: write it to your files");
-    expect($$(".framebar .frow > *").length).toBe(9);
+    expect($$(".framebar .frow > *").length).toBe(7);
   });
 
   it("keeps ✕ and ✓ off while the shown take is written, and passes over takes that are not ready", async () => {

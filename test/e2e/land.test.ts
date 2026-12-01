@@ -60,7 +60,7 @@ type Rect = [number, number, number, number];
 interface Layout {
   side: string;
   bar: Rect;
-  /** Every control of the bar's row: [O], the divider, the tags, ✕, ✓, the divider and hide. */
+  /** Every control of the bar's row: [O], the divider, the tags, ✕ and ✓. */
   row: Rect[];
   /** Each tag's state class, and whether it is pressed. */
   tags: string[];
@@ -191,7 +191,7 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     );
     const first = await stage("1-read", ["writing", "wait", "wait"], "h1");
     expect(first.status).toBe("Reading Customers.tsx");
-    expect(first.row).toHaveLength(9);
+    expect(first.row).toHaveLength(7);
     expect(await o("[data-original]").getAttribute("aria-disabled")).toBe("true");
     expect(await o("[data-frame-keep]").getAttribute("aria-disabled")).toBe("true");
 

@@ -1521,19 +1521,13 @@ describe("the frame of a run", () => {
     await until(() => $(".framebar") !== null);
   });
 
-  it("hides on ×, keeps the takes, and stays hidden after a reload", async () => {
+  it("has no hide control, and shows ✕ and ✓ only when they can act", async () => {
     mount(done(2));
     await until(() => $(".framebar") !== null);
-    $("[data-frame-hide]")!.click();
-    expect(framed()).toBe(0);
-    expect($(".framebar")).toBeNull();
-    expect(o!.openTakes()).toHaveLength(2);
-    o!.setOpen(true);
-    await until(() => $("[data-takebar]") !== null);
-    o!.destroy();
-    mount(done(2));
-    await sleep(30);
-    expect(framed()).toBe(0);
+    expect($(".framebar .hide")).toBeNull();
+    expect($(".framebar .fsep:last-of-type")?.nextElementSibling).not.toBeNull();
+    expect(css).toMatch(/\.fib\[aria-disabled="true"\] \{ visibility: hidden; \}/);
+    expect(css).toMatch(/\.takebar \.ib\[aria-disabled="true"\] \{ visibility: hidden; \}/);
   });
 
   it("switches takes with Left and Right, shows the original with O, keeps with Enter, and closes with Escape", async () => {

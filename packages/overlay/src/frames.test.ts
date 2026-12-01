@@ -59,7 +59,7 @@ describe("which runs show a frame", () => {
       takes: [take("r1", 1, 1), take("r2", 1, 2, "kept"), take("r3", 1, 3, "skipped"), take("r3", 2, 4, "aside")],
       running: "r4",
     });
-    const f = frameRuns(t, new Set());
+    const f = frameRuns(t);
     expect(f.map((x) => [x.run, x.running])).toEqual([
       ["r1", false],
       ["r4", true],
@@ -73,16 +73,11 @@ describe("which runs show a frame", () => {
       running: "r1",
       queue: ["r2", "r3"],
     });
-    expect(frameRuns(t, new Set()).map((x) => [x.run, x.running, x.queued])).toEqual([
+    expect(frameRuns(t).map((x) => [x.run, x.running, x.queued])).toEqual([
       ["r1", true, 0],
       ["r2", false, 1],
       ["r3", false, 2],
     ]);
-  });
-
-  it("leaves out a run that the person hid", () => {
-    const t = thread({ entries: [ask("r1")], takes: [take("r1", 1, 1)] });
-    expect(frameRuns(t, new Set(["r1"]))).toEqual([]);
   });
 
   it("names the current step in the tag", () => {
@@ -101,7 +96,7 @@ describe("the tags of a run's takes (T-028)", () => {
   const write = (n: number) => ({ tool: "src_write" as const, path: "src/a.tsx", take: n });
   const noted = (t: TakeView): TakeView => ({ ...t, note: "The idea of this take." });
   const states = (f: FrameRun) => f.tags.map((t) => t.state);
-  const one = (p: Partial<ThreadState>) => frameRuns(thread(p), new Set())[0]!;
+  const one = (p: Partial<ThreadState>) => frameRuns(thread(p))[0]!;
 
   it("has one tag per take that the ask asked for, before any take has a write", () => {
     const f = one({ entries: [takes3({ steps: [{ tool: "src_read", path: "src/a.tsx" }] })], running: "r1" });
@@ -432,7 +427,7 @@ describe("the note of a take (T-024)", () => {
     a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
 
   it("shows the note of the run's chosen take, and none for a take without one or an ask that waits", () => {
-    const f = frameRuns(thread({ entries: [ask("r1")], takes: [take("r1", 1, 1), take("r1", 2, 2)] }), new Set())[0]!;
+    const f = frameRuns(thread({ entries: [ask("r1")], takes: [take("r1", 1, 1), take("r1", 2, 2)] }))[0]!;
     f.takes[1]!.note = "The ring idea.";
     expect(noteTake(f, ["r1-2"], new Map())?.id).toBe("r1-2");
     expect(noteTake(f, ["r1-1"], new Map())).toBeUndefined();

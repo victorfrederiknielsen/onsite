@@ -386,6 +386,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .ptag:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
 .psep { flex: 0 0 auto; width: 1px; height: 16px; background: var(--os-line); }
 .takebar .ib { width: 30px; height: 30px; }
+/* ✕ and ✓ that cannot act are not shown, but keep their place. */
+.takebar .ib[aria-disabled="true"] { visibility: hidden; }
 
 /* The composer (T-025), version A "Pill": a round box with the text and icon buttons. The buttons show only the icon, with no
    fill in any state. One outline (four 1 px drop shadows) wraps the box and the quick chat's tab as one shape. In the panel the
@@ -572,14 +574,13 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* A take that became ready pulses once. */
 .ftag.pulse { animation: os-ready ${MOTION.ready}ms ${EASE}; }
 @keyframes os-ready { 0% { box-shadow: 0 0 0 0 var(--os-mark); } 40% { box-shadow: 0 0 0 4px var(--os-mark-tint); } 100% { box-shadow: 0 0 0 8px transparent; } }
-/* ✕ Skip, ✓ Keep and hide: plain icons with no background in any state. Hover and focus change the colour. */
+/* ✕ Skip and ✓ Keep: plain icons with no background in any state. Hover and focus change the colour.
+   While they cannot act, they are not shown, but keep their place, so nothing in the bar moves. */
 .fib { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: 7px; background: none; color: var(--os-ink); cursor: pointer; transition: color .12s ${EASE}; }
 .fib.keep { color: var(--os-accent-text); }
-.fib.hide { color: var(--os-muted); }
 .fib:hover, .fib:focus-visible { color: var(--os-mark); }
-.fib.hide:hover, .fib.hide:focus-visible { color: var(--os-ink); }
-.fib[aria-disabled="true"] { color: var(--os-muted); opacity: .45; cursor: default; }
+.fib[aria-disabled="true"] { visibility: hidden; }
 .ftag:focus-visible, .fib:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
 .framebar .btn { min-height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12.5px; }
 .framebar[aria-busy="true"], .framebar[aria-busy="true"] button { cursor: progress; }
