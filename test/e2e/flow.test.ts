@@ -105,7 +105,7 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
   });
 
   it("keeps the take on disk with nothing new in view, then undoes it", async () => {
-    await o(".takebar").getByRole("button", { name: "Keep", exact: true }).click();
+    await o(".takebar").getByRole("button", { name: "Keep take 1", exact: true }).click();
     await expect.poll(disk).toContain("<h1>Add a customer</h1>");
     await expect.poll(() => o("[data-takebar]").count()).toBe(0);
     await page.waitForTimeout(300);
@@ -139,8 +139,10 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     await h1("New customer");
     await bar("Original").click();
     await h1("Take two");
-    await o(".takebar").getByRole("button", { name: "Skip", exact: true }).click();
+    await o(".takebar").getByRole("button", { name: "Skip take 2", exact: true }).click();
     await h1("New customer");
+    // The skipped take keeps its place in the bar, struck through and off (T-029).
+    await expect.poll(() => bar("Take 2, skipped").getAttribute("aria-disabled")).toBe("true");
     const s = await state();
     expect(s.takes.map((t) => [t.of === s.entries[0]?.id ? "ask 1" : "ask 2", t.no, t.state])).toEqual([
       ["ask 1", 1, "open"],
@@ -173,18 +175,44 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     await o("[data-dock]").click();
     await o("[data-panel]").waitFor();
 
-    await o(".tabs")
-      .getByRole("tab", { name: /Changes/ })
+    // No tabs (T-029): Changes and Export open from the ⋯ menu, over the thread.
+    expect(await o("[role=tab]").count()).toBe(0);
+    const menuItem = async (name: string) => {
+      await o("[data-panel] [data-menu-button]").click();
+      await o("[data-menu]").getByRole("menuitem", { name }).click();
+    };
+    await o("[data-panel] [data-menu-button]").click();
+    // The Changes item counts the changes: one file and one comment.
+    await expect
+      .poll(() =>
+        o("[data-menu]")
+          .getByRole("menuitem", { name: /Changes/ })
+          .locator(".mhint")
+          .textContent(),
+      )
+      .toBe("2");
+    await o("[data-menu]")
+      .getByRole("menuitem", { name: /Changes/ })
       .click();
+    await expect.poll(() => o("[data-vhead] h2").textContent()).toBe("Changes");
     await o(".fname").filter({ hasText: "Customers.tsx" }).first().waitFor();
     await expect.poll(() => o("#os-view").textContent()).toContain("Make this friendlier");
+    // The back arrow goes to the thread.
+    await o("[data-vhead]").getByRole("button", { name: "Back to the thread" }).click();
+    await o("[data-panel] [role=log]").waitFor();
+    expect(await o("[data-vhead]").count()).toBe(0);
 
-    await o(".tabs")
-      .getByRole("tab", { name: /Export/ })
-      .click();
+    await menuItem("Export");
+    await expect.poll(() => o("[data-vhead] h2").textContent()).toBe("Export");
     const prompt = o('pre[aria-label="The prompt"]');
     await expect.poll(() => prompt.textContent(), { timeout: 5000 }).toContain(FILE);
     expect(await prompt.textContent()).toContain("Make this friendlier");
+    // Escape goes back to the thread, and the panel stays open.
+    await o("textarea").first().focus();
+    await page.keyboard.press("Escape");
+    await o("[data-panel] [role=log]").waitFor();
+    expect(await o("[data-vhead]").count()).toBe(0);
+    expect(await o("[data-panel]").count()).toBe(1);
     expect(await marker()).toBe(42);
   });
 });

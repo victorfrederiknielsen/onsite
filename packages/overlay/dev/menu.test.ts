@@ -112,6 +112,25 @@ describe("the menu on the Onsite button", () => {
     expect(o!.tab).toBe("changes");
   });
 
+  it("counts the changes on its Changes item, where the panel's tab counted them (T-029)", async () => {
+    await mount();
+    await openMenu();
+    await sleep(20);
+    expect(item("Changes")!.querySelector(".mhint")).toBeNull();
+    o!.menu.close();
+    const s = emptyState();
+    const at = "2026-12-01T10:00:00Z";
+    s.entries = [
+      { id: "r1", at, who: "person", kind: "ask", text: "Bigger heading" },
+      { id: "r1", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
+    ];
+    s.takes = [{ id: "r1-1", no: 1, of: "r1", state: "open", files: [] }];
+    fake.state = s;
+    // The panel is closed, so the menu reads the changes itself: three files.
+    await openMenu();
+    await until(() => item("Changes")!.querySelector(".mhint")?.textContent === "3");
+  });
+
   it("moves with the arrow keys, opens a section with Right, and goes back and closes with Escape", async () => {
     await mount();
     await openMenu();

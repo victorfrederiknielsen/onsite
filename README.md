@@ -71,6 +71,17 @@ The quick chat sits just under the element, or above it when there is no room be
 
 A frame on the element shows each step while the agent works. For more room, open the quick chat in the full chat with <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧ Shift</kbd> + <kbd>Enter</kbd>, or tap <kbd>⌥</kbd> twice. Your draft and selection come along. <kbd>Esc</kbd> or a click outside closes the quick chat; the draft stays. With the panel open, <kbd>⌥</kbd>-click adds elements to the panel.
 
+### The panel
+
+The panel shows the thread: your asks, the agent's replies, and the take bar over the chat. Its header is one row of icons:
+
+- **Select** (the cursor): click elements to mention them, as <kbd>⌥</kbd>-click does.
+- **Changes** (the dashed square): outline what the takes changed, as holding <kbd>⌥</kbd> does.
+- **⋯**: the Onsite menu, with **Changes** and **Export**.
+- **Close** (the arrow down).
+
+Point at an icon, or move to it with <kbd>Tab</kbd>, to see its name and keys. Drag the empty part of the header to move the panel. **Changes** and **Export** from the menu open over the thread; the back arrow or <kbd>Esc</kbd> goes back to it. The menu's **Changes** item shows how many files and comments there are. The scheme (Auto, Light or Dark) is in the menu, under **Settings**.
+
 ### What you can select
 
 A click selects the nearest element that carries a source stamp. In dev, Onsite adds a stamp (`data-onsite-src`, the file, line and column) to these JSX elements in your source folders:
@@ -94,6 +105,7 @@ Ask while a run works, and the new ask waits in a queue: the Send button turns i
 
 - **Each ask shows one of its takes**, at the same time as your other asks. Ask about a card and then about a chart, and the page shows both changes.
 - **Switch** between the takes of an ask: each ask numbers its takes 1, 2, 3. **Original** is a toggle apart from them: press it to see that ask's part of your code as it is on disk, and press it again to go back to the take you chose. Your other asks keep what they show. When more than one ask has takes, ‹ and › in the chat's take bar move between asks. Your page keeps its state, such as text in a form.
+- **The chat's take bar** reads `[O] | [1] [2]  ✕ ✓`. **O** is the original. The tags after the divider are the takes; the shown take is filled, and a skipped take stays in its place, struck through. **✕** skips and **✓** keeps the take you chose. Point at a tag or an icon to see what it is.
 - **Read the idea** of a take: the agent leaves a short note on each take, the idea and why it helps. A speech bubble on the frame shows that the take has one; click it to read the note of the take that the frame shows. The note names components and files by their short names, such as `ProjectCard.tsx`. Point at a take's number to read its note too.
 - When two asks change the same file, the page shows the newer ask's version of that file. The older ask's bar says which ask holds the file, such as "Ask 2 holds styles.css".
 - **Show the original everywhere** in the Onsite menu shows your code on disk for every ask at once. Press it again, now named **Show the takes again**, to bring back the take that each ask showed.
@@ -115,15 +127,15 @@ Click a pin to read the comment. Choose **Add to the ask** to send it with your 
 
 ### See what changed
 
-The **Changes** view lists every file the open takes change, grouped into pages, components and styles, with lines added and removed. Open a file to see its diff.
+Choose **Changes** in the Onsite menu. The view lists every file the open takes change, grouped into pages, components and styles, with lines added and removed. Open a file to see its diff.
 
 ### Export
 
-The **Export** view builds one Markdown prompt from the takes and comments you choose. It holds what you asked, the idea of each take, the diffs, your comments, the page context, and instructions to follow your repository's rules. Copy it to the clipboard or download it, then give it to your own coding agent.
+Choose **Export** in the Onsite menu. The view builds one Markdown prompt from the takes and comments you choose. It holds what you asked, the idea of each take, the diffs, your comments, the page context, and instructions to follow your repository's rules. Copy it to the clipboard or download it, then give it to your own coding agent.
 
 ### Move Onsite
 
-You can drag the Onsite button or the panel's header to any corner or the top or bottom middle, and <kbd>⇧ Shift</kbd> + arrow keys move it too.
+You can drag the Onsite button or the empty part of the panel's header to any corner or the top or bottom middle, and <kbd>⇧ Shift</kbd> + arrow keys move it too.
 
 ### Skills and presets
 
@@ -160,15 +172,15 @@ The base is saved for your project in `.onsite/prefs.json` and applies to every 
 | <kbd>↑</kbd> / <kbd>↓</kbd> while picking (hold <kbd>⌥</kbd>, or Select mode) | Move the highlight to the element around it, or back down. The next click selects the highlighted element. In a text field, hold <kbd>⌥</kbd> |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧</kbd> + <kbd>Enter</kbd> | Open the quick chat in the full chat |
 | Hold <kbd>⌥</kbd> | Show what the takes changed |
-| <kbd>⇧</kbd> + arrow key | Move Onsite to the next corner or middle (Onsite button or panel header focused) |
+| <kbd>⇧</kbd> + arrow key | Move Onsite to the next corner or middle (Onsite button, or a part of the panel's header, focused) |
 | Right-click the Onsite button, or **⋯** | Open the menu: Changes, Export, Show the original everywhere, Skills, Presets, Settings, Hide icon |
 | <kbd>←</kbd> / <kbd>→</kbd> on a frame's bar | Switch between the takes |
 | <kbd>O</kbd> on a frame's bar | Show the original, or go back to the chosen take |
 | <kbd>Enter</kbd> on a frame's bar | Keep the chosen take |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Send, or Queue while a run works |
 | <kbd>⌥</kbd> + <kbd>Enter</kbd> | Pin the chat's text as a comment on the selected element |
-| <kbd>Tab</kbd> in the chat | Move to the chat's buttons; each one shows its name and keys |
-| <kbd>Esc</kbd> | Leave a mode, close the quick chat, or close the panel |
+| <kbd>Tab</kbd> in the panel | Move to the panel's icons and the chat's buttons; each one shows its name and keys |
+| <kbd>Esc</kbd> | Leave a mode, close the quick chat, go back from Changes or Export to the thread, or close the panel |
 
 ## API
 

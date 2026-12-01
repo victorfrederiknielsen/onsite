@@ -2,6 +2,7 @@
 import type { ThreadState, WsEventName, WsEvents } from "@onsite/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../src/client.ts";
+import { altKey } from "../src/dom.ts";
 import { Overlay } from "../src/overlay.ts";
 import { css } from "../src/styles.ts";
 import { emptyState, FAKE_NOTES, FakeHot, FakeOnsite, fakeFetch, PAGE_STAMPS } from "./fake-server.ts";
@@ -233,11 +234,10 @@ describe("the overlay", () => {
     expect(o!.open).toBe(false);
   });
 
-  it("has no Comment mode: no button in the modes row, and the C key does nothing (T-018)", () => {
+  it("has no Comment mode: no button in the header, and the C key does nothing (T-018)", () => {
     mount();
     o!.setOpen(true);
-    const label = (b: HTMLElement) => b.firstElementChild?.nextSibling?.textContent;
-    expect($$(".modes .btn").map(label)).toEqual(["Select", "Changes"]);
+    expect($$("[data-head] .ib[aria-pressed]").map((b) => b.getAttribute("aria-label"))).toEqual(["Select", "Changes"]);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));
     expect(o!.mode).toBe("idle");
   });
@@ -414,12 +414,110 @@ describe("the overlay", () => {
     expect($(".toast")?.textContent).toContain("Choose an element first");
     expect(o!.textarea.value).toBe("A note");
   });
+});
 
-  it("pins the panel's scheme through prefs", async () => {
+describe("the quiet panel (T-029)", () => {
+  const head = () => $("[data-head]")!;
+
+  it("has one header row: Select, Changes, the empty space, the menu and close; no tabs, logo or scheme", async () => {
     mount();
     o!.setOpen(true);
-    await until(() => $("[data-scheme-button]") !== null);
-    $("[data-scheme-button]")!.click();
+    await until(() => $("[data-panel]") !== null);
+    const kids = [...head().children].map((b) => b.getAttribute("aria-label"));
+    expect(kids).toEqual([
+      "Select",
+      "Changes",
+      "Move Onsite: drag to move, or press Shift and an arrow key",
+      "Onsite menu: changes, export, skills, presets, settings",
+      "Close Onsite",
+    ]);
+    expect($("[role=tablist]")).toBeNull();
+    expect($("[role=tab]")).toBeNull();
+    expect($("[data-scheme-button]")).toBeNull();
+    expect($(".modes")).toBeNull();
+    // No logo: the mark's dot is the only thing in the mark colour.
+    expect(head().innerHTML).not.toContain("--os-mark");
+    // Each button shows only its icon; the tooltip gives the name and the keys.
+    for (const b of head().querySelectorAll("button")) expect(b.textContent).toBe("");
+    const alt = altKey();
+    expect($("[data-select]")?.dataset.tip).toBe("Select");
+    expect($("[data-select]")?.dataset.tipKeys).toBe(alt);
+    expect($("[data-changes]")?.dataset.tip).toBe("Changes · hold");
+    expect($("[data-changes]")?.dataset.tipKeys).toBe(alt);
+  });
+
+  it("keeps the pressed state of Select and Changes", async () => {
+    mount();
+    o!.setOpen(true);
+    expect($("[data-select]")?.getAttribute("aria-pressed")).toBe("false");
+    $("[data-select]")!.click();
+    expect(o!.mode).toBe("select");
+    expect($("[data-select]")?.getAttribute("aria-pressed")).toBe("true");
+    expect(o!.textarea.placeholder).toBe("Click elements to mention them");
+    $("[data-select]")!.click();
+    expect(o!.mode).toBe("idle");
+    $("[data-changes]")!.click();
+    expect(o!.alt).toBe("pinned");
+    expect($("[data-changes]")?.getAttribute("aria-pressed")).toBe("true");
+    $("[data-changes]")!.click();
+    expect(o!.alt).toBe("off");
+  });
+
+  it("opens Changes and Export over the thread, and goes back by the arrow or Escape", async () => {
+    mount();
+    o!.setOpen(true);
+    expect($("[data-vhead]")).toBeNull();
+    expect($("#os-view [role=log], #os-view .empty")).not.toBeNull();
+    o!.setTab("changes");
+    expect($("[data-vhead] h2")?.textContent).toBe("Changes");
+    expect($("#os-view")?.getAttribute("aria-label")).toBe("Changes");
+    $("[data-vhead] [data-back]")!.click();
+    expect(o!.tab).toBe("thread");
+    expect($("[data-vhead]")).toBeNull();
+    o!.setTab("export");
+    expect($("[data-vhead] h2")?.textContent).toBe("Export");
+    // Escape goes back to the thread first; the next one closes the panel.
+    o!.textarea.focus();
+    const esc = () =>
+      o!.textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+    esc();
+    expect(o!.tab).toBe("thread");
+    expect(o!.open).toBe(true);
+    esc();
+    expect(o!.open).toBe(false);
+  });
+
+  it("shows no file chip under the person's message: the frame on the page shows the element", async () => {
+    const s = emptyState();
+    const at = "2026-12-01T10:00:00Z";
+    s.entries = [
+      {
+        id: "r1",
+        at,
+        who: "person",
+        kind: "ask",
+        text: "Bigger heading",
+        selection: [{ src: PAGE_STAMPS.title, comp: "Projects" }],
+      },
+      { id: "r1", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
+    ];
+    s.takes = [{ id: "r1-1", no: 1, of: "r1", state: "open", files: [] }];
+    s.shown = "r1-1";
+    mount(s);
+    o!.setOpen(true);
+    await until(() => $(".ask") !== null && o!.thread.shown === "r1-1");
+    expect($(".ask")!.textContent).toBe("Bigger heading");
+    expect($(".ask .chips")).toBeNull();
+    // Short composer hints: at most four words.
+    expect(o!.textarea.placeholder).toBe("Refine take 1");
+  });
+
+  it("pins the scheme in Settings only", async () => {
+    mount();
+    o!.setOpen(true);
+    await until(() => $("[data-panel]") !== null);
+    expect($("[data-panel]")!.textContent).not.toMatch(/Auto|Dark|Light/);
+    await o!.setScheme("dark");
     await until(() => fake.prefs.scheme === "dark");
     expect(o!.host.dataset.scheme).toBe("dark");
   });
@@ -501,12 +599,18 @@ describe("the dock's place", () => {
     expect(panel.style.left).toBe("24px");
   });
 
-  it("drags the panel by its header, but not by its buttons or tabs", async () => {
+  it("drags the panel by its header's empty space, but not by its buttons", async () => {
     mount();
     o!.setOpen(true);
-    const tab = $$("[role=tab]")[1]!;
-    pointer(tab, "pointerdown", 900, 300);
+    pointer($("[data-head] [data-select]")!, "pointerdown", 900, 300);
     expect(o!.drag).toBeNull();
+    pointer($("[data-head] [data-menu-button]")!, "pointerdown", 900, 300);
+    expect(o!.drag).toBeNull();
+    // The grip is the empty space between the icons.
+    const grip = $("[data-grip]")!;
+    pointer(grip, "pointerdown", 900, 300);
+    expect(o!.drag).not.toBeNull();
+    pointer(grip, "pointerup", 900, 300);
     const head = $("[data-head]")!;
     pointer(head, "pointerdown", 900, 300);
     pointer(head, "pointermove", 100, 760);
@@ -694,8 +798,51 @@ describe("the take bar", () => {
     expect($("[data-takebar] .takeof")?.textContent).toBe("Ask 1");
     expect($("[data-takebar] [data-original]")?.getAttribute("aria-pressed")).toBe("false");
     expect($("[data-takebar] [data-take='r1-2']")?.getAttribute("aria-pressed")).toBe("true");
-    expect($("[data-takebar] [data-frame-keep]")?.textContent).toBe("Keep 2");
+    expect(named("[data-takebar] [data-frame-keep]")).toBe("Keep take 2");
     expect(css).toMatch(/\.takebar \{[^}]*flex-wrap: nowrap/);
+  });
+
+  it("has T-028's look: [O], a divider, square number tags, and plain ✕ and ✓ icons (T-029)", async () => {
+    mount(twoAsks());
+    o!.setOpen(true);
+    await until(() => bar() !== null);
+    const kids = [...bar()!.children].map((el) => el.className.split(" ")[0]);
+    expect(kids).toEqual(["takeof", "ptag", "psep", "ptags", "ib", "ib"]);
+    expect($("[data-takebar] [data-original]")?.textContent).toBe("O");
+    expect($("[data-takebar] [data-original]")?.dataset.tip).toBe("Original");
+    expect($("[data-takebar] [data-original]")?.dataset.tipKeys).toBe(`${altKey()} O`);
+    expect($$("[data-takebar] .ptags .ptag").map((b) => b.textContent)).toEqual(["1", "2"]);
+    // ✕ and ✓: only an icon, no text, no fill; the tooltip names the take.
+    for (const sel of ["[data-frame-skip]", "[data-frame-keep]"]) {
+      expect($(`[data-takebar] ${sel}`)?.textContent).toBe("");
+      expect($(`[data-takebar] ${sel}`)?.classList.contains("btn")).toBe(false);
+    }
+    expect($("[data-takebar] [data-frame-skip]")?.dataset.tip).toBe("Skip take 2");
+    expect($("[data-takebar] [data-frame-keep]")?.dataset.tip).toBe("Keep take 2");
+    expect(button("Original")).toBeUndefined();
+    expect(button("Keep 2")).toBeUndefined();
+    expect(button("Skip")).toBeUndefined();
+    expect(css).toMatch(/\.ptag\[aria-pressed="true"\] \{[^}]*background: var\(--os-ink\)/);
+    expect(css).toMatch(/\.ptag\.gone \{[^}]*line-through/);
+  });
+
+  it("keeps a skipped take in its place, struck through and off (T-029)", async () => {
+    mount(twoAsks());
+    o!.setOpen(true);
+    await until(() => bar() !== null);
+    $("[data-takebar] [data-frame-skip]")!.click();
+    await until(() => fake.state.takes.find((t) => t.id === "r1-2")?.state === "skipped" && !o!.busy);
+    await until(() => $("[data-takebar] [data-take='r1-2']")?.classList.contains("gone") === true);
+    const two = $("[data-takebar] [data-take='r1-2']")!;
+    expect(nums()).toEqual(["1", "2"]);
+    expect(two.getAttribute("aria-disabled")).toBe("true");
+    expect(two.getAttribute("aria-pressed")).toBe("false");
+    expect(two.getAttribute("aria-label")).toBe("Take 2, skipped");
+    two.click();
+    await sleep(20);
+    expect(fake.state.takes.find((t) => t.id === "r1-2")?.state).toBe("skipped");
+    // ✕ and ✓ act on the take that is left.
+    expect(named("[data-takebar] [data-frame-keep]")).toBe("Keep take 1");
   });
 
   it("toggles Original and back to the chosen take, which stays marked and can be kept", async () => {
@@ -707,8 +854,8 @@ describe("the take bar", () => {
     await until(() => $("[data-takebar] [data-original]")?.getAttribute("aria-pressed") === "true");
     // Original shows: take 2 stays chosen, so Keep and the toggle still know it.
     expect(bar()!.getAttribute("data-takebar")).toBe("r1");
-    expect($("[data-takebar] .seg.dim [data-take='r1-2']")?.getAttribute("aria-pressed")).toBe("true");
-    expect($("[data-takebar] [data-frame-keep]")?.textContent).toBe("Keep 2");
+    expect($("[data-takebar] .ptags.dim [data-take='r1-2']")?.getAttribute("aria-pressed")).toBe("true");
+    expect(named("[data-takebar] [data-frame-keep]")).toBe("Keep take 2");
     $("[data-takebar] [data-original]")!.click();
     await until(() => fake.state.shown === "r1-2");
     // Take 1, then Original, then back: the toggle goes back to take 1.
@@ -870,9 +1017,9 @@ describe("a stale take", () => {
     await until(() => $("[data-takebar]") !== null);
     const one = $("[data-takebar] [data-take='r1-1']")!;
     expect(one.classList.contains("stale")).toBe(true);
-    expect(one.getAttribute("title")).toContain("Older code");
+    expect(one.dataset.tip).toContain("Older code");
     expect($("[data-takebar] [data-take='r1-2']")!.classList.contains("stale")).toBe(false);
-    expect(css).toMatch(/\.seg button\.stale \{[^}]*opacity/);
+    expect(css).toMatch(/\.ptag\.stale \{[^}]*opacity/);
     // Take 2 is not stale: no Ask again.
     expect($("[data-takebar] [data-frame-again]")).toBeNull();
 
@@ -1133,7 +1280,7 @@ describe("two asks that show a take each (T-019)", () => {
       // The budget's file is in ask 1's take 2 only.
       o!.togglePin(el(PAGE_STAMPS.budget));
       expect(hint()).toBe("On Take 2 · ask 1");
-      expect(o!.textarea.placeholder).toBe("Refine Take 2 · ask 1, or ask for something else");
+      expect(o!.textarea.placeholder).toBe("Refine take 2 · ask 1");
       expect(await sendBase()).toBe("r1-2");
     });
 

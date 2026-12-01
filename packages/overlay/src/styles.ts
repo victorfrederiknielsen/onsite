@@ -1,8 +1,8 @@
 // The overlay's styles, from the design canvas ("Prototype", "Graphite",
 // "Motion spec"). They live in the shadow root, so they never reach the
 // app. The tokens are Graphite's, named --os-*: one set of names, two
-// schemes. The panel takes the overlay's scheme (auto, or pinned in the
-// header); the page layer always takes the page's scheme.
+// schemes. The panel takes the overlay's scheme (auto, or pinned in
+// Settings); the page layer always takes the page's scheme.
 
 /** Graphite, dark: the overlay on a dark page. */
 export const DARK = {
@@ -121,13 +121,7 @@ button { font: inherit; color: inherit; }
 .menu button:focus-visible, .cpin:focus-visible, .row:focus-visible, textarea:focus-visible, .check input:focus-visible, .grip:focus-visible {
   outline: 2px solid var(--os-accent); outline-offset: 2px; }
 
-/* Tabs and segmented controls */
-.tabs { display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--os-seg); }
-.tab { min-height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--os-muted);
-  font: 500 13px/1 ${SANS}; cursor: pointer; white-space: nowrap; transition: background-color .12s ${EASE}, color .12s ${EASE}; }
-.tab:hover { color: var(--os-ink); }
-.tab[aria-selected="true"] { background: var(--os-surface); color: var(--os-ink); box-shadow: var(--os-shadow-sm); }
-.tab .count { color: var(--os-accent-text); margin-left: 4px; }
+/* Segmented controls */
 .seg { display: flex; flex-wrap: nowrap; padding: 3px; gap: 2px; border-radius: 9px; background: var(--os-seg); min-width: 0; }
 .seg button { flex: 1 0 auto; min-height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--os-muted);
   font: 500 12.5px/1 ${SANS}; cursor: pointer; white-space: nowrap; transition: background-color .14s ${EASE}, color .14s ${EASE}; }
@@ -267,15 +261,9 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .mover[data-row="top"] .panel.opening { animation-name: os-drop; }
 .head { display: flex; align-items: center; gap: 6px; padding: 10px 6px 10px 10px; border-bottom: 1px solid var(--os-line); min-width: 0;
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
-.grip { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
-  background: transparent; cursor: grab; flex: 0 0 auto; touch-action: none; }
-.grip:hover { background: var(--os-hover); }
-.head .grow { flex-grow: 1; min-width: 0; }
-.head .tab { padding: 0 8px; }
-.head .icon { width: 32px; }
-.scheme { padding: 0 6px; gap: 4px; font-size: 11.5px; color: var(--os-muted); flex: 0 1 auto; min-width: 0; overflow: hidden; }
-.modes { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--os-line); }
-.modes .btn { padding: 0 10px; }
+/* The grip is the header's empty space (T-029): it fills the row between the icons. */
+.grip { align-self: stretch; min-width: 24px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; cursor: grab; flex: 1 1 auto; touch-action: none; }
 .body { flex: 1 1 auto; min-height: 220px; max-height: 420px; overflow-y: auto; padding: 14px; }
 .scroll { scrollbar-width: thin; scrollbar-color: var(--os-line) transparent; }
 .empty { display: flex; flex-direction: column; gap: 10px; padding: 18px 6px; color: var(--os-muted); font-size: 13px; line-height: 20px; }
@@ -355,8 +343,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* Take bar */
 .takebar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--os-line);
   background: var(--os-soft); min-width: 0; }
-.takebar .seg { flex: 0 1 auto; overflow: hidden; }
-.takebar .seg button { flex: 0 0 auto; min-width: 32px; padding: 0 8px; }
 .takebar .btn { padding: 0 10px; }
 .takebar [data-frame-skip] { margin-left: auto; }
 .takebar .takeof { display: inline-flex; align-items: center; gap: 2px; font-size: 11.5px; font-weight: 600; color: var(--os-muted); white-space: nowrap; }
@@ -373,6 +359,24 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .covered { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 180px; padding: 0 4px; font-size: 11.5px;
   font-weight: 500; color: var(--os-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
 .covered svg { flex: 0 0 auto; }
+/* The quiet panel (T-029): the header's icons, the row over Changes and Export, and the take bar's tags,
+   which take the look of T-028's bar on the frame: square tags, [O] before a thin divider, plain ✕ and ✓ */
+.head .ib[aria-pressed="true"] { color: var(--os-accent-text); }
+.vhead { display: flex; align-items: center; gap: 4px; padding: 6px 14px 6px 6px; border-bottom: 1px solid var(--os-line); }
+.vhead h2 { margin: 0; font: 600 13px/1 ${SANS}; color: var(--os-ink); }
+.ptags { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ptag { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; flex: 0 0 auto;
+  border: 1px solid var(--os-line); border-radius: 7px; background: transparent; color: var(--os-ink); font: 600 12.5px/1 ${SANS};
+  cursor: pointer; }
+.ptag:hover { background: var(--os-hover); }
+.ptag[aria-pressed="true"] { background: var(--os-ink); border-color: var(--os-ink); color: var(--os-panel); }
+.ptags.dim .ptag[aria-pressed="true"] { background: transparent; color: var(--os-ink); }
+.ptag.stale { opacity: .5; }
+.ptag.gone { border-style: dashed; color: var(--os-muted); text-decoration: line-through; opacity: .6; cursor: default; }
+.ptag.gone:hover { background: transparent; }
+.ptag:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+.psep { flex: 0 0 auto; width: 1px; height: 16px; background: var(--os-line); }
+.takebar .ib { width: 30px; height: 30px; }
 
 /* The composer (T-025), version A "Pill": a round box with the text and icon buttons. The buttons show only the icon, with no
    fill in any state. One outline (four 1 px drop shadows) wraps the box and the quick chat's tab as one shape. In the panel the

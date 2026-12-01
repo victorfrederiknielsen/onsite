@@ -799,6 +799,11 @@ export class Overlay {
         this.quick = false;
         this.pins = [];
         this.hover = null;
+      } else if (this.open && this.tab !== "thread" && this.isOurs(e)) {
+        // Changes and Export open over the thread: Escape goes back to it (T-029).
+        this.setTab("thread");
+        this.textarea.focus();
+        return;
       } else if (this.open && this.isOurs(e)) this.setOpen(false);
       else return;
       this.render();
@@ -1290,19 +1295,6 @@ export class Overlay {
   setCount(n: number) {
     this.count = Math.max(1, Math.min(MAX_TAKES, n));
     this.render();
-  }
-
-  async cycleScheme() {
-    const order: SchemePref[] = ["auto", "dark", "light"];
-    const next = order[(order.indexOf(this.pref) + 1) % order.length] ?? "auto";
-    this.pref = next;
-    this.render();
-    try {
-      this.pref = (await this.client.call("POST prefs", { scheme: next })).scheme;
-      this.render();
-    } catch (e) {
-      this.showToast(`Could not keep the scheme: ${(e as Error).message}`);
-    }
   }
 
   /** The scheme the panel shows now. */
