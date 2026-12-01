@@ -14,6 +14,8 @@ The cuts were picked in the artifact "Quiet panel" (https://claude.ai/artifact/B
 
 Start after T-028 is merged: the panel's take bar uses T-028's tags.
 
+Not in this ticket: the thread's content. The person, 2026-12-01: "The chat itself we will go through later, toolcalls can be condensed, or merged after done, they have much less historical context." A later ticket covers the replies, the run line and the steps.
+
 ## Owns
 
 `packages/overlay` (views.ts, menu.ts, styles.ts, icons.ts, words.ts), `test/e2e`, `README.md`, `design/mocks/quiet-panel.html`.
