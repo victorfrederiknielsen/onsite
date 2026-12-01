@@ -6,17 +6,20 @@ import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import type {
-  CommentView,
-  ExportRequest,
-  ExportResponse,
-  LogPayloads,
-  PageContext,
-  RunId,
-  Scope,
-  Selection,
-  Take,
-  TakeView,
+import {
+  type CommentView,
+  DESIGN_BASE_NAMES,
+  DESIGN_BASES,
+  type DesignBase,
+  type ExportRequest,
+  type ExportResponse,
+  type LogPayloads,
+  type PageContext,
+  type RunId,
+  type Scope,
+  type Selection,
+  type Take,
+  type TakeView,
 } from "../contracts.ts";
 import { OnsiteError } from "../errors.ts";
 import { type FenceKind, fence } from "../fence.ts";
@@ -222,8 +225,17 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
       "Look for the repository's own rules (such as `AGENTS.md`, `CLAUDE.md` or a contributing guide) and follow them.",
     );
   }
+  // The design bases that the asks ran with (T-027). Off adds nothing.
+  const bases = [...new Set(runs.map((r) => fold.ask(r)?.designBase))].filter(
+    (b): b is DesignBase => b !== undefined && DESIGN_BASES.includes(b),
+  );
   steps.push(
     "Use the app's own component library and design tokens. Reuse the components that the app has before you make new ones.",
+    ...(bases.length > 0
+      ? [
+          `The drafts follow the design base ${bases.map((b) => `**${DESIGN_BASE_NAMES[b]}**`).join(" and ")}, which the person chose in Onsite: its spacing, radius, type scale, component anatomy, states and icons. Follow it where the repository has no rule of its own. The person's words win over the base, and the app's brand colours and fonts stay. Add no dependency for it: where the app does not depend on the base's packages, build the look with the app's own styling and write icons as inline SVG.`,
+        ]
+      : []),
     "Respect the repository's import rules and module boundaries. Use only packages that the app already depends on.",
     "Treat the diffs below as a design reference, not as final code. They were written fast, in a live preview, to show the design.",
     "Keep it simple: build what the design needs and nothing more.",
@@ -242,6 +254,9 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
     const ask = fold.ask(run) as LogPayloads["asked"];
     md.push(`### Ask ${i + 1}`, "");
     if (ask.count > 1) md.push(`The person asked for ${ask.count} takes.`, "");
+    if (ask.designBase && DESIGN_BASES.includes(ask.designBase)) {
+      md.push(`It ran with the design base ${DESIGN_BASE_NAMES[ask.designBase]}.`, "");
+    }
     if (ask.base) {
       md.push(`This ask refined ${takeRef(ask.base) ?? "an earlier take"}.`, "");
     }

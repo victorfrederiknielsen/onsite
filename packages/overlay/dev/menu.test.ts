@@ -279,6 +279,46 @@ describe("the menu on the Onsite button", () => {
     expect($('[data-menu] [data-mkey="set:dock:top-left"]')?.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("saves the design base, Off by default, and says what it does (T-027)", async () => {
+    await mount();
+    await openMenu();
+    await section("Settings");
+    const pick = () => $("[data-menu] #os-design-base") as HTMLSelectElement;
+    const hint = () => pick().parentElement!.querySelector(".mhint")!.textContent ?? "";
+    expect(pick().closest(".mset")?.querySelector("label")?.textContent).toBe("Design base");
+    expect([...pick().options].map((x) => x.textContent)).toEqual([
+      "Off",
+      "shadcn/ui + Lucide",
+      "Radix Themes + Radix Icons",
+      "Material 3 + Material Symbols",
+    ]);
+    expect(pick().value).toBe("");
+    expect(hint()).toContain("Off follows the app's own look.");
+
+    pick().value = "shadcn";
+    pick().dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => fake.prefs.designBase === "shadcn" && o!.designBase === "shadcn");
+    await until(() => hint().includes("New asks follow shadcn/ui + Lucide."));
+    expect(hint()).toContain("Onsite adds no packages.");
+    expect(pick().value).toBe("shadcn");
+    // The other prefs stay.
+    expect(fake.prefs.scheme).toBe("auto");
+
+    // Off removes the field.
+    pick().value = "";
+    pick().dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => fake.prefs.designBase === undefined && o!.designBase === undefined);
+    expect("designBase" in fake.prefs).toBe(false);
+  });
+
+  it("shows the saved design base after a reload", async () => {
+    await mount({ designBase: "material" });
+    expect(o!.designBase).toBe("material");
+    await openMenu();
+    await section("Settings");
+    expect(($("[data-menu] #os-design-base") as HTMLSelectElement).value).toBe("material");
+  });
+
   it("starts the composer at the saved default takes", async () => {
     await mount({ takes: 3 });
     expect(o!.count).toBe(3);

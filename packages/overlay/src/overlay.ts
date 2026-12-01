@@ -10,6 +10,7 @@ import type {
   ChangeId,
   ChangesView,
   CommentId,
+  DesignBase,
   DiffResponse,
   DockAnchor,
   ExportResponse,
@@ -168,6 +169,8 @@ export class Overlay {
   model: string | undefined = undefined;
   /** The composer's default number of takes (Prefs.takes). */
   takes = 1;
+  /** The design base for new asks (Prefs.designBase); undefined for Off (T-027). */
+  designBase: DesignBase | undefined = undefined;
 
   // The person's state in this tab.
   open = store.get("open") === "1";
@@ -397,6 +400,7 @@ export class Overlay {
       this.hidden = prefs.hidden === true;
       this.model = prefs.model || undefined;
       this.takes = clampTakes(prefs.takes);
+      this.designBase = prefs.designBase || undefined;
       // The composer starts at the default, unless the person changed it already.
       if (this.count === 1) this.count = this.takes;
       const dock = anchorFrom(prefs.dock);
@@ -940,6 +944,7 @@ export class Overlay {
     this.hidden = out.hidden === true;
     this.model = out.model || undefined;
     this.takes = clampTakes(out.takes);
+    this.designBase = out.designBase || undefined;
     return out;
   }
 

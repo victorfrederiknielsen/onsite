@@ -7,7 +7,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { writeAtomic } from "./atomic.ts";
-import { type DockAnchor, MAX_TAKES, type Prefs, type SchemePref } from "./contracts.ts";
+import { DESIGN_BASES, type DesignBase, type DockAnchor, MAX_TAKES, type Prefs, type SchemePref } from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
 
 const SCHEMES: readonly SchemePref[] = ["auto", "dark", "light"];
@@ -82,6 +82,8 @@ const FIELDS: { [K in keyof Prefs]-?: (v: unknown) => Checked<NonNullable<Prefs[
   model: checkModel,
   takes: (v) => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_TAKES ? v : BAD),
   skills: checkSkills,
+  designBase: (v) =>
+    typeof v === "string" && (DESIGN_BASES as readonly string[]).includes(v) ? (v as DesignBase) : BAD,
 };
 
 /** What a request may say about a field that fails its check. */
@@ -92,6 +94,7 @@ const WHY: Record<keyof Prefs, string> = {
   model: `model must be a model name of at most ${MAX_MODEL} characters, or "" for the default`,
   takes: `takes must be a whole number from 1 to ${MAX_TAKES}`,
   skills: "skills must map skill IDs to true or false",
+  designBase: `designBase must be one of ${DESIGN_BASES.join(", ")}, or null for Off`,
 };
 
 const KEYS = Object.keys(FIELDS) as Array<keyof Prefs>;
