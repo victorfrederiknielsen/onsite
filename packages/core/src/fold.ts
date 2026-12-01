@@ -87,6 +87,16 @@ export function parseStamp(src: string): { file: string; line: number } {
   return m ? { file: m[1]!, line: Number(m[2]) } : { file: "", line: 0 };
 }
 
+/**
+ * True when a take is ready: the person can look at it, keep it or skip it
+ * (T-028, ADR 0011). While its run works, a take is ready once the agent
+ * noted it with take_note. After the run, every take with a write is
+ * ready, so a missed note never hides a take. `running` is the run that
+ * works now, or "".
+ */
+export const takeReady = (t: Pick<TakeView, "of" | "note">, running: RunId | ""): boolean =>
+  t.of !== running || t.note !== undefined;
+
 const same = (a: string | null, b: string | null) => a === b;
 
 function result(b: Building): Take {
@@ -218,6 +228,7 @@ export class Fold {
     this.askedAt.set(p.id, this.entries.length);
     this.asks.set(p.id, p);
     const en: Entry = { id: p.id, at, who: "person", kind: p.kind, text: p.message };
+    if (p.count > 1) en.count = p.count;
     if (p.context?.selection?.length) en.selection = p.context.selection;
     if (p.comments?.length) en.comments = [...p.comments];
     this.entries.push(en);

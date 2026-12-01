@@ -6,7 +6,7 @@ import { io } from "./atomic.ts";
 import type { CoreEvent, OnsiteCore, ThreadState } from "./contracts.ts";
 import { MAX_QUEUE, TIME_PER_TAKE_MS, TMP_MARK } from "./contracts.ts";
 import { CANCELED_REASON, CLOSED_REASON, type CreateCoreOptions, createCore, duration } from "./core.ts";
-import { STOPPED_REASON } from "./fold.ts";
+import { STOPPED_REASON, takeReady } from "./fold.ts";
 import { Log } from "./log.ts";
 import { makeApp, ORIG, pageContext, readApp, writeApp } from "./testkit.ts";
 
@@ -1046,5 +1046,163 @@ describe("settings: skills, model, info and presets", () => {
     await expect(core.deletePreset("builtin:simplify")).rejects.toMatchObject({ code: "bad_request" });
     await core.deletePreset(p.id);
     expect((await core.presets()).some((x) => x.source === "project")).toBe(false);
+  });
+});
+
+describe("takes as they land (T-028)", () => {
+  const IDEAS = [
+    "A bigger title on the page, so people see at once what the page is for.",
+    "A quieter title on the page, so the cards below it get the attention first.",
+    "A title with a short line under it, so the page says what it holds and why.",
+  ];
+  const write = (n: number, content: string) => ({
+    tool: "src_write" as const,
+    input: { path: "src/App.tsx", content, take: n },
+  });
+  const noteOf = (n: number) => ({ tool: "take_note" as const, input: { take: n, text: IDEAS[n - 1] } });
+  /** A run of three takes that waits at "after-1" once take 1 is noted, and at "after-2" once take 2 is noted. */
+  const three: Script = {
+    steps: [
+      { text: "Take 1: big\nTake 2: quiet\nTake 3: with a line\n" },
+      { tool: "src_read", input: { path: "src/App.tsx" } },
+      write(1, "<h1>Big</h1>\n"),
+      noteOf(1),
+      { gate: "after-1" },
+      write(2, "<h1>Quiet</h1>\n"),
+      noteOf(2),
+      { gate: "after-2" },
+      write(3, "<h1>Line</h1>\n"),
+    ],
+  };
+  const ready = (s: ThreadState) => s.takes.filter((t) => takeReady(t, s.running)).map((t) => t.no);
+  /** Waits until the fake agent waits at a gate. A gate logs nothing, so this polls. */
+  const atGate = async (agent: FakeAgent, gate: string) => {
+    for (let t = 0; t < 5000 && !agent.waitsAt(gate); t += 5) await new Promise((r) => setTimeout(r, 5));
+    if (!agent.waitsAt(gate)) throw new Error(`the agent never reached ${gate}`);
+  };
+
+  it("counts a take as ready at its note, and every take with a write at the run's end", async () => {
+    const dir = app();
+    const agent = new FakeAgent(three);
+    const { core } = await open(dir, agent);
+    const { run } = await core.ask({ message: "Titles", count: 3, context: pageContext() });
+    // The ask knows its count before any take has a write.
+    expect(core.state().entries[0]).toMatchObject({ id: run, who: "person", count: 3 });
+    await atGate(agent, "after-1");
+    expect(ready(core.state())).toEqual([1]);
+    // Take 1 shows from its first write, as before.
+    expect(core.state().shown).toBe(`${run}-1`);
+    agent.open("after-1");
+    await atGate(agent, "after-2");
+    expect(ready(core.state())).toEqual([1, 2]);
+    // A later take never takes over the page on its own.
+    expect(core.state().showing).toEqual([`${run}-1`]);
+    agent.open("after-2");
+    const s = await idle(core);
+    // Take 3 has no note, but the run ended: it counts as ready.
+    expect(s.takes.map((t) => [t.no, t.note !== undefined])).toEqual([
+      [1, true],
+      [2, true],
+      [3, false],
+    ]);
+    expect(ready(s)).toEqual([1, 2, 3]);
+  });
+
+  it("keeps a ready take of the working run: it stops the run, then keeps the take; the queue waits for the keep", async () => {
+    const dir = app();
+    const agent = new FakeAgent((ask) =>
+      ask.message === "next"
+        ? { steps: [{ tool: "src_read", input: { path: "src/App.tsx" } }], reply: "Read." }
+        : three,
+    );
+    const { core } = await open(dir, agent);
+    const { run } = await core.ask({ message: "Titles", count: 3, context: pageContext() });
+    await atGate(agent, "after-1");
+    agent.open("after-1");
+    await atGate(agent, "after-2");
+    const next = await core.ask({ message: "next", context: pageContext() });
+    expect(next.queued).toBe(1);
+    await core.keep(`${run}-2`);
+    expect(readApp(dir, "src/App.tsx")).toBe("<h1>Quiet</h1>\n");
+    const s = await until(core, (x) => x.running === "" && x.queue === undefined && x.entries.length >= 5);
+    // The run stopped before take 3; take 2 is kept and take 1 is set aside.
+    expect(s.entries.find((e) => e.id === run && e.who === "agent")).toMatchObject({ stopped: true });
+    expect(s.takes.filter((t) => t.of === run).map((t) => [t.no, t.state])).toEqual([
+      [1, "aside"],
+      [2, "kept"],
+    ]);
+    // The ask that waited started after the keep, so it read the kept file.
+    expect(agent.calls[1]!.results[0]!.result.text).toContain("<h1>Quiet</h1>");
+  });
+
+  it("skips a ready take of the working run: the run goes on, the page moves to the next ready take, and a write into the skipped take is refused", async () => {
+    const dir = app();
+    const agent = new FakeAgent({
+      steps: [
+        write(1, "<h1>Big</h1>\n"),
+        noteOf(1),
+        write(2, "<h1>Quiet</h1>\n"),
+        noteOf(2),
+        { gate: "go" },
+        write(1, "<h1>Bigger</h1>\n"),
+        noteOf(1),
+        write(3, "<h1>Line</h1>\n"),
+        noteOf(3),
+      ],
+    });
+    const { core, events } = await open(dir, agent);
+    const { run } = await core.ask({ message: "Titles", count: 3, context: pageContext() });
+    await atGate(agent, "go");
+    expect(core.state().shown).toBe(`${run}-1`);
+    events.length = 0;
+    await core.skip(`${run}-1`);
+    expect(trail(events)).toEqual(["shown original skip", `shown ${run}-2 show`]);
+    expect(core.state().running).toBe(run);
+    agent.open("go");
+    const s = await idle(core);
+    const refused = agent.calls[0]!.results.slice(-4, -2).map((r) => r.result);
+    expect(refused).toEqual([
+      { text: expect.stringContaining("the person skipped take 1"), isError: true },
+      { text: expect.stringContaining("the person skipped take 1"), isError: true },
+    ]);
+    expect(s.entries.find((e) => e.id === run && e.who === "agent")?.stopped).toBeUndefined();
+    expect(s.takes.map((t) => [t.no, t.state])).toEqual([
+      [1, "skipped"],
+      [2, "open"],
+      [3, "open"],
+    ]);
+    expect(core.take(`${run}-1`)!.files[0]!.after).toBe("<h1>Big</h1>\n");
+    expect(s.showing).toEqual([`${run}-2`]);
+  });
+
+  it("shows the original after a skip of the shown take when no other take is ready", async () => {
+    const dir = app();
+    const agent = new FakeAgent({ steps: [write(1, "<h1>Big</h1>\n"), noteOf(1), { gate: "go" }, write(2, "x\n")] });
+    const { core } = await open(dir, agent);
+    const { run } = await core.ask({ message: "Titles", count: 2, context: pageContext() });
+    await atGate(agent, "go");
+    await core.skip(`${run}-1`);
+    expect(core.state().showing).toEqual([]);
+    agent.open("go");
+    const s = await idle(core);
+    // Take 2 does not take over the page.
+    expect(s.showing).toEqual([]);
+    expect(s.takes.map((t) => t.state)).toEqual(["skipped", "open"]);
+  });
+
+  it("still refuses a keep or a skip of a take of the working run that is not ready", async () => {
+    const dir = app();
+    const agent = new FakeAgent({ steps: [write(1, "<h1>Big</h1>\n"), { gate: "go" }, noteOf(1)] });
+    const { core } = await open(dir, agent);
+    const { run } = await core.ask({ message: "Titles", count: 2, context: pageContext() });
+    await atGate(agent, "go");
+    await expect(core.keep(`${run}-1`)).rejects.toMatchObject({
+      code: "busy",
+      message: expect.stringContaining("still writes"),
+    });
+    await expect(core.skip(`${run}-1`)).rejects.toMatchObject({ code: "busy" });
+    expect(core.state().running).toBe(run);
+    agent.open("go");
+    await idle(core);
   });
 });
