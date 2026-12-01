@@ -64,6 +64,17 @@ export function stamped(node: EventTarget | null): Element | null {
   return node instanceof Element ? node.closest(`[${SRC_ATTR}]`) : null;
 }
 
+/** The nearest stamped element above an element. At the top of a shadow root, it goes on from the root's host. */
+export function stampedAbove(el: Element): Element | null {
+  const root = el.getRootNode();
+  return stamped(el.parentElement ?? (root instanceof ShadowRoot ? root.host : null));
+}
+
+/** The first stamped element inside an element, in page order. */
+export function stampedBelow(el: Element): Element | null {
+  return el.querySelector(`[${SRC_ATTR}]`);
+}
+
 const shows = (r: DOMRect) =>
   r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
 

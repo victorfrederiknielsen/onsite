@@ -131,6 +131,7 @@ Turn each skill on or off in the Onsite menu. The agent sees the name and descri
 |---|---|
 | <kbd>⌥</kbd> <kbd>⌥</kbd> (tap twice) | Open or close Onsite |
 | <kbd>⌥</kbd> + click | Select an element and open the quick chat beside it |
+| <kbd>↑</kbd> / <kbd>↓</kbd> while picking (hold <kbd>⌥</kbd>, or Select mode) | Move the highlight to the element around it, or back down. The next click selects the highlighted element. In a text field, hold <kbd>⌥</kbd> |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧</kbd> + <kbd>Enter</kbd> | Open the quick chat in the full chat |
 | Hold <kbd>⌥</kbd> | Show what the takes changed |
 | <kbd>⇧</kbd> + arrow key | Move Onsite to the next corner or middle (Onsite button or panel header focused) |

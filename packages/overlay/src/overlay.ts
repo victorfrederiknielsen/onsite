@@ -47,7 +47,7 @@ import {
 } from "./dock.ts";
 import { altKey, frame, h, reducedMotion, sleep } from "./dom.ts";
 import { addMarks, barRun, chosenTake, type FrameRun, frameRuns, showingOf, showsOriginal, takeOf } from "./frames.ts";
-import { findMarked, hasLayout, PageLayer, stamped } from "./layer.ts";
+import { findMarked, hasLayout, PageLayer, stamped, stampedAbove, stampedBelow } from "./layer.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
 import { Question } from "./question.ts";
 import { quickSpot, quickWidth } from "./quick.ts";
@@ -202,7 +202,12 @@ export class Overlay {
   drag: Drag | null = null;
 
   // The page layer's state.
+  /** The element that a click selects now. It starts at the stamped element under the pointer; ↑ and ↓ move it. */
   hover: Element | null = null;
+  /** The stamped element under the pointer. While the pointer stays on it, a hover that ↑ or ↓ moved stays. */
+  private hoverBase: Element | null = null;
+  /** The elements that ↑ left, newest last, so ↓ goes back down the same way. */
+  private climbed: Element[] = [];
   alt: "off" | "held" | "pinned" = "off";
   altMarks: AltMarks | null = null;
   altMenu = "";
@@ -566,11 +571,48 @@ export class Overlay {
 
   private onMove(e: MouseEvent) {
     if (this.isOurs(e)) return;
-    const want = this.picking(e) ? stamped(e.target) : null;
-    if (want !== this.hover) {
-      this.hover = want;
+    const base = this.picking(e) ? stamped(e.target) : null;
+    // A move inside the same element keeps a hover that ↑ or ↓ moved.
+    if (base && base === this.hoverBase && this.hover) return;
+    this.hoverBase = base;
+    this.climbed = [];
+    if (base !== this.hover) {
+      this.hover = base;
       this.layer.draw();
     }
+  }
+
+  /**
+   * While the pointer picks, ↑ moves the hover to the stamped element around
+   * it, and ↓ moves it back down the same way, or else to the first stamped
+   * element inside it. So an element that the pointer cannot reach on its
+   * own, such as a wrapper exactly the size of its child, can be selected.
+   * In a text field, the arrows need Alt, so they still move the caret.
+   * Returns true when it takes the key: also at the top or the bottom, so
+   * the page does not scroll.
+   */
+  private climb(e: KeyboardEvent): boolean {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return false;
+    if (!this.hover?.isConnected || e.metaKey || e.ctrlKey || e.shiftKey) return false;
+    if (!e.altKey && (this.mode === "idle" || this.typing())) return false;
+    let next: Element | null;
+    if (e.key === "ArrowUp") {
+      next = stampedAbove(this.hover);
+      if (next) this.climbed.push(this.hover);
+    } else {
+      next = this.climbed.pop() ?? stampedBelow(this.hover);
+    }
+    if (next) {
+      this.hover = next;
+      this.layer.draw();
+    }
+    return true;
+  }
+
+  /** True when the focus is in a text field, of the app or of the overlay. */
+  private typing(): boolean {
+    const a = this.activeInside();
+    return a instanceof HTMLElement && (a.isContentEditable || a.matches("input, textarea, select"));
   }
 
   /** In Select mode and on an Alt-click, a press on the page goes to the overlay, not the app. */
@@ -597,7 +639,9 @@ export class Overlay {
     // A plain click on the page closes the quick chat, and the app gets the click.
     if (this.quick && !this.picking(e)) return this.closeQuick();
     if (!this.picking(e)) return;
-    const el = stamped(e.target);
+    // After ↑ or ↓, a click on the same element selects the element that the hover moved to.
+    const at = stamped(e.target);
+    const el = at && at === this.hoverBase && this.hover?.isConnected ? this.hover : at;
     if (!el) return;
     e.preventDefault();
     e.stopPropagation();
@@ -719,6 +763,13 @@ export class Overlay {
       if (this.alt !== "held") {
         clearTimeout(this.altTimer);
         this.altTimer = 0;
+      }
+    }
+    if (!this.isOurs(e) || e.altKey) {
+      if (this.climb(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
       }
     }
     if (e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && e.key.startsWith("Arrow") && this.onHandle()) {

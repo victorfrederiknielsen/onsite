@@ -1467,6 +1467,91 @@ describe("the frame of a run", () => {
   });
 });
 
+describe("↑ and ↓ move the hover up and down the page", () => {
+  const budget = () => document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
+  const card = () => document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.card}"]`)!;
+  const main = () => document.querySelector<HTMLElement>("main")!;
+  const move = (el: Element, altKey = true) => el.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, altKey }));
+  /** Presses an arrow key on the page, and returns true when the overlay took it. */
+  const arrow = (key: "ArrowUp" | "ArrowDown", altKey = true, target: EventTarget = document.body) => {
+    const e = new KeyboardEvent("keydown", { key, altKey, bubbles: true, cancelable: true });
+    target.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  const hoverTag = () => $(".box.hover .tag")?.textContent ?? "";
+
+  it("moves to the stamped element around the hover, and back down the same way", () => {
+    mount();
+    move(budget());
+    expect(o!.hover).toBe(budget());
+    expect(arrow("ArrowUp")).toBe(true);
+    expect(o!.hover).toBe(card());
+    expect(hoverTag()).toContain("ProjectCard");
+    arrow("ArrowUp");
+    expect(o!.hover).toBe(main());
+    // At the top it stays, and the page does not scroll.
+    expect(arrow("ArrowUp")).toBe(true);
+    expect(o!.hover).toBe(main());
+    arrow("ArrowDown");
+    expect(o!.hover).toBe(card());
+    arrow("ArrowDown");
+    expect(o!.hover).toBe(budget());
+    // At the bottom it stays.
+    expect(arrow("ArrowDown")).toBe(true);
+    expect(o!.hover).toBe(budget());
+  });
+
+  it("goes down to the first stamped element inside when it has not climbed", () => {
+    mount();
+    move(main());
+    arrow("ArrowDown");
+    expect(o!.hover).toBe(document.querySelector("h1"));
+  });
+
+  it("selects the element the hover moved to on an Alt-click of the same element", () => {
+    mount();
+    move(budget());
+    arrow("ArrowUp");
+    budget().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
+    expect(o!.pins).toEqual([card()]);
+    expect(o!.quick).toBe(true);
+  });
+
+  it("keeps the moved hover while the pointer stays on the element, and starts again on another", () => {
+    mount();
+    move(budget());
+    arrow("ArrowUp");
+    move(budget());
+    expect(o!.hover).toBe(card());
+    move(document.querySelector("h1")!);
+    expect(o!.hover).toBe(document.querySelector("h1"));
+    move(budget());
+    expect(o!.hover).toBe(budget());
+  });
+
+  it("works in Select mode without Alt, and leaves the arrows alone when nothing is picked", () => {
+    mount();
+    expect(arrow("ArrowUp", false)).toBe(false);
+    o!.setMode("select");
+    move(budget(), false);
+    expect(arrow("ArrowUp", false)).toBe(true);
+    expect(o!.hover).toBe(card());
+  });
+
+  it("leaves the arrows to a text field unless Alt is held", () => {
+    mount();
+    const input = document.createElement("input");
+    document.body.append(input);
+    input.focus();
+    o!.setMode("select");
+    move(budget(), false);
+    expect(arrow("ArrowUp", false, input)).toBe(false);
+    expect(o!.hover).toBe(budget());
+    expect(arrow("ArrowUp", true, input)).toBe(true);
+    expect(o!.hover).toBe(card());
+  });
+});
+
 describe("the quick chat", () => {
   const altClick = (el: Element) =>
     el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
