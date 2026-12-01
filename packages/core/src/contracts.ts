@@ -414,8 +414,14 @@ export interface ThreadState {
    * a restart fails the asks that waited.
    */
   queue?: RunId[];
-  /** The running run's reply so far. In memory only, so a reload during a run picks it up. */
-  live?: { run: RunId; text: string };
+  /**
+   * The running run's reply so far. In memory only, so a reload during a
+   * run picks it up. `labels` holds the concept of each take from the
+   * reply's "Take N: …" lines so far, by take number from 1, "" for a take
+   * with no line yet; the bar names its tags with them before the run ends
+   * (T-028). Absent when the reply has no such line.
+   */
+  live?: { run: RunId; text: string; labels?: string[] };
   /** The seq of the log's last event. */
   seq: number;
 }

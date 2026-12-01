@@ -1090,6 +1090,8 @@ describe("takes as they land (T-028)", () => {
     expect(core.state().entries[0]).toMatchObject({ id: run, who: "person", count: 3 });
     await atGate(agent, "after-1");
     expect(ready(core.state())).toEqual([1]);
+    // The names of the takes from the reply so far, for the bar's tags.
+    expect(core.state().live?.labels).toEqual(["big", "quiet", "with a line"]);
     // Take 1 shows from its first write, as before.
     expect(core.state().shown).toBe(`${run}-1`);
     agent.open("after-1");

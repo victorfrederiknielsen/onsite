@@ -10,7 +10,10 @@ import { COMP_ATTR, SRC_ATTR } from "@onsite/core";
 import type { Box } from "./dock.ts";
 import { h, place, reducedMotion } from "./dom.ts";
 import {
+  actTake,
   addMarks,
+  anyReady,
+  type BarSide,
   barSpot,
   chosenTake,
   clearOf,
@@ -22,6 +25,7 @@ import {
   noteCardSpot,
   noteSpot,
   noteTake,
+  readyTakes,
   renderFoldTag,
   renderFrameBar,
   renderNoteCard,
@@ -203,6 +207,11 @@ export class PageLayer {
   private readonly ctls = new Map<RunId, HTMLElement>();
   /** What the frames outlined at the last draw, to tell the overlay when that changes. */
   private framesKey = "";
+  /** The ready takes of each run at its last draw, and when each newly ready take became ready (T-028). */
+  private readonly ready = new Map<RunId, Set<TakeId>>();
+  private readonly readyAt = new Map<TakeId, number>();
+  /** The side of each run's bar or tag at its last place, so a bar whose status line goes keeps its side (T-028). */
+  private readonly sides = new Map<RunId, BarSide>();
   /** The elements each run's frame has outlined, so only new ones fade in. */
   private readonly seen = new Map<RunId, WeakSet<Element>>();
   private redrawId = 0;
@@ -309,9 +318,10 @@ export class PageLayer {
    * the change inside them shows clean. The elements a take changed inside
    * are not outlined; the hold-Alt view does that. An ask with no selection
    * frames one element, the first one its takes change, to carry the bar.
-   * While the run works, the border moves and a tag names the step. After
-   * it, the main element carries the bar or a small tag. When the chosen
-   * take has a note, the main element also carries a note pin (T-024).
+   * While the run works, the border moves. The main element carries the
+   * run's bar from the ask on (T-028); a run whose bar is closed shows its
+   * step while it works, and a small tag after it. When the chosen take
+   * has a note, the main element also carries a note pin (T-024).
    */
   private drawFrames(s: LayerState) {
     // One clock for every moving border, so a new draw does not restart it.
@@ -345,19 +355,23 @@ export class PageLayer {
         seen.add(el);
         this.keep({ el, box, pad: 4 });
       }
+      const pulses = this.pulses(f);
+      // A run has its bar from the ask on (T-028). A run whose bar is closed
+      // shows its step while it works, and a small tag after it.
       const ctl = this.keepCtl(
         f.run,
-        f.running
-          ? renderWorkTag(f)
-          : f.queued
-            ? renderQueueTag(f, this.act)
-            : f.run === s.barRun
-              ? renderFrameBar(
-                  f,
-                  { showing: s.showing, picked: s.picked, all: s.takes, asks: s.asks },
-                  s.busy,
-                  this.act,
-                )
+        f.queued
+          ? renderQueueTag(f, this.act)
+          : f.run === s.barRun
+            ? renderFrameBar(
+                f,
+                { showing: s.showing, picked: s.picked, all: s.takes, asks: s.asks },
+                s.busy,
+                this.act,
+                pulses,
+              )
+            : f.running
+              ? renderWorkTag(f)
               : renderFoldTag(f, this.act),
       );
       const drawn: DrawnFrame = { run: f.run, els, main, ctl };
@@ -377,6 +391,29 @@ export class PageLayer {
       this.openNote = "";
       window.removeEventListener("pointerdown", this.outside, true);
     }
+  }
+
+  /**
+   * The takes of a run that became ready a moment ago, with the time since
+   * then (T-028): their tags pulse once. A take that was ready at the
+   * run's first draw, such as after a reload, does not pulse. Nothing
+   * pulses with reduced motion.
+   */
+  private pulses(f: FrameRun): Map<TakeId, number> {
+    const now = performance.now();
+    const ready = readyTakes(f).map((t) => t.id);
+    const before = this.ready.get(f.run);
+    if (before) for (const id of ready) if (!before.has(id)) this.readyAt.set(id, now);
+    this.ready.set(f.run, new Set(ready));
+    const out = new Map<TakeId, number>();
+    if (reducedMotion()) return out;
+    for (const id of ready) {
+      const at = this.readyAt.get(id);
+      if (at === undefined) continue;
+      if (now - at < MOTION.ready) out.set(id, now - at);
+      else this.readyAt.delete(id);
+    }
+    return out;
   }
 
   /**
@@ -411,6 +448,7 @@ export class PageLayer {
       if (live.has(run)) continue;
       el.remove();
       this.ctls.delete(run);
+      this.sides.delete(run);
     }
   }
 
@@ -429,9 +467,10 @@ export class PageLayer {
   }
 
   /**
-   * A key press in a frame's bar: Left and Right switch the take, O shows
-   * the original or goes back, Enter keeps the chosen take, Escape closes
-   * the bar. Returns true when it used the key.
+   * A key press in a frame's bar: Left and Right switch between the ready
+   * takes, O shows the original or goes back, Enter keeps the shown take
+   * once it is ready, Escape closes the bar. Returns true when it used the
+   * key. ⌥O works outside the bar too (overlay.ts).
    */
   frameKey(e: KeyboardEvent): boolean {
     // Escape on a note's pin or card closes the card (T-024).
@@ -453,23 +492,24 @@ export class PageLayer {
     if (!f) return false;
     const take = chosenTake(f.run, f.takes, s.showing, s.picked);
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      const i = Math.max(
-        0,
-        f.takes.findIndex((t) => t.id === take?.id),
-      );
-      const next = f.takes[Math.max(0, Math.min(f.takes.length - 1, i + (e.key === "ArrowLeft" ? -1 : 1)))];
+      // Only the ready takes: a take that is not ready is passed over (T-028).
+      const at = take?.no ?? 0;
+      const ready = readyTakes(f);
+      const next = e.key === "ArrowLeft" ? ready.findLast((t) => t.no < at) : ready.find((t) => t.no > at);
       if (next && !s.showing.includes(next.id) && !s.busy) this.act.show(next.id);
       return true;
     }
     if (e.key === "o" || e.key === "O") {
-      if (!s.busy) this.act.toggleOriginal(f.run);
+      if (!s.busy && anyReady(f)) this.act.toggleOriginal(f.run);
       return true;
     }
     if (e.key === "Enter") {
       // Enter on a button of the bar other than Keep does what that button does.
       const target = e.composedPath()[0];
       if (target instanceof HTMLElement && target.matches("button:not([data-frame-keep])")) return false;
-      if (take && !s.busy) this.act.keep(take);
+      // Enter keeps the shown take once it is ready, as ✓ does.
+      const shown = actTake(f, s.showing);
+      if (shown && !s.busy) this.act.keep(shown);
       return true;
     }
     if (e.key === "Escape") {
@@ -750,12 +790,15 @@ export class PageLayer {
         { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 },
         size,
         v,
+        this.sides.get(f.run),
       );
       const at = clearOf({ left: spot.left, top: spot.top, width: size.w, height: size.h }, placed, v);
       placed.push(at);
+      // The bar's status line sits on the side away from the element (styles.ts), so the row of tags stays put.
+      f.ctl.dataset.side = spot.side;
+      this.sides.set(f.run, spot.side);
       f.ctl.style.left = `${at.left}px`;
       f.ctl.style.top = `${at.top}px`;
-      f.ctl.dataset.side = spot.side;
     }
     this.positionNotes(rect, placed, v);
     if (gone && !this.redrawId) {

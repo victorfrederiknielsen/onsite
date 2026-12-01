@@ -19,6 +19,7 @@ import type {
   TakeView,
   ThreadState,
 } from "./contracts.ts";
+import { MAX_TAKES } from "./contracts.ts";
 import { fileStat } from "./export/diff.ts";
 
 /** The reason of a run that was working when Onsite stopped. */
@@ -544,7 +545,13 @@ export class Fold {
       running: working.at(-1) ?? "",
       seq: this.seq,
     };
-    if (live && live.run === s.running) s.live = { ...live };
+    if (live && live.run === s.running) {
+      s.live = { ...live };
+      // The take names so far, for the bar's tags while the run works (T-028).
+      const names = labels(live.text);
+      const most = Math.max(0, ...[...names.keys()].filter((n) => n <= MAX_TAKES));
+      if (most > 0) s.live.labels = Array.from({ length: most }, (_, i) => names.get(i + 1) ?? "");
+    }
     if (queue.length > 0) s.queue = [...queue];
     return s;
   }

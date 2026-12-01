@@ -84,6 +84,8 @@ export const MOTION = {
   stillFlash: 900,
   /** The dashed border of a working frame moves one dash in this long. */
   ants: 900,
+  /** A take's tag on the bar pulses once when the take becomes ready (T-028). */
+  ready: 900,
 };
 
 const SANS = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -524,17 +526,52 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   border: 1px solid var(--os-mark); background: var(--os-panel); color: var(--os-ink); font: 600 11px/1 ${MONO}; cursor: pointer;
   pointer-events: auto; white-space: nowrap; box-shadow: var(--os-shadow-sm); animation: os-in ${MOTION.alt}ms ${EASE}; }
 .framefold:hover { background: var(--os-surface); }
-.framebar { position: fixed; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 10px; background: var(--os-panel);
-  border: 1px solid var(--os-line); box-shadow: var(--os-shadow-md); pointer-events: auto; white-space: nowrap;
-  animation: os-in ${MOTION.step}ms ${EASE}; }
-.framebar .framemark { display: inline-flex; padding: 0 4px 0 5px; }
-.framebar .seg { padding: 2px; border-radius: 7px; }
-.framebar .seg button { flex: 0 0 auto; min-width: 28px; min-height: 26px; padding: 0 9px; border-radius: 5px; font-size: 12px; }
-.framebar .btn { min-height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
-.framebar .icon { width: 30px; padding: 0; font-size: 16px; color: var(--os-muted); }
-.framebar [aria-disabled="true"] { opacity: .45; cursor: default; }
+/* The bar of a run (T-028): [O] | [1] [2] [3] ✕ ✓, the same from the ask to the end. Only the states change. */
+.framebar { position: fixed; display: flex; flex-direction: column; align-items: stretch; padding: 5px; border-radius: 10px;
+  background: var(--os-panel); border: 1px solid var(--os-line); box-shadow: var(--os-shadow-md); pointer-events: auto;
+  white-space: nowrap; animation: os-in ${MOTION.step}ms ${EASE}; }
+.framebar .frow { display: flex; align-items: center; gap: 6px; }
+.framebar .fsep { flex: 0 0 auto; width: 1px; height: 16px; margin: 0 1px; background: var(--os-line); }
+/* The agent's step, on its own line until the first take is ready. It never widens the bar, and it sits on the
+   side away from the element (data-side), so the row of tags never moves when it goes. */
+.framebar .fstat { display: flex; align-items: center; gap: 7px; width: 0; min-width: 100%; contain: inline-size; overflow: hidden;
+  padding: 3px 2px 5px; color: var(--os-mark); font: 500 11.5px/14px ${MONO}; }
+.framebar:not([data-side="above"]):not([data-side="inside"]) .fstat { order: 1; padding: 5px 2px 3px; }
+.framebar .fstat .spin { flex: 0 0 auto; width: 9px; height: 9px; border-width: 1.5px; border-color: var(--os-line); border-top-color: var(--os-mark); }
+.framebar .fstt { overflow: hidden; text-overflow: ellipsis; }
+/* A take's tag, and [O]: small squares of one size, with the number only. */
+.ftag { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+  padding: 0; border: 1px solid var(--os-line); border-radius: 7px; background: var(--os-surface); color: var(--os-ink);
+  font: 600 12.5px/1 ${SANS}; cursor: pointer;
+  transition: background-color .12s ${EASE}, border-color .12s ${EASE}, color .12s ${EASE}; }
+.ftag:hover { border-color: var(--os-muted); }
+.ftag[aria-pressed="true"] { background: var(--os-ink); border-color: var(--os-ink); color: var(--os-panel); }
+.ftag.chosen { border-color: var(--os-ink); }
+.ftag.wait { color: var(--os-muted); border-style: dashed; background: transparent; cursor: default; }
+.ftag.writing { color: var(--os-mark); border-color: var(--os-mark); cursor: default; }
+.ftag.writing[aria-pressed="true"] { color: var(--os-mark); }
+.ftag.gone { color: var(--os-muted); border-style: dashed; background: transparent; text-decoration: line-through; opacity: .6; cursor: default; }
+.ftag.stale { opacity: .6; }
+.ftag[aria-disabled="true"] { cursor: default; }
+.ftag.wait[aria-disabled="true"]:hover, .ftag.gone[aria-disabled="true"]:hover { border-color: var(--os-line); }
+.ftag.writing[aria-disabled="true"]:hover { border-color: var(--os-mark); }
+/* The spinner of the take being written sits on the tag's top-right corner, so it never changes the tag's size. */
+.ftag .spin { position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-width: 1.5px; border-color: var(--os-line);
+  border-top-color: var(--os-mark); background: var(--os-panel); }
+/* A take that became ready pulses once. */
+.ftag.pulse { animation: os-ready ${MOTION.ready}ms ${EASE}; }
+@keyframes os-ready { 0% { box-shadow: 0 0 0 0 var(--os-mark); } 40% { box-shadow: 0 0 0 4px var(--os-mark-tint); } 100% { box-shadow: 0 0 0 8px transparent; } }
+/* ✕ Skip, ✓ Keep and hide: plain icons with no background in any state. Hover and focus change the colour. */
+.fib { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 7px; background: none; color: var(--os-ink); cursor: pointer; transition: color .12s ${EASE}; }
+.fib.keep { color: var(--os-accent-text); }
+.fib.hide { color: var(--os-muted); }
+.fib:hover, .fib:focus-visible { color: var(--os-mark); }
+.fib.hide:hover, .fib.hide:focus-visible { color: var(--os-ink); }
+.fib[aria-disabled="true"] { color: var(--os-muted); opacity: .45; cursor: default; }
+.ftag:focus-visible, .fib:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
+.framebar .btn { min-height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12.5px; }
 .framebar[aria-busy="true"], .framebar[aria-busy="true"] button { cursor: progress; }
-.framebar .btn[aria-disabled="true"]:active { transform: none; }
 .framebar:focus-visible, .framefold:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
 /* The note of a take (T-024): a speech-bubble pin in the mark colour, the shape of a comment pin, and its card */
 .notepin { position: fixed; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
@@ -588,5 +625,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .quick.opening, .quick[data-side="above"].opening, .ib.takes.bump .tbadge, .icontip { animation: none; }
   .ib { transition: none; }
   .ib:active { transform: none; }
+  /* The bar of a run (T-028) */
+  .ftag, .fib { transition: none; }
+  .ftag.pulse { animation: none; }
 }
 `;

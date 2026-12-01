@@ -47,7 +47,18 @@ import {
   type Viewport,
 } from "./dock.ts";
 import { altKey, frame, h, reducedMotion, sleep } from "./dom.ts";
-import { addMarks, barRun, chosenTake, type FrameRun, frameRuns, showingOf, showsOriginal, takeOf } from "./frames.ts";
+import {
+  addMarks,
+  anyReady,
+  barRun,
+  chosenTake,
+  type FrameRun,
+  frameRuns,
+  isReady,
+  showingOf,
+  showsOriginal,
+  takeOf,
+} from "./frames.ts";
 import { findMarked, hasLayout, PageLayer, stamped, stampedAbove, stampedBelow } from "./layer.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
 import { Question } from "./question.ts";
@@ -451,7 +462,7 @@ export class Overlay {
       JSON.stringify(before.takes.map(stateOf)) !== JSON.stringify(s.takes.map(stateOf));
     if (takesChanged && this.alt !== "off") void this.loadMarks();
     if (takesChanged) this.diff = null;
-    // A new run: its bar opens when it is done, in place of the bar the person chose.
+    // A new run: its bar opens at once (T-028), in place of the bar the person chose.
     if (s.running && s.running !== before.running) this.chosenBar = undefined;
     if (takesChanged || s.running !== before.running || writes(s) !== writes(before)) this.loadFrameMarksSoon();
     this.render();
@@ -768,6 +779,11 @@ export class Overlay {
         clearTimeout(this.altTimer);
         this.altTimer = 0;
       }
+    }
+    if (this.originalKey(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
     }
     if (!this.isOurs(e) || e.altKey) {
       if (this.climb(e)) {
@@ -1423,14 +1439,34 @@ export class Overlay {
   /**
    * Original, apart from the takes: shows the code on disk for this run, or,
    * when the run shows the original, its chosen take again. Other runs keep
-   * what they show (T-019).
+   * what they show (T-019). While the run works, it goes back to a ready
+   * take: the chosen one when it is ready, else the first (T-028).
    */
   toggleOriginal(run: RunId) {
     const takes = this.openTakes().filter((t) => t.of === run);
     const showing = showingOf(this.thread);
     if (!showsOriginal(takes, showing)) return void this.show("", run);
-    const t = chosenTake(run, takes, showing, this.picked);
+    const chosen = chosenTake(run, takes, showing, this.picked);
+    const ready = takes.filter((t) => isReady(t, this.thread.running));
+    const t = (chosen && ready.includes(chosen) ? chosen : ready[0]) ?? chosen;
     if (t) void this.show(t.id);
+  }
+
+  /**
+   * ⌥O toggles the original for the open bar's ask (T-028): anywhere on
+   * the page and in Onsite's composer, but not in the app's own text
+   * fields, where it types as usual. It matches the O key, not the
+   * character, so it works on every keyboard layout. Returns true when it
+   * used the key.
+   */
+  private originalKey(e: KeyboardEvent): boolean {
+    if (!e.altKey || e.metaKey || e.ctrlKey || e.code !== "KeyO") return false;
+    if (!this.isOurs(e) && this.typing()) return false;
+    const frames = this.frames();
+    const f = frames.find((x) => x.run === barRun(frames, this.chosenBar));
+    if (!f) return false;
+    if (anyReady(f) && !this.busy) this.toggleOriginal(f.run);
+    return true;
   }
 
   /**
