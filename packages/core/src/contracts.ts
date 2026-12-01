@@ -197,6 +197,8 @@ export interface LogPayloads {
     context: PageContext;
     /** Comments sent with the ask. */
     comments?: CommentId[];
+    /** The design base the run follows, from the prefs when the person asked (T-027). Unset: Off. */
+    designBase?: DesignBase;
   };
   /** One read or list of the agent. It changes no take. */
   step: { run: RunId; tool: "src_list" | "src_read"; path: string };
@@ -571,7 +573,27 @@ export interface Prefs {
    * default: project skills on, user skills off.
    */
   skills?: Record<string, boolean>;
+  /** The design base for new runs (T-027). Unset: Off, no base. */
+  designBase?: DesignBase;
 }
+
+// ─── Design bases (T-027, ADR 0010) ─────────────────────────────────────
+
+/**
+ * A design base: a known design system whose written guide the agent
+ * follows for the look. Onsite ships no component files.
+ */
+export type DesignBase = "shadcn" | "radix" | "material";
+
+/** The design bases, in the order the Settings menu lists them. */
+export const DESIGN_BASES: readonly DesignBase[] = ["shadcn", "radix", "material"];
+
+/** The name of each design base, for the menu, the prompt and the export. */
+export const DESIGN_BASE_NAMES: Readonly<Record<DesignBase, string>> = {
+  shadcn: "shadcn/ui + Lucide",
+  radix: "Radix Themes + Radix Icons",
+  material: "Material 3 + Material Symbols",
+};
 
 // ─── Skills and presets ─────────────────────────────────────────────────
 
@@ -803,6 +825,14 @@ export interface AgentAsk {
   skills: SkillInfo[];
   /** The model for this run, from Prefs.model; unset for the agent's own default. */
   model?: string;
+  /** The design base for this run, as the ask logged it (T-027). Unset: Off, and the prompt is as without a base. */
+  designBase?: DesignBase;
+  /**
+   * The base's packages that the app's package.json lists, in dependencies
+   * or devDependencies. The agent may import from these and no others of
+   * the base. Set only with designBase; empty when none is installed.
+   */
+  designPackages?: string[];
 }
 
 export type AgentEvent = { type: "text"; text: string };

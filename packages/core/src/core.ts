@@ -18,6 +18,7 @@ import type {
   CommentView,
   CoreEvent,
   CoreOptions,
+  DesignBase,
   DiffQuery,
   DiffResponse,
   ExportRequest,
@@ -59,6 +60,12 @@ export interface CreateCoreOptions extends CoreOptions {
   version?: string;
   /** The plugin's `model` option, for info(). The plugin also gives it to the agent itself. */
   model?: string;
+  /**
+   * The packages of a design base that the app's package.json lists
+   * (T-027). The plugin reads package.json; the core asks once per run
+   * with a base. Unset: no package counts as installed.
+   */
+  designPackages?: (base: DesignBase) => Promise<string[]> | string[];
   /** For tests: the developer's home folder, where ~/.claude/skills is. Default os.homedir(). */
   home?: string;
   /** For tests: the longest a run takes, in milliseconds. Default RUN_TIMEOUT_MS. */
@@ -148,6 +155,16 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   /** The skills of the project and of the developer, with their toggles from the prefs. */
   async function findSkills(): Promise<FoundSkill[]> {
     return discoverSkills({ root, home, prefs: (await readPrefs(onsiteDir)).skills });
+  }
+
+  /** The base's packages that the app lists. A failed read counts as none installed; it never fails the run. */
+  async function designPackages(base: DesignBase): Promise<string[]> {
+    try {
+      const found = await opts.designPackages?.(base);
+      return Array.isArray(found) ? found.filter((p) => typeof p === "string") : [];
+    } catch {
+      return [];
+    }
   }
 
   const opened = Log.open(logPath, now);
@@ -490,6 +507,13 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         skills: skills.map((s) => s.info),
       };
       if (prefs.model) ask.model = prefs.model;
+      // The design base as the ask logged it, so a queued ask runs with the
+      // base it was sent with (T-027). Off leaves the ask as before.
+      const design = fold.ask(a.run)?.designBase;
+      if (design) {
+        ask.designBase = design;
+        ask.designPackages = await designPackages(design);
+      }
       const baseView = base ? fold.take(base.id)?.view : undefined;
       if (baseView) {
         ask.baseNo = baseView.no;
@@ -598,7 +622,12 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
    * Logs an ask and starts its run, or puts it in the queue. Runs inside
    * serial. fromDisk starts from the files on disk, not from the shown take.
    */
-  function submit(req: AskRequest & { context: PageContext }, count: number, fromDisk: boolean): AskResponse {
+  function submit(
+    req: AskRequest & { context: PageContext },
+    count: number,
+    fromDisk: boolean,
+    designBase: DesignBase | undefined,
+  ): AskResponse {
     // While a run works, the ask waits its turn, first in, first out.
     const queued = Boolean(active) || waiting.length > 0;
     if (queued && waiting.length >= MAX_QUEUE) {
@@ -641,6 +670,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     };
     if (baseId) p.base = baseId;
     if (comments.length > 0) p.comments = comments.map((c) => c.id);
+    if (designBase) p.designBase = designBase;
     if (queued) {
       // In the queue before the log has it, so no state shows it working.
       waiting.push({ run, req, count, comments, ...(base ? { base } : {}) });
@@ -677,7 +707,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       if (req.base !== undefined && typeof req.base !== "string") bad("base must be a take ID");
       return serial(async (): Promise<AskResponse> => {
         await settle();
-        return submit({ ...req, context }, count, false);
+        const { designBase } = await readPrefs(onsiteDir);
+        return submit({ ...req, context }, count, false, designBase);
       });
     },
 
@@ -703,7 +734,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
               : `Do these asks, in order:\n\n${asks.map((m, i) => `${i + 1}. ${m}`).join("\n\n")}`;
         if (message.length > MAX_MESSAGE) message = message.slice(0, MAX_MESSAGE);
         const context = fold.ask(fold.take(t.id)!.view.of)!.context;
-        return submit({ message, count: 1, context }, 1, true);
+        const { designBase } = await readPrefs(onsiteDir);
+        return submit({ message, count: 1, context }, 1, true, designBase);
       });
     },
 

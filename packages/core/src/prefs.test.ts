@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Prefs } from "./contracts.ts";
+import { DESIGN_BASES, type Prefs } from "./contracts.ts";
 import { DOCK_ANCHORS, dockAnchor, readPrefs, writePrefs } from "./prefs.ts";
 
 let dir = "";
@@ -72,6 +72,7 @@ describe("prefs: the settings menu", () => {
       model: "claude-sonnet-5-5",
       takes: 3,
       skills: { "project:design": false, "user:frontend-design": true },
+      designBase: "radix",
     };
     expect(await writePrefs(dir, all)).toEqual(all);
     expect(await readPrefs(dir)).toEqual(all);
@@ -121,6 +122,19 @@ describe("prefs: the settings menu", () => {
     await expect(writePrefs(dir, part({ scheme: null }))).rejects.toMatchObject({ code: "bad_request" });
   });
 
+  it("saves a design base, keeps it across a partial save, and goes back to Off with null (T-027)", async () => {
+    for (const b of DESIGN_BASES) {
+      expect(await writePrefs(dir, part({ designBase: b }))).toEqual({ scheme: "auto", designBase: b });
+      expect(await readPrefs(dir)).toEqual({ scheme: "auto", designBase: b });
+    }
+    expect(await writePrefs(dir, part({ takes: 2 }))).toEqual({ scheme: "auto", takes: 2, designBase: "material" });
+    expect(await writePrefs(dir, part({ designBase: null }))).toEqual({ scheme: "auto", takes: 2 });
+    expect(saved()).toEqual({ scheme: "auto", takes: 2 });
+    // An unknown base in the file reads as Off; the other fields stay.
+    writeFileSync(file(), JSON.stringify({ scheme: "dark", designBase: "bootstrap" }));
+    expect(await readPrefs(dir)).toEqual({ scheme: "dark" });
+  });
+
   it("merges skill toggles per skill, and null gives one its default", async () => {
     await writePrefs(dir, part({ skills: { "project:a": false } }));
     expect(await writePrefs(dir, part({ skills: { "user:b": true } }))).toEqual({
@@ -156,6 +170,8 @@ describe("prefs: the settings menu", () => {
       { skills: ["project:a"] },
       { skills: { "other:a": true } },
       { skills: { "project:a": "on" } },
+      { designBase: "bootstrap" },
+      { designBase: true },
     ];
     for (const b of bad) {
       await expect(writePrefs(dir, part(b)), JSON.stringify(b)).rejects.toMatchObject({ code: "bad_request" });

@@ -959,6 +959,57 @@ describe("settings: skills, model, info and presets", () => {
     expect(agent.calls[0]!.tools).not.toContain("skill_read");
   });
 
+  it("logs the design base with the ask and gives the run the base's installed packages (T-027)", async () => {
+    const dir = app();
+    const agent = new FakeAgent({ steps: [] });
+    const asked: string[] = [];
+    const { core } = await open(dir, agent, {
+      home: path.join(dir, "home"),
+      designPackages: (b) => {
+        asked.push(b);
+        return b === "shadcn" ? ["lucide-react", "tailwindcss"] : [];
+      },
+    });
+    await core.setPrefs({ scheme: "auto", designBase: "shadcn" });
+    await core.ask({ message: "Tighter", context: pageContext() });
+    await idle(core);
+    expect(agent.calls[0]!.ask.designBase).toBe("shadcn");
+    expect(agent.calls[0]!.ask.designPackages).toEqual(["lucide-react", "tailwindcss"]);
+    expect(asked).toEqual(["shadcn"]);
+    const log = readApp(dir, ".onsite/log.jsonl")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as { type: string; payload: Record<string, unknown> });
+    expect(log.find((e) => e.type === "asked")!.payload.designBase).toBe("shadcn");
+
+    // A base whose packages the app lacks: the run gets an empty list.
+    await core.setPrefs({ designBase: "radix" } as never);
+    await core.ask({ message: "Again", context: pageContext() });
+    await idle(core);
+    expect(agent.calls[1]!.ask).toMatchObject({ designBase: "radix", designPackages: [] });
+
+    // Off: the ask and the log are as before T-027.
+    await core.setPrefs({ designBase: null } as never);
+    await core.ask({ message: "Plain", context: pageContext() });
+    await idle(core);
+    expect("designBase" in agent.calls[2]!.ask).toBe(false);
+    expect("designPackages" in agent.calls[2]!.ask).toBe(false);
+    expect(asked).toEqual(["shadcn", "radix"]);
+  });
+
+  it("runs a queued ask with the design base it was sent with", async () => {
+    const dir = app();
+    const agent = new FakeAgent({ steps: [{ wait: 80 }] });
+    const { core } = await open(dir, agent, { home: path.join(dir, "home") });
+    await core.setPrefs({ scheme: "auto", designBase: "material" });
+    await core.ask({ message: "One", context: pageContext() });
+    const second = await core.ask({ message: "Two", context: pageContext() });
+    expect(second.queued).toBe(1);
+    await core.setPrefs({ designBase: null } as never);
+    await until(core, (s) => s.entries.filter((e) => e.who === "agent").length === 2);
+    expect(agent.calls.map((c) => c.ask.designBase)).toEqual(["material", "material"]);
+  });
+
   it("answers info with the version, the source folders and the effective model", async () => {
     const dir = app();
     const { core } = await open(dir, new FakeAgent({ steps: [] }), { version: "1.2.3", model: "claude-sonnet-5-5" });
