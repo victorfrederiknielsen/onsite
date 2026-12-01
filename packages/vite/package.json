@@ -1,10 +1,21 @@
 {
   "name": "@onsite/vite",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Onsite: design in your running app. The Vite plugin.",
   "license": "MIT",
+  "keywords": [
+    "vite",
+    "vite-plugin",
+    "react",
+    "design",
+    "claude",
+    "ai"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./internal": "./src/internal.ts"

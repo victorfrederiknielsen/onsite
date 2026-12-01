@@ -24,12 +24,13 @@ export const PUBLISHED_EXPORTS = {
  * The manifest as it goes into the tarball: exports point at dist/, and
  * the scripts (the Vite 6 postinstall) and the devDependencies (the
  * workspace packages, which the build bundles in) are gone. `private`
- * stays as the workspace has it: the person decides when Onsite is
- * published, and the publish step removes it then.
+ * stays as the workspace has it, so a test tarball can never be
+ * published. Only `publish` (`npm run release:publish`) removes it.
  */
-export function publishedManifest(pkg: Manifest): Manifest {
+export function publishedManifest(pkg: Manifest, opts: { publish?: boolean } = {}): Manifest {
   const out: Manifest = { ...pkg, exports: PUBLISHED_EXPORTS };
   for (const k of WORKSPACE_ONLY) delete out[k];
+  if (opts.publish) delete out.private;
   return out;
 }
 

@@ -14,8 +14,18 @@ describe("the published manifest", () => {
     expect(Object.keys(pub.dependencies as object).filter((d) => d.startsWith("@onsite/"))).toEqual([]);
     expect(pub.peerDependencies).toEqual(workspace.peerDependencies);
     expect(pub.engines).toEqual(workspace.engines);
-    // Onsite is not published until the person says so.
+    // A test tarball stays private: only the publish step removes it.
     expect(pub.private).toBe(true);
+  });
+
+  it("drops private only for a publish, and publishes the scoped package publicly", () => {
+    const pub = publishedManifest(workspace, { publish: true });
+    expect(pub.private).toBeUndefined();
+    expect(pub.publishConfig).toEqual({ access: "public" });
+    expect(pub.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pub.version).not.toBe("0.0.0");
+    // The workspace manifest stays private, so a plain `npm publish` in packages/vite refuses.
+    expect(workspace.private).toBe(true);
   });
 
   it("leaves the workspace manifest as it is", () => {
