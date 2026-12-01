@@ -64,6 +64,43 @@ export function stamped(node: EventTarget | null): Element | null {
   return node instanceof Element ? node.closest(`[${SRC_ATTR}]`) : null;
 }
 
+/** The least space between a box's label and the viewport's edge. */
+export const TAG_EDGE = 4;
+
+/**
+ * Where a label sits for an outlined element, so it stays inside the
+ * viewport: above the outline when there is room, else below it, else just
+ * inside its top edge. Its left edge lines up with the outline's, and moves
+ * in from the viewport's left or right edge. `box` is the outline in
+ * viewport pixels; the answer is relative to the outline's top-left corner.
+ */
+export function tagSpot(
+  box: { left: number; top: number; width: number; height: number },
+  tag: { w: number; h: number },
+  v: { w: number; h: number },
+  gap: number,
+): { left: number; top: number } {
+  const e = TAG_EDGE;
+  const left = Math.max(e, Math.min(box.left, v.w - tag.w - e));
+  const above = box.top - gap - tag.h;
+  const below = box.top + box.height + gap;
+  const top =
+    above >= e ? above : below + tag.h <= v.h - e ? below : Math.max(e, Math.min(box.top + gap, v.h - tag.h - e));
+  return { left: left - box.left, top: top - box.top };
+}
+
+/** Moves the label of a hover or flash box (.tag, .updated) by tagSpot, after the box was placed. */
+function fitTag(d: { box: HTMLElement }, r: DOMRect, pad: number) {
+  const tag = d.box.querySelector<HTMLElement>(":scope > .tag, :scope > .updated");
+  if (!tag) return;
+  const gap = tag.classList.contains("updated") ? 4 : 6;
+  const box = { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 };
+  const at = tagSpot(box, { w: tag.offsetWidth, h: tag.offsetHeight }, { w: innerWidth, h: innerHeight }, gap);
+  tag.style.left = `${at.left}px`;
+  tag.style.top = `${at.top}px`;
+  tag.style.bottom = "auto";
+}
+
 /** The nearest stamped element above an element. At the top of a shadow root, it goes on from the root's host. */
 export function stampedAbove(el: Element): Element | null {
   const root = el.getRootNode();
@@ -609,7 +646,10 @@ export class PageLayer {
         }
         d.box.style.left = `${Math.max(2, Math.min(p.left, innerWidth - 28))}px`;
         d.box.style.top = `${Math.max(2, p.top)}px`;
-      } else place(d.box, r, d.pad);
+      } else {
+        place(d.box, r, d.pad);
+        fitTag(d, r, d.pad);
+      }
     }
     this.positionAlt(rect);
     this.positionFrames(rect);
