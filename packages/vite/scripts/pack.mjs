@@ -11,8 +11,10 @@
 // stops with a pointer to this script.
 //
 // With --publish (`npm run release:publish`), the staged manifest has no
-// `private`, and step 4 runs `npm publish` on the tarball. npm asks for a
-// one-time password there when the account needs one. Add --dry-run to see
+// `private`, and step 4 runs `npm publish` on the tarball. Pass
+// --otp=<code> when the account needs a one-time password. The build takes
+// a while and a code lasts about 30 seconds, so after a refusal publish the
+// tarball directly: the script prints that command. Add --dry-run to see
 // what npm would publish without publishing it.
 
 import { execFileSync } from "node:child_process";
@@ -56,5 +58,13 @@ console.log(tarball);
 if (publish) {
   const args = ["publish", tarball, "--access", "public"];
   if (process.argv.includes("--dry-run")) args.push("--dry-run");
-  execFileSync(npm, args, { cwd: out, stdio: "inherit" });
+  // npm cannot ask for the one-time password when no terminal is attached, so the person passes it.
+  const otp = process.argv.find((a) => a.startsWith("--otp="));
+  if (otp) args.push(otp);
+  try {
+    execFileSync(npm, args, { cwd: out, stdio: "inherit" });
+  } catch {
+    console.error(`Onsite: npm did not publish. To try again with this tarball: npm ${args.join(" ")}`);
+    process.exit(1);
+  }
 }
