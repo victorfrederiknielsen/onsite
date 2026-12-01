@@ -190,8 +190,10 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
       ]),
     );
     const first = await stage("1-read", ["writing", "wait", "wait"], "h1");
-    expect(first.status).toBe("Reading Customers.tsx");
-    expect(first.row).toHaveLength(7);
+    // The chat is closed after a quick chat: no status line, and expand after a divider.
+    expect(first.status).toBe("");
+    expect(first.row).toHaveLength(9);
+    expect(await tag(1).getAttribute("aria-label")).toContain("Reading Customers.tsx");
     expect(await o("[data-original]").getAttribute("aria-disabled")).toBe("true");
     expect(await o("[data-frame-keep]").getAttribute("aria-disabled")).toBe("true");
 
@@ -264,7 +266,12 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
       { width: 1280, height: 520 },
       120,
     );
+    // Expand opens the chat; with the chat open, the bar has the status line.
+    await o(".framebar [data-frame-expand]").click();
+    await o("[data-panel]").waitFor();
+    await o(".framebar .fstat").waitFor();
     const first = await stage("1-read", ["writing", "wait", "wait"], "p.lead");
+    expect(first.status).toBe("Reading Customers.tsx");
     expect(first.side).toBe("below");
     // The row sits on top of the status line.
     expect(first.row[0]![1]).toBeLessThan(first.bar[1] + 12);

@@ -108,12 +108,13 @@ The agent writes the takes of an ask one after the other. You do not have to wai
 
 `[O] | [1] [2] [3]  ✕ ✓`
 
-- **[O]** is your code on disk. It works once a take is ready, and it is filled while the page shows the original.
+- **[O]** is your code on disk: a round toggle over the takes, not one of them. It works once a take is ready, and it turns orange while the page shows the original.
 - **[1] [2] [3]** are the takes, one tag for each take that you asked for. A dashed tag waits its turn. An orange tag with a small spinner on its corner is being written. A solid tag is ready: click it to show that take. The filled tag is the take that the page shows. A struck tag was skipped, or the run stopped before it. Point at a tag to read the take's name, or the agent's step while it is written.
 - A take is **ready** when the agent leaves its note. When a take becomes ready, its tag pulses once. When the run ends, every take with a change is ready.
 - Take 1 shows on the page from its first change. Later takes never take over the page: you switch when you want.
-- **✕ Skip** and **✓ Keep** act on the take that the page shows, once it is ready. Until then, they are not shown, but they keep their place. While the agent works, ✓ keeps that take and stops the rest of the run. ✕ skips only that take: the run goes on, and the page shows the next ready take, or the original. The agent cannot write into a take that you skipped.
-- Until the first take is ready, the bar shows the agent's step, such as "Reading ProjectCard.tsx", on a line of its own. The line sits on the side away from the element, so the tags do not move when it goes.
+- **✕ Skip** and **✓ Keep** act on the take that the page shows, once it is ready. Until then, they are dim. While the agent works, ✓ keeps that take and stops the rest of the run. ✕ skips only that take: the run goes on, and the page shows the next ready take, or the original. The agent cannot write into a take that you skipped.
+- Until the first take is ready, the bar shows the agent's step, such as "Reading ProjectCard.tsx", on a line of its own while the chat is open. The line sits on the side away from the element, so the tags do not move when it goes.
+- With the chat closed, as after a quick chat, the bar has no step line: point at the spinning tag to read the step. The expand icon at the end opens the full chat on that ask.
 - Press Escape on the bar to fold it into a small tag. Click the tag to open the bar again.
 
 ### Compare, keep or skip

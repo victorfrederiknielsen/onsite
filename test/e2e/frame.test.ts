@@ -89,9 +89,11 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     await o("textarea").fill("Two ideas for the heading");
     await o("[data-send]").click();
 
-    // While the run works: a moving frame on the heading, and the bar with the step on its own line (T-028).
+    // While the run works: a moving frame on the heading, and the bar (T-028). The chat is closed
+    // after a quick chat: the bar has expand and no status line.
     await o(".box.frame.working").first().waitFor();
-    await o(".framebar .fstat").waitFor();
+    await o(".framebar [data-frame-expand]").waitFor();
+    expect(await o(".framebar .fstat").count()).toBe(0);
     await sameLayout();
 
     // After the run: a still frame and the bar, on Take 1.
