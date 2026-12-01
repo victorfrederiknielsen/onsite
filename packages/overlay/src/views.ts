@@ -4,11 +4,11 @@
 // canvas ("Prototype") and the mock "Quiet panel" (T-029). Text from the
 // server goes in as text, never as HTML.
 
-import type { ChangedFile, Entry, TakeView } from "@onsite/core";
+import type { ChangedFile, Entry } from "@onsite/core";
 import { MAX_QUEUE, MAX_TAKES } from "@onsite/core";
 import { baseWords } from "./base.ts";
 import { altKey, h, isMac, svg } from "./dom.ts";
-import { chosenTake, showingOf, showsOriginal } from "./frames.ts";
+import { actTake, anyReady, chosenTake, showingOf, showsOriginal, type TakeTag, takeTags } from "./frames.ts";
 import { BAR_ICONS, ICONS, mark } from "./icons.ts";
 import type { Overlay } from "./overlay.ts";
 import { renderReply } from "./text.ts";
@@ -747,49 +747,66 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
   if (!run) return null;
   const open = o.openTakes();
   const takes = open.filter((t) => t.of === run);
-  // The run's skipped takes keep their place in the row.
-  const row = o.thread.takes
-    .filter((t) => t.of === run && (t.state === "open" || t.state === "skipped"))
-    .sort((a, b) => a.no - b.no);
   const runs = new Set(open.map((t) => t.of)).size;
   const asks = o.thread.entries.filter((e) => e.who === "person");
   const k = asks.findIndex((e) => e.id === run) + 1;
+  const ask = asks[k - 1];
   const showing = showingOf(o.thread);
-  const take = chosenTake(run, takes, showing, o.picked);
   const original = showsOriginal(takes, showing);
+  // The run that works still writes its takes: its tags carry T-028's states.
+  const working = run === o.thread.running;
+  const reply = o.thread.entries.find((e) => e.id === run && e.who === "agent");
+  const tags: TakeTag[] = ask ? takeTags(ask, o.thread, working, Boolean(reply?.stopped)) : [];
+  const ready = anyReady({ tags });
+  const chosen = chosenTake(run, takes, showing, o.picked);
+  // ✕ and ✓ act on the shown take once it is ready; after the run, on the chosen take.
+  const take = working ? actTake({ tags }, showing) : chosen;
+  const no = take?.no ?? chosen?.no ?? 0;
   const cover =
-    !original && take
+    !original && chosen
       ? coverNote(
-          take,
+          chosen,
           o.thread.takes,
           asks.map((e) => e.id),
         )
       : null;
-  // The run that works still writes its takes: they switch, but keep and skip wait.
-  const working = run === o.thread.running;
 
-  const tag = (t: TakeView) => {
-    const gone = t.state !== "open";
-    const stale = Boolean(t.stale?.length);
+  const tag = (t: TakeTag) => {
+    const x = t.take;
+    const id = x?.id ?? o.thread.takes.find((y) => y.of === run && y.no === t.no)?.id;
+    const on = t.state === "ready" && x !== undefined;
+    const stale = Boolean(x?.stale?.length);
     const name = takeName(t.no);
+    const why = t.state === "gone" ? (t.why ?? "skipped") : "";
+    const tip =
+      t.state === "wait"
+        ? [t.label ? `${name}: ${t.label}` : name, "waits"].join(" · ")
+        : t.state === "writing"
+          ? [t.label ? `${name}: ${t.label}` : name, t.step || "being written"].join(" · ")
+          : why
+            ? `${name} · ${why}`
+            : [x ? takeLabel(x, true) : name, x?.stopped ? "stopped" : "", stale ? STALE_TIP : ""]
+                .filter(Boolean)
+                .join(" · ");
     return h(
       "button",
       {
-        class: `ptag${gone ? " gone" : ""}${stale ? " stale" : ""}`,
+        class: ["ptag", t.state, stale ? "stale" : ""].filter(Boolean).join(" "),
         type: "button",
-        "aria-pressed": String(!gone && t.id === take?.id),
-        "aria-disabled": gone ? "true" : null,
-        "aria-label": gone ? `${name}, skipped` : stale ? `${name}, ${STALE_TIP.toLowerCase()}` : name,
-        "data-tip": gone
-          ? `${name} · skipped`
-          : [takeLabel(t, true), t.stopped ? "stopped" : "", stale ? STALE_TIP : ""].filter(Boolean).join(" · "),
+        "aria-pressed": String(Boolean(x && x.id === chosen?.id && t.state !== "gone")),
+        "aria-disabled": on ? null : "true",
+        "aria-label": why ? `${name}, ${why}` : stale ? `${name}, ${STALE_TIP.toLowerCase()}` : tip,
+        "data-tip": tip,
         // The take's note, when it has one, is the tooltip's second line (T-024).
-        "data-tip-more": gone ? null : (t.note ?? null),
-        "data-tip-key": `ptag-${t.id}`,
-        "data-take": t.id,
-        on: { click: () => !gone && void o.show(t.id) },
+        "data-tip-more": on ? (x?.note ?? null) : null,
+        "data-tip-key": `ptag-${run}-${t.no}`,
+        // A gone tag has no open take; it keeps its take's id, so it stays findable in its place.
+        ...(id ? { "data-take": id } : {}),
+        on: { click: () => on && void o.show(x.id) },
       },
       String(t.no),
+      // The spinner sits on the tag's corner: it never changes the tag's size (T-028).
+      t.state === "writing" ? h("span", { class: "spin", "aria-hidden": "true" }) : null,
     );
   };
 
@@ -806,57 +823,72 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
     h(
       "button",
       {
-        class: "ptag orig",
+        class: `ptag orig${ready ? "" : " wait"}`,
         type: "button",
-        "aria-pressed": String(original),
+        "aria-pressed": String(original && ready),
+        "aria-disabled": ready ? null : "true",
         "aria-label": "Original",
         "data-tip": "Original",
         "data-tip-keys": `${altKey()} O`,
-        "data-tip-more": original
-          ? `Your code on disk. Press to show ${take ? takeName(take.no).toLowerCase() : "the take"} again.`
-          : "Your code on disk",
+        "data-tip-more": !ready
+          ? "Works when the first take is ready"
+          : original
+            ? `Your code on disk. Press to show ${chosen ? takeName(chosen.no).toLowerCase() : "the take"} again.`
+            : "Your code on disk",
         "data-tip-key": "porig",
         "data-original": "",
-        on: { click: () => o.toggleOriginal(run) },
+        on: { click: () => ready && o.toggleOriginal(run) },
       },
       "O",
     ),
     h("span", { class: "psep", "aria-hidden": "true" }),
-    h("div", { class: `ptags${original ? " dim" : ""}`, role: "group", "aria-label": "Takes" }, row.map(tag)),
+    h("div", { class: `ptags${original ? " dim" : ""}`, role: "group", "aria-label": "Takes" }, tags.map(tag)),
     // A newer ask's take holds a file of this take: its version shows.
     cover
       ? h("span", { class: "covered", title: cover.title, "data-covered": "" }, svg(ICONS.layers), cover.text)
       : null,
     // A stale take cannot be kept: offer its ask again, on the new code.
-    take?.stale?.length
+    chosen?.stale?.length && !working
       ? h(
           "button",
           {
             class: "btn ghost",
             type: "button",
-            title: `Ask again on the new code. ${takeName(take.no)} was made on an older version of ${fileNames(take.stale)}.`,
+            title: `Ask again on the new code. ${takeName(chosen.no)} was made on an older version of ${fileNames(chosen.stale)}.`,
             "data-frame-again": "",
-            on: { click: () => void o.again(take) },
+            on: { click: () => void o.again(chosen) },
           },
           "Ask again",
         )
       : null,
     iconButton({
-      label: take ? `Skip take ${take.no}` : "Skip",
-      more: !take ? "No take to skip" : working ? "Waits until the run ends" : undefined,
+      label: no ? `Skip take ${no}` : "Skip",
+      more: !take
+        ? working
+          ? "Works when the shown take is ready"
+          : "No take to skip"
+        : working
+          ? "The run goes on"
+          : undefined,
       icon: BAR_ICONS.skip,
       cls: "pskip",
       hook: "data-frame-skip",
-      off: !take || working,
+      off: !take,
       click: () => take && void o.skip(take),
     }),
     iconButton({
-      label: take ? `Keep take ${take.no}` : "Keep",
-      more: !take ? "No take to keep" : working ? "Waits until the run ends" : undefined,
+      label: no ? `Keep take ${no}` : "Keep",
+      more: !take
+        ? working
+          ? "Works when the shown take is ready"
+          : "No take to keep"
+        : working
+          ? "Keep it and stop the rest"
+          : undefined,
       icon: BAR_ICONS.keep,
       cls: "go pkeep",
       hook: "data-frame-keep",
-      off: !take || working,
+      off: !take,
       click: () => take && void o.keep(take),
     }),
   );

@@ -199,4 +199,37 @@ describe("workspace", () => {
     });
     await expect(ws.note(1, IDEA)).rejects.toThrow("disk full");
   });
+
+  it("refuses a write or a note into a take that the person skipped, and logs nothing (T-028)", async () => {
+    const a = makeApp();
+    done = a.done;
+    const wrote: LogPayloads["wrote"][] = [];
+    const notes: LogPayloads["noted"][] = [];
+    const skipped = new Set<number>();
+    const ws = new TakeWorkspace({
+      scope: createScope(a.dir),
+      run: "r1",
+      count: 2,
+      record: (p) => wrote.push(p),
+      step: () => {},
+      note: (p) => notes.push(p),
+      skipped: (n) => skipped.has(n),
+    });
+    await ws.write("src/App.tsx", "one\n", 1);
+    skipped.add(1);
+    await expect(ws.write("src/App.tsx", "two\n", 1)).rejects.toMatchObject({
+      code: "not_open",
+      message: expect.stringContaining("the person skipped take 1"),
+    });
+    await expect(ws.edit("src/App.tsx", "one", "two", 1)).rejects.toMatchObject({ code: "not_open" });
+    await expect(ws.note(1, IDEA)).rejects.toMatchObject({ code: "not_open" });
+    // The other take goes on.
+    await ws.write("src/App.tsx", "three\n", 2);
+    expect(wrote.map((w) => [w.n, w.content])).toEqual([
+      [1, "one\n"],
+      [2, "three\n"],
+    ]);
+    expect(notes).toEqual([]);
+    expect(readApp(a.dir, "src/App.tsx")).toBe(ORIG);
+  });
 });

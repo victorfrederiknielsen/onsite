@@ -31,6 +31,8 @@ export interface App {
   server: ViteDevServer;
   /** Sets the fake agent's script for the next ask. */
   script(s: Script): void;
+  /** The fake agent: a test opens the gates of its script (T-028). */
+  agent: FakeAgent;
   close(): Promise<void>;
 }
 
@@ -52,7 +54,8 @@ export async function startApp(
   // Changes the copy before the server starts, such as to add a package to its node_modules.
   opts.prepare?.(root);
   let next: Script = { steps: [] };
-  const core = await createCore({ root, agent: new FakeAgent(() => next), makeTools: createTools });
+  const agent = new FakeAgent(() => next);
+  const core = await createCore({ root, agent, makeTools: createTools });
   const server = await createServer({
     root,
     configFile: false,
@@ -71,6 +74,7 @@ export async function startApp(
     script: (s) => {
       next = s;
     },
+    agent,
     async close() {
       await server.close();
       rmSync(root, { recursive: true, force: true });

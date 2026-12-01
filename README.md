@@ -69,7 +69,7 @@ The chat is one round box. Its buttons show only an icon: takes, **Pin as commen
 
 The quick chat sits just under the element, or above it when there is no room below. With two or more elements, or a comment you added to the ask, their chips ride on a tab that joins the element's outline. Choose × on a chip to leave it out.
 
-A frame on the element shows each step while the agent works. For more room, open the quick chat in the full chat with <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧ Shift</kbd> + <kbd>Enter</kbd>, or tap <kbd>⌥</kbd> twice. Your draft and selection come along. <kbd>Esc</kbd> or a click outside closes the quick chat; the draft stays. With the panel open, <kbd>⌥</kbd>-click adds elements to the panel.
+A frame on the element carries the ask's bar from the moment you send it (see [Look at each take as it lands](#look-at-each-take-as-it-lands)). For more room, open the quick chat in the full chat with <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧ Shift</kbd> + <kbd>Enter</kbd>, or tap <kbd>⌥</kbd> twice. Your draft and selection come along. <kbd>Esc</kbd> or a click outside closes the quick chat; the draft stays. With the panel open, <kbd>⌥</kbd>-click adds elements to the panel.
 
 ### The panel
 
@@ -99,7 +99,22 @@ Ask while a run works, and the new ask waits in a queue: the Send button turns i
 
 - A waiting element shows a faint dashed frame and its place, such as "Queued · next". Choose × on the frame, or **Cancel** in the chat, to cancel it.
 - While a run works, you can still switch, keep and skip the takes of other asks. A keep waits only for a file that the working run has read or written.
+- You can keep or skip a ready take of the run that works: a keep stops that run first, and the next ask in the queue starts after the keep.
 - **Stop** ends only the run that works. The next ask then starts.
+
+### Look at each take as it lands
+
+The agent writes the takes of an ask one after the other. You do not have to wait for the last one. The frame's bar is there from the start, and it does not change size while the agent works:
+
+`[O] | [1] [2] [3]  ✕ ✓`
+
+- **[O]** is your code on disk. It works once a take is ready, and it is filled while the page shows the original.
+- **[1] [2] [3]** are the takes, one tag for each take that you asked for. A dashed tag waits its turn. An orange tag with a small spinner on its corner is being written. A solid tag is ready: click it to show that take. The filled tag is the take that the page shows. A struck tag was skipped, or the run stopped before it. Point at a tag to read the take's name, or the agent's step while it is written.
+- A take is **ready** when the agent leaves its note. When a take becomes ready, its tag pulses once. When the run ends, every take with a change is ready.
+- Take 1 shows on the page from its first change. Later takes never take over the page: you switch when you want.
+- **✕ Skip** and **✓ Keep** act on the take that the page shows, once it is ready. While the agent works, ✓ keeps that take and stops the rest of the run. ✕ skips only that take: the run goes on, and the page shows the next ready take, or the original. The agent cannot write into a take that you skipped.
+- Until the first take is ready, the bar shows the agent's step, such as "Reading ProjectCard.tsx", on a line of its own. The line sits on the side away from the element, so the tags do not move when it goes.
+- The eye icon at the end hides the frame. Its takes stay open in the chat's take bar.
 
 ### Compare, keep or skip
 
@@ -174,9 +189,10 @@ The base is saved for your project in `.onsite/prefs.json` and applies to every 
 | Hold <kbd>⌥</kbd> | Show what the takes changed |
 | <kbd>⇧</kbd> + arrow key | Move Onsite to the next corner or middle (Onsite button, or a part of the panel's header, focused) |
 | Right-click the Onsite button, or **⋯** | Open the menu: Changes, Export, Show the original everywhere, Skills, Presets, Settings, Hide icon |
-| <kbd>←</kbd> / <kbd>→</kbd> on a frame's bar | Switch between the takes |
+| <kbd>←</kbd> / <kbd>→</kbd> on a frame's bar | Switch between the ready takes |
 | <kbd>O</kbd> on a frame's bar | Show the original, or go back to the chosen take |
-| <kbd>Enter</kbd> on a frame's bar | Keep the chosen take |
+| <kbd>⌥</kbd> + <kbd>O</kbd> | Show the original for the open bar's ask, or go back to its take. Works anywhere on the page and in Onsite's chat, but not in your app's own text fields, where it types as usual |
+| <kbd>Enter</kbd> on a frame's bar | Keep the shown take, once it is ready |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Send, or Queue while a run works |
 | <kbd>⌥</kbd> + <kbd>Enter</kbd> | Pin the chat's text as a comment on the selected element |
 | <kbd>Tab</kbd> in the panel | Move to the panel's icons and the chat's buttons; each one shows its name and keys |

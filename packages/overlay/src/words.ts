@@ -68,6 +68,54 @@ export function takeRef(t: TakeView, list: TakeView[], asks: string[]): string {
 /** The tooltip word of a stale take: its files changed on disk after it was made (T-014). */
 export const STALE_TIP = "Older code";
 
+// ─── The bar of a run (T-028) ───────────────────────────────────────────
+
+/**
+ * The first line of a take tag's tooltip, also its aria-label. Ready:
+ * "Take 2 · a ring". Being written: the step, such as "Writing take 2 ·
+ * Card.tsx", or "Take 2 · Reading Card.tsx". Waiting: "Take 3 · a bigger
+ * title · waits its turn". Gone: "Take 2 · skipped".
+ */
+export function tagTip(
+  no: number,
+  state: "wait" | "writing" | "ready" | "gone",
+  opts: { label?: string; step?: string; why?: string; stopped?: boolean; stale?: boolean } = {},
+): string {
+  const name = takeName(no);
+  const label = opts.label ? ` · ${opts.label}` : "";
+  if (state === "writing" && opts.step) {
+    return opts.step.startsWith(`Writing take ${no} `) ? opts.step : `${name} · ${opts.step}`;
+  }
+  if (state === "gone") return `${name} · ${opts.why ?? "stopped"}`;
+  if (state === "wait") return `${name}${label} · waits its turn`;
+  if (state === "writing") return `${name}${label} · being written`;
+  return [`${name}${label}`, opts.stopped ? "stopped" : "", opts.stale ? STALE_TIP : ""].filter(Boolean).join(" · ");
+}
+
+/** What [O] on the bar says: what it shows, and its key. Off until a take is ready. */
+export function originalTip(ready: boolean, pressed: boolean, back: string, key: string): string {
+  if (!ready) return "Original · it works once a take is ready";
+  return pressed
+    ? `Showing your code as it is on disk. Press to show ${back} again · ${key}`
+    : `Original: your code as it is on disk · ${key}`;
+}
+
+/** Why ✕ or ✓ is off: the page shows the original, or the shown take is not ready yet. */
+const offTip = (verb: string, no: number, original: boolean) =>
+  original || no === 0 ? `Show a ready take to ${verb} it` : `Take ${no} is not ready yet`;
+
+/** What ✓ on the bar says: what it keeps, and that it stops the run while the run works. */
+export function keepTip(no: number, on: boolean, running: boolean, original: boolean): string {
+  if (!on) return offTip("keep", no, original);
+  return running ? `Keep take ${no} and stop the rest` : `Keep take ${no}: write it to your files`;
+}
+
+/** What ✕ on the bar says: what it skips, and that the run goes on while it works. */
+export function skipTip(no: number, on: boolean, running: boolean, original: boolean): string {
+  if (!on) return offTip("skip", no, original);
+  return running ? `Skip take ${no}. The run goes on.` : `Skip take ${no}. No file changes.`;
+}
+
 /** The question before the overlay shows a stale take: "Take 2 was made on an older version of styles.css. Showing it may break the page." */
 export function staleQuestion(t: TakeView): string {
   return `${takeName(t.no)} was made on an older version of ${fileNames(t.stale ?? [])}. Showing it may break the page.`;

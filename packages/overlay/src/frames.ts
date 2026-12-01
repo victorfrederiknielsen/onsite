@@ -1,16 +1,51 @@
 // The frame of a run (T-012): the elements that a run works on carry a
 // frame on the page while it works and after it, as long as one of its
-// takes is open. While the run works, the frame's border moves and a tag
-// names the current step. After the run, one bar on the main element
-// switches between Original and the run's takes, keeps or skips the shown
-// take, and hides the frame. This file holds the model and the views; the
-// page layer (layer.ts) finds the elements and draws the frames.
+// takes is open. From the ask to the end, one bar on the main element
+// holds Original as [O], one tag per take, and Skip and Keep as icons
+// (T-028). Only the states change while the run works: a take's tag is
+// off until the agent notes the take, then it shows, keeps or skips it.
+// This file holds the model and the views; the page layer (layer.ts)
+// finds the elements and draws the frames.
 
-import type { AltMarks, Marks, RunId, StepView, TakeId, TakeView, ThreadState } from "@onsite/core";
+import type { AltMarks, Entry, Marks, RunId, StepView, TakeId, TakeView, ThreadState } from "@onsite/core";
 import type { Box, Viewport } from "./dock.ts";
-import { h, svg } from "./dom.ts";
-import { ICONS, mark } from "./icons.ts";
-import { baseName, coverNote, fileNames, queuedTag, STALE_TIP, takeLabel, takeName, takesName } from "./words.ts";
+import { altKey, h, svg } from "./dom.ts";
+import { ICONS } from "./icons.ts";
+import {
+  baseName,
+  coverNote,
+  fileNames,
+  keepTip,
+  originalTip,
+  queuedTag,
+  skipTip,
+  tagTip,
+  takeLabel,
+  takeName,
+  takesName,
+} from "./words.ts";
+
+/**
+ * The state of a take's tag on the bar (T-028). wait: the agent has not
+ * started it. writing: the agent writes it now. ready: it can show, keep
+ * or skip. gone: it was skipped, or it never got a write before the run
+ * ended. The tag of the take that the page shows is also pressed.
+ */
+export type TagState = "wait" | "writing" | "ready" | "gone";
+
+/** One take's tag on a run's bar: one for each take that the ask asked for. */
+export interface TakeTag {
+  no: number;
+  state: TagState;
+  /** The open take, once it has a write. */
+  take?: TakeView;
+  /** The take's concept from its "Take N: …" line, also from the reply so far. */
+  label?: string;
+  /** Why a gone tag is off, such as "skipped" or "stopped". */
+  why?: string;
+  /** The agent's step, on the tag being written, when the step is not a write into another take. */
+  step?: string;
+}
 
 /** One run that shows a frame. */
 export interface FrameRun {
@@ -21,11 +56,22 @@ export interface FrameRun {
   queued: number;
   /** The run's open takes, by number. */
   takes: TakeView[];
+  /** One tag for each take that the ask asked for, by number (T-028). */
+  tags: TakeTag[];
   /** The stamps of the elements that the person selected for the ask. */
   selected: string[];
-  /** The tag's text while the run works, such as "Editing ProjectCard.tsx". */
+  /** The current step while the run works, such as "Reading ProjectCard.tsx". */
   step: string;
 }
+
+/**
+ * True when a take is ready (T-028): the person can look at it, keep it or
+ * skip it. While its run works, a take is ready once the agent noted it;
+ * after the run, every take is. The same rule as the core's takeReady
+ * (core/src/fold.ts): the overlay gets only the core's contracts.
+ */
+export const isReady = (t: Pick<TakeView, "of" | "note">, running: RunId | ""): boolean =>
+  t.of !== running || t.note !== undefined;
 
 /**
  * The runs that show a frame, oldest first: a run that works, an ask that
@@ -40,11 +86,13 @@ export function frameRuns(t: ThreadState, hidden: ReadonlySet<RunId>): FrameRun[
     const queued = (t.queue?.indexOf(e.id) ?? -1) + 1;
     const takes = t.takes.filter((x) => x.of === e.id && x.state === "open").sort((a, b) => a.no - b.no);
     if (!running && !queued && takes.length === 0) continue;
+    const reply = t.entries.find((x) => x.id === e.id && x.who === "agent");
     out.push({
       run: e.id,
       running,
       queued,
       takes,
+      tags: takeTags(e, t, running, Boolean(reply?.stopped)),
       selected: (e.selection ?? []).map((s) => s.src).filter(Boolean),
       step: stepTag(e.steps, e.kind === "takes"),
     });
@@ -52,14 +100,58 @@ export function frameRuns(t: ThreadState, hidden: ReadonlySet<RunId>): FrameRun[
   return out;
 }
 
-/** The current step of a run as a short tag: "Reading ProjectCard.tsx", "Editing styles.css · Take 2". */
+/**
+ * The tags of an ask's takes (T-028). The ask's count gives the number of
+ * tags; a take with a higher number adds one, as in a log before T-028.
+ * While the run works, the tags take their names from the reply so far
+ * (ThreadState.live.labels), and the take being written is the one that
+ * the last write went into, while that take is not ready; else the first
+ * take that is neither ready nor gone.
+ */
+export function takeTags(ask: Entry, t: ThreadState, running: boolean, stopped: boolean): TakeTag[] {
+  const all = t.takes.filter((x) => x.of === ask.id);
+  const count = Math.max(ask.count ?? 1, ...all.map((x) => x.no));
+  const names = running && t.live?.run === ask.id ? (t.live.labels ?? []) : [];
+  const tags: TakeTag[] = [];
+  for (let no = 1; no <= count; no++) {
+    const take = all.find((x) => x.no === no);
+    const label = take?.label || names[no - 1];
+    const tag: TakeTag = { no, state: "wait", ...(label ? { label } : {}) };
+    if (take && take.state !== "open") {
+      tag.state = "gone";
+      tag.why = take.state === "aside" ? "set aside" : take.state;
+    } else if (take && isReady(take, t.running)) {
+      tag.state = "ready";
+      tag.take = take;
+    } else if (take) {
+      tag.take = take;
+    } else if (!running) {
+      tag.state = "gone";
+      tag.why = stopped ? "stopped" : "not made";
+    }
+    tags.push(tag);
+  }
+  if (running) {
+    const last = ask.steps?.findLast((s) => s.take !== undefined)?.take;
+    const open = (x: TakeTag | undefined) => x !== undefined && x.state === "wait";
+    const at = open(tags[(last ?? 0) - 1]) ? tags[last! - 1] : tags.find(open);
+    if (at) {
+      at.state = "writing";
+      // A write into another take, such as the last write of the take just noted, is not this tag's step.
+      const take = ask.steps?.at(-1)?.take;
+      if (take === undefined || take === at.no) at.step = stepTag(ask.steps, count > 1);
+    }
+  }
+  return tags;
+}
+
+/** The current step of a run as a short tag: "Reading ProjectCard.tsx", "Writing take 2 · styles.css". */
 export function stepTag(steps: StepView[] | undefined, manyTakes: boolean): string {
   const s = steps?.at(-1);
   if (!s) return "Working…";
   if (s.tool === "src_read") return `Reading ${baseName(s.path)}`;
   if (s.tool === "src_list") return `Looking through ${s.path || "the source folder"}`;
-  const take = manyTakes && s.take ? ` · ${takeName(s.take)}` : "";
-  return `Editing ${baseName(s.path)}${take}`;
+  return manyTakes && s.take ? `Writing take ${s.take} · ${baseName(s.path)}` : `Writing ${baseName(s.path)}`;
 }
 
 /** True when a take belongs to a run: by the take's `of`, or by its ID, which is `${run}-${n}`. */
@@ -110,39 +202,45 @@ export function addMarks(into: Marks, from: Partial<Marks>) {
 
 /**
  * The run whose bar is open: the run the person opened, else the newest
- * run when its work is done. `chosen` is "" when the person closed every
- * bar, and undefined when they chose nothing since the last ask.
+ * run that works or is done (T-028: a run has its bar from the ask on).
+ * An ask that waits in the queue shows a tag. `chosen` is "" when the
+ * person closed every bar, and undefined when they chose nothing since
+ * the last ask.
  */
 export function barRun(frames: FrameRun[], chosen: RunId | "" | undefined): RunId | "" {
   if (chosen === "") return "";
-  // Only a finished run has a bar: a run that works or waits shows a tag.
-  const done = frames.filter((f) => !f.running && !f.queued);
-  if (chosen && done.some((f) => f.run === chosen)) return chosen;
-  // The newest run works: it shows its tag, and older bars stay closed.
-  if (frames.findLast((f) => !f.queued)?.running) return "";
-  return done.at(-1)?.run ?? "";
+  const started = frames.filter((f) => !f.queued);
+  if (chosen && started.some((f) => f.run === chosen)) return chosen;
+  return started.at(-1)?.run ?? "";
 }
 
 /** The space between the element and the bar or the tag, and between them and the viewport's edge, in pixels. */
 export const BAR_GAP = 8;
+
+/** Where a bar or a tag sits next to its element. */
+export type BarSide = "above" | "below" | "left" | "right" | "inside";
 
 /**
  * Where the bar or the tag sits for an element's box, so it never covers
  * the element's content: above it when there is room, else below it, else
  * outside its left or right side, lined up with its top. Only when none
  * fits does it go inside, at the bottom edge: the top of a drawer or card
- * holds its title and close button. It stays inside the viewport.
+ * holds its title and close button. It stays inside the viewport. With
+ * `prefer` above or below, that side comes first when it fits, so a bar
+ * whose status line goes does not jump to the other side (T-028).
  */
 export function barSpot(
   el: Box,
   size: { w: number; h: number },
   v: Viewport,
-): { left: number; top: number; side: "above" | "below" | "left" | "right" | "inside" } {
+  prefer?: BarSide,
+): { left: number; top: number; side: BarSide } {
   const g = BAR_GAP;
   const left = Math.max(g, Math.min(el.left, v.w - size.w - g));
   const above = el.top - g - size.h;
-  if (above >= g) return { left, top: above, side: "above" };
   const below = el.top + el.height + g;
+  if (prefer === "below" && below + size.h <= v.h - g) return { left, top: below, side: "below" };
+  if (above >= g) return { left, top: above, side: "above" };
   if (below + size.h <= v.h - g) return { left, top: below, side: "below" };
   const top = Math.max(g, Math.min(el.top + g, v.h - size.h - g));
   const outLeft = el.left - g - size.w;
@@ -374,159 +472,189 @@ export function renderFoldTag(f: FrameRun, act: FrameActions): HTMLElement {
   );
 }
 
+/** True when one of the run's takes is ready: [O] works from then on (T-028). */
+export const anyReady = (f: Pick<FrameRun, "tags">) => f.tags.some((t) => t.state === "ready");
+
+/** The take that the run shows, when its tag is ready: what ✕, ✓ and Enter act on (T-028). */
+export function actTake(f: Pick<FrameRun, "tags">, showing: readonly TakeId[]): TakeView | undefined {
+  return f.tags.find((t) => t.state === "ready" && t.take && showing.includes(t.take.id))?.take;
+}
+
+/** The ready takes of a run, by number: what Left and Right move between on the bar (T-028). */
+export const readyTakes = (f: Pick<FrameRun, "tags">): TakeView[] =>
+  f.tags.flatMap((t) => (t.state === "ready" && t.take ? [t.take] : []));
+
+/** ⌥O on a Mac, Alt+O elsewhere: the key of [O]. */
+const originalKey = () => (altKey() === "⌥" ? "⌥O" : "Alt+O");
+
 /**
- * The bar of a finished run: an Original toggle, the run's takes as 1, 2,
- * 3, Keep and Skip for the chosen take, and × to hide the frame. Original
- * is apart from the takes: it shows the code on disk, and a second press
- * goes back to the chosen take, so the person can compare any take with
- * the original. While the overlay waits for the server, the bar is
+ * The bar of a run (T-028), the same from the ask to the end: [O] for the
+ * original, a thin divider, one tag per take, then ✕ Skip and ✓ Keep as
+ * plain icons, and the hide icon. Nothing in it comes or goes while the
+ * run works; only the states change. Until the first take is ready, the
+ * agent's step shows on its own line, which never changes the bar's
+ * width: the layer puts the line on the side away from the element, so
+ * the row of tags stays in place. [O] shows the code on disk, and a second
+ * press goes back to the chosen take. ✕ and ✓ act on the shown take once
+ * it is ready. While the overlay waits for the server, the bar is
  * aria-busy and its controls do nothing (the overlay's actions check
- * that). Nothing fades, so a switch does not flicker, and the focus stays
- * on the control.
+ * that). `pulses` holds the time since each newly ready take became
+ * ready, in milliseconds: its tag pulses once.
  */
-export function renderFrameBar(f: FrameRun, view: SwitchView, busy: boolean, act: FrameActions): HTMLElement {
+export function renderFrameBar(
+  f: FrameRun,
+  view: SwitchView,
+  busy: boolean,
+  act: FrameActions,
+  pulses: ReadonlyMap<TakeId, number> = new Map(),
+): HTMLElement {
+  const original = showsOriginal(f.takes, view.showing);
+  const ready = anyReady(f);
+  // A take was ready once: a take skipped while the run works was ready then. The status line
+  // does not come back, and [O] stays solid, after the person skips the only ready take.
+  const begun = ready || f.tags.some((t) => t.why === "skipped");
+  const chosen = chosenTake(f.run, f.takes, view.showing, view.picked);
+  const shown = actTake(f, view.showing);
+  const no = shown?.no ?? chosen?.no ?? 0;
+  const cover = !original && chosen ? coverNote(chosen, view.all, view.asks) : null;
+  const key = originalKey();
+  const tag = (t: TakeTag) => {
+    const take = t.take;
+    const on = t.state === "ready" && take !== undefined;
+    const pressed = Boolean(take && view.showing.includes(take.id));
+    const name = tagTip(t.no, t.state, {
+      ...(t.label ? { label: t.label } : {}),
+      ...(t.step ? { step: t.step } : {}),
+      ...(t.why ? { why: t.why } : {}),
+      stopped: Boolean(take?.stopped),
+      stale: Boolean(take?.stale?.length),
+    });
+    const pulse = take ? pulses.get(take.id) : undefined;
+    const cls = [
+      "ftag",
+      t.state,
+      take?.stale?.length ? "stale" : "",
+      // While the page shows the original, the chosen take keeps a quiet mark: [O] goes back to it.
+      original && ready && take && take.id === chosen?.id ? "chosen" : "",
+      pulse !== undefined ? "pulse" : "",
+    ];
+    return h(
+      "button",
+      {
+        class: cls.filter(Boolean).join(" "),
+        type: "button",
+        "aria-pressed": String(pressed),
+        "aria-disabled": on ? null : "true",
+        "aria-label": name,
+        // The take's note, when it has one, goes on its own line (T-024).
+        title: [name, on ? (take?.note ?? "") : ""].filter(Boolean).join("\n"),
+        style: pulse !== undefined ? `animation-delay:-${Math.round(pulse)}ms` : null,
+        "data-fkey": `tag:${f.run}:${t.no}`,
+        "data-tag": String(t.no),
+        ...(take ? { "data-take": take.id } : {}),
+        on: { click: () => on && act.show(take.id) },
+      },
+      String(t.no),
+      // The spinner sits on the tag's corner: it never changes the tag's size.
+      t.state === "writing" ? h("span", { class: "spin", "aria-hidden": "true" }) : null,
+    );
+  };
+  const icon = (kind: "skip" | "keep") => {
+    const tip = (kind === "skip" ? skipTip : keepTip)(no, Boolean(shown), f.running, original);
+    return h(
+      "button",
+      {
+        class: `fib ${kind}`,
+        type: "button",
+        "aria-disabled": shown ? null : "true",
+        "aria-label": no ? `${kind === "skip" ? "Skip" : "Keep"} take ${no}` : kind === "skip" ? "Skip" : "Keep",
+        ...(kind === "keep" ? { "aria-keyshortcuts": "Enter" } : {}),
+        title: tip,
+        "data-fkey": `${kind}:f:${f.run}`,
+        [`data-frame-${kind}`]: "",
+        on: { click: () => shown && (kind === "skip" ? act.skip(shown) : act.keep(shown)) },
+      },
+      svg(kind === "skip" ? ICONS.skip : ICONS.check),
+    );
+  };
   return h(
     "div",
     {
       class: "framebar",
       role: "toolbar",
       tabindex: 0,
-      "aria-label": `${f.takes.length > 1 ? "Takes" : "Take"} of this change. Left and Right switch takes, O shows the original, Enter keeps, Escape closes.`,
+      "aria-label": `${f.tags.length > 1 ? "Takes" : "Take"} of this change. Left and Right switch takes, O or ${key} shows the original, Enter keeps, Escape closes.`,
       "data-framebar": f.run,
       "aria-busy": busy ? "true" : null,
       "data-fkey": `bar:${f.run}`,
     },
-    h("span", { class: "framemark", "aria-hidden": "true" }, svg(mark(14, 3.2))),
-    renderTakeSwitch(f.run, f.takes, view, act, `f:${f.run}`),
-    h(
-      "button",
-      {
-        class: "btn ghost icon",
-        type: "button",
-        "aria-label": "Hide this frame. The takes stay open.",
-        title: "Hide this frame. The takes stay open.",
-        "data-fkey": `hide:${f.run}`,
-        "data-frame-hide": "",
-        on: { click: () => act.hideFrame(f.run) },
-      },
-      "×",
-    ),
-  );
-}
-
-/**
- * The switch of a run's takes, in the frame's bar and in the panel: the
- * Original toggle, the takes as 1, 2, 3, then Skip and Keep for the chosen
- * take. While the run shows the original, the chosen take stays marked, so
- * the person sees what Original toggles back to and what Keep writes. Each
- * run has its own Original (T-019). When a newer ask's shown take holds a
- * file of the chosen take, a note names that ask.
- */
-export function renderTakeSwitch(
-  run: RunId,
-  takes: TakeView[],
-  view: SwitchView,
-  act: FrameActions,
-  key: string,
-): DocumentFragment {
-  const take = chosenTake(run, takes, view.showing, view.picked);
-  const original = showsOriginal(takes, view.showing);
-  const cover = !original && take ? coverNote(take, view.all, view.asks) : null;
-  const out = document.createDocumentFragment();
-  out.append(
-    h(
-      "button",
-      {
-        class: "btn origin",
-        type: "button",
-        "aria-pressed": String(original),
-        title: original
-          ? `Showing your code as it is on disk. Press to show ${take ? takeName(take.no) : "the take"} again.`
-          : "Show your code as it is on disk",
-        "data-fkey": `orig:${key}`,
-        "data-original": "",
-        on: { click: () => act.toggleOriginal(run) },
-      },
-      "Original",
-    ),
+    // The agent's step on its own line, until the first take is ready.
+    f.running && !begun
+      ? h(
+          "div",
+          { class: "fstat", role: "status", "data-fstat": "" },
+          h("span", { class: "spin", "aria-hidden": "true" }),
+          h("span", { class: "fstt" }, f.step),
+        )
+      : null,
     h(
       "div",
-      { class: `seg${original ? " dim" : ""}`, role: "group", "aria-label": "Takes" },
-      takes.map((t) =>
-        h(
-          "button",
-          {
-            type: "button",
-            // A stale take is muted: its files changed on disk after it was made.
-            ...(t.stale?.length ? { class: "stale" } : {}),
-            "aria-pressed": String(t.id === take?.id),
-            "aria-label": t.stale?.length ? `${takeName(t.no)}, ${STALE_TIP.toLowerCase()}` : takeName(t.no),
-            // The take's note, when it has one, goes on its own line (T-024).
-            title: [
-              [takeLabel(t, true), t.stopped ? "stopped" : "", t.stale?.length ? STALE_TIP : ""]
-                .filter(Boolean)
-                .join(" · "),
-              t.note ?? "",
-            ]
-              .filter(Boolean)
-              .join("\n"),
-            "data-fkey": `seg:${key}:${t.id}`,
-            "data-take": t.id,
-            on: { click: () => act.show(t.id) },
-          },
-          String(t.no),
-        ),
+      { class: "frow" },
+      h(
+        "button",
+        {
+          class: `ftag forig${begun ? "" : " wait"}`,
+          type: "button",
+          "aria-pressed": String(original && begun),
+          "aria-disabled": ready ? null : "true",
+          "aria-keyshortcuts": "Alt+O",
+          "aria-label": "Original",
+          title: originalTip(ready, original, chosen ? takeName(chosen.no) : "the take", key),
+          "data-fkey": `orig:f:${f.run}`,
+          "data-original": "",
+          on: { click: () => ready && act.toggleOriginal(f.run) },
+        },
+        "O",
       ),
-    ),
-    // A newer ask's take holds a file of this take: its version shows.
-    ...(cover
-      ? [h("span", { class: "covered", title: cover.title, "data-covered": "" }, svg(ICONS.layers), cover.text)]
-      : []),
-    // A stale take cannot be kept: offer its asks again, on the new code.
-    ...(take?.stale?.length
-      ? [
-          h(
+      h("span", { class: "fsep", "aria-hidden": "true" }),
+      f.tags.map(tag),
+      // A newer ask's take holds a file of this take: its version shows.
+      cover
+        ? h("span", { class: "covered", title: cover.title, "data-covered": "" }, svg(ICONS.layers), cover.text)
+        : null,
+      // A stale take cannot be kept: offer its asks again, on the new code.
+      chosen?.stale?.length && !f.running
+        ? h(
             "button",
             {
-              class: "btn ghost",
+              class: "btn ghost again",
               type: "button",
-              title: `Ask again on the new code. ${takeName(take.no)} was made on an older version of ${fileNames(take.stale)}.`,
-              "data-fkey": `again:${key}`,
+              title: `Ask again on the new code. ${takeName(chosen.no)} was made on an older version of ${fileNames(chosen.stale)}.`,
+              "data-fkey": `again:f:${f.run}`,
               "data-frame-again": "",
-              on: { click: () => act.again(take) },
+              on: { click: () => act.again(chosen) },
             },
             "Ask again",
-          ),
-        ]
-      : []),
-    h(
-      "button",
-      {
-        class: "btn ghost",
-        type: "button",
-        "aria-disabled": take ? null : "true",
-        title: take ? `Drop ${takeName(take.no)}. No file changes.` : "No take to skip",
-        "data-fkey": `skip:${key}`,
-        "data-frame-skip": "",
-        on: { click: () => take && act.skip(take) },
-      },
-      "Skip",
-    ),
-    h(
-      "button",
-      {
-        class: "btn primary",
-        type: "button",
-        "aria-disabled": take ? null : "true",
-        title: take ? `Write ${takeName(take.no)} to your files` : "No take to keep",
-        "data-fkey": `keep:${key}`,
-        "data-frame-keep": "",
-        on: { click: () => take && act.keep(take) },
-      },
-      take && takes.length > 1 ? `Keep ${take.no}` : "Keep",
+          )
+        : null,
+      icon("skip"),
+      icon("keep"),
+      h("span", { class: "fsep", "aria-hidden": "true" }),
+      h(
+        "button",
+        {
+          class: "fib hide",
+          type: "button",
+          "aria-label": "Hide this frame. The takes stay open.",
+          title: "Hide this frame. The takes stay open.",
+          "data-fkey": `hide:${f.run}`,
+          "data-frame-hide": "",
+          on: { click: () => act.hideFrame(f.run) },
+        },
+        svg(ICONS.hide),
+      ),
     ),
   );
-  return out;
 }
 
 // ─── The note of a take (T-024) ─────────────────────────────────────────

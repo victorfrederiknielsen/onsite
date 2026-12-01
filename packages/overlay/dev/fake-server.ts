@@ -79,6 +79,9 @@ export const FAKE_NOTES: readonly string[] = [
   "A bigger title on the Projects page makes the page easier to scan, so each card reads as part of one list.",
 ];
 
+/** The concept of each take of a scripted run, from its "Take N: …" line. */
+export const FAKE_LABELS: readonly string[] = ["a budget bar", "a ring with the amount left", "a bigger title"];
+
 const DOCKS: readonly DockAnchor[] = [
   "top-left",
   "top-center",
@@ -190,6 +193,9 @@ export class FakeOnsite {
   private readonly counts = new Map<string, number>();
   /** The take that each run shows, in the order of the switches, as the core's fold holds it (T-019). */
   private readonly shownByRun = new Map<string, string>();
+  /** The gates that hold a scripted run, and the run that waits at one (T-028). */
+  private readonly held = new Set<string>();
+  private waiting: { gate: string; go: () => void } | null = null;
 
   constructor(
     private readonly send: <E extends WsEventName>(event: E, data: WsEvents[E]) => void,
@@ -280,6 +286,7 @@ export class FakeOnsite {
         text: req.message,
         selection: req.context.selection,
         steps: [],
+        ...(count > 1 ? { count } : {}),
         ...(req.comments?.length ? { comments: req.comments } : {}),
       });
       if (queued) {
@@ -513,6 +520,11 @@ export class FakeOnsite {
     },
   };
 
+  /** True when a take is ready, by the core's rule (takeReady): noted, or its run no longer works (T-028). */
+  private ready(t: TakeView) {
+    return t.of !== this.state.running || t.note !== undefined;
+  }
+
   private open(take: string) {
     return this.state.takes.some((t) => t.id === take && t.state === "open");
   }
@@ -521,9 +533,36 @@ export class FakeOnsite {
     return this.state.takes.find((t) => t.id === take)?.files.map((f) => f.path) ?? [];
   }
 
+  /**
+   * A keep or a skip. While the take's run works, only a ready take: a keep
+   * stops the run first; a skip lets the run go on, and the run shows its
+   * next ready take, as in the core (T-028).
+   */
   private change(kind: "keep" | "skip", takeId: string): ChangeResponse {
     const take = this.state.takes.find((t) => t.id === takeId && t.state === "open");
     if (!take) throw refuse(409, "not_open", "That take is not open.");
+    const working = this.state.running === take.of;
+    if (working && !this.ready(take)) {
+      throw refuse(409, "busy", "The agent still writes this take; wait until it is done, or stop the run.");
+    }
+    if (working && kind === "keep") this.finish(take.of, true);
+    const shown = this.shownByRun.get(take.of) === takeId;
+    const out = this.record(kind, take);
+    if (working && kind === "skip" && shown) {
+      const ready = this.state.takes
+        .filter((t) => t.of === take.of && t.state === "open" && this.ready(t))
+        .sort((a, b) => a.no - b.no);
+      const next = ready.find((t) => t.no > take.no) ?? ready[0];
+      if (next) {
+        this.setShown(next.id);
+        this.push();
+      }
+    }
+    return out;
+  }
+
+  private record(kind: "keep" | "skip", take: TakeView): ChangeResponse {
+    const takeId = take.id;
     const id = this.id("c");
     this.changes.push({ id, kind, take: takeId, prev: this.state.takes.map((t) => t.state) });
     take.state = kind === "keep" ? "kept" : "skipped";
@@ -543,14 +582,23 @@ export class FakeOnsite {
     const person = () => this.state.entries.find((e) => e.id === run && e.who === "person");
     const takeIds = Array.from({ length: count }, (_, i) => `${run}-${i + 1}`);
     let text = "";
+    // The take names so far, as the core reads them from the reply (T-028).
+    let labels: string[] = [];
     const say = (t: string) => {
       text += t;
-      this.state.live = { run, text };
+      this.state.live = { run, text, ...(labels.length ? { labels } : {}) };
       this.send("onsite:text", { run, text });
+    };
+    const name = () => {
+      labels = FAKE_LABELS.slice(0, count);
+      say(`${labels.map((l, i) => `Take ${i + 1}: ${l}`).join("\n")}\n\n`);
+      this.push();
     };
     const write = (n: number, path: string, from: number, to: number, stamp: string) => {
       const id = takeIds[n - 1]!;
       let take = this.state.takes.find((t) => t.id === id);
+      // The core refuses a write into a take that the person skipped (T-028).
+      if (take && take.state !== "open") return;
       if (!take) {
         take = { id, no: n, of: run, state: "open", files: [] };
         this.state.takes.push(take);
@@ -569,15 +617,19 @@ export class FakeOnsite {
     // The note of each take, as the agent leaves it with take_note after the take's writes (T-024).
     const note = (n: number) => {
       const take = this.state.takes.find((t) => t.id === takeIds[n - 1]);
-      if (!take) return;
+      if (take?.state !== "open") return;
       take.note = FAKE_NOTES[n - 1];
       this.push();
     };
-    const plan: Array<() => void> = [
+    // A string is a gate: a test can hold the run there (hold, release).
+    const plan: Array<(() => void) | string> = [
       () => {
         person()?.steps?.push({ tool: "src_read", path: "src/components/ProjectCard.tsx" });
         this.push();
       },
+      // The agent names its takes before it writes them (T-028): the bar's tags take the names.
+      ...(count > 1 ? [name] : []),
+      "after-read",
       () => say("I'll make the budget easier to read: "),
       () => {
         person()?.steps?.push({ tool: "src_list", path: "src" });
@@ -588,11 +640,13 @@ export class FakeOnsite {
       () => say("and the amount left next to it."),
       () => write(1, "src/styles.css", 186, 203, PAGE_STAMPS.card),
       () => note(1),
+      "after-1",
       ...(count > 1
         ? [
             () => write(2, "src/components/ProjectCard.tsx", 20, 31, PAGE_STAMPS.budget),
             () => write(2, "src/styles.css", 186, 210, PAGE_STAMPS.card),
             () => note(2),
+            "after-2",
           ]
         : []),
       ...(count > 2 ? [() => write(3, "src/pages/Projects.tsx", 14, 16, PAGE_STAMPS.title), () => note(3)] : []),
@@ -601,21 +655,50 @@ export class FakeOnsite {
     const next = (i: number) => {
       this.timer = setTimeout(() => {
         if (this.state.running !== run) return;
-        plan[i]?.();
+        const step = plan[i];
+        if (typeof step === "string" && this.held.has(step)) {
+          this.waiting = { gate: step, go: () => next(i + 1) };
+          return;
+        }
+        if (typeof step === "function") step();
         if (i + 1 < plan.length) next(i + 1);
       }, this.pace);
     };
     next(0);
   }
 
+  /**
+   * Holds the scripted runs at a gate (T-028): "after-read" after the
+   * first read, "after-1" once take 1 is noted, "after-2" once take 2 is
+   * noted. A run that reaches it waits until release.
+   */
+  hold(gate: string) {
+    this.held.add(gate);
+  }
+
+  /** Lets the runs pass a gate again; a run that waits there goes on. */
+  release(gate: string) {
+    this.held.delete(gate);
+    const w = this.waiting;
+    if (w?.gate !== gate) return;
+    this.waiting = null;
+    w.go();
+  }
+
+  /** True while a scripted run waits at this gate. */
+  waitsAt(gate: string): boolean {
+    return this.waiting?.gate === gate;
+  }
+
   private finish(run: string, stopped: boolean) {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.waiting = null;
     const made = this.state.takes.filter((t) => t.of === run);
     if (stopped) for (const t of made) t.stopped = true;
     if (made.length > 1) {
       made.forEach((t, i) => {
-        t.label = ["a budget bar", "a ring with the amount left", "a bigger title"][i];
+        t.label = FAKE_LABELS[i];
       });
     }
     let text = this.state.live?.run === run ? this.state.live.text : "";

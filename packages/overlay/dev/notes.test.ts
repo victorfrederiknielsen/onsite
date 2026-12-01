@@ -177,9 +177,9 @@ describe("the note of a take", () => {
     o!.setCount(2);
     await o!.send();
     await until(() => $(".notepin") !== null);
-    // The run still works: the pin shows beside the tag.
+    // The run still works: the pin shows beside the bar, which the run has from the ask on (T-028).
     expect(o!.thread.running).not.toBe("");
-    expect($(".frametag")).not.toBeNull();
+    expect($(".framebar")).not.toBeNull();
     await until(() => o!.thread.running === "" && $(".framebar") !== null, 5000);
     $(".notepin")!.click();
     await until(() => $(".notecard") !== null);

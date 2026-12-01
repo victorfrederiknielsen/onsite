@@ -11,6 +11,8 @@ export type ScriptStep =
   | { text: string }
   /** Wait, so a test can stop the run or reload in between. */
   | { wait: number }
+  /** Wait until the test calls `open` with this name, or the run stops: a pause between takes (T-028). */
+  | { gate: string }
   /** Fail the run with this message. */
   | { fail: string };
 
@@ -33,9 +35,39 @@ export interface FakeCall {
 export class FakeAgent implements Agent {
   readonly calls: FakeCall[] = [];
   private readonly pick: (ask: AgentAsk) => Script;
+  /** The gates that the test opened, and the runs that wait at a gate. */
+  private readonly opened = new Set<string>();
+  private readonly waiting = new Map<string, Array<() => void>>();
 
   constructor(script: Script | ((ask: AgentAsk) => Script)) {
     this.pick = typeof script === "function" ? script : () => script;
+  }
+
+  /** Opens a gate: a run that waits at it goes on, and a later run passes it at once. */
+  open(gate: string): void {
+    this.opened.add(gate);
+    for (const go of this.waiting.get(gate) ?? []) go();
+    this.waiting.delete(gate);
+  }
+
+  /** True while a run waits at this gate. */
+  waitsAt(gate: string): boolean {
+    return (this.waiting.get(gate)?.length ?? 0) > 0;
+  }
+
+  private gate(name: string, signal: AbortSignal): Promise<void> {
+    if (this.opened.has(name)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const go = () => {
+        signal.removeEventListener("abort", go);
+        const list = this.waiting.get(name)?.filter((x) => x !== go) ?? [];
+        if (list.length > 0) this.waiting.set(name, list);
+        else this.waiting.delete(name);
+        resolve();
+      };
+      this.waiting.set(name, [...(this.waiting.get(name) ?? []), go]);
+      signal.addEventListener("abort", go, { once: true });
+    });
   }
 
   async run(
@@ -54,6 +86,8 @@ export class FakeAgent implements Agent {
       if (signal.aborted) return { reply: text, usage, stopped: true };
       if ("wait" in step) {
         await sleep(step.wait, signal);
+      } else if ("gate" in step) {
+        await this.gate(step.gate, signal);
       } else if ("text" in step) {
         text += step.text;
         onEvent({ type: "text", text });

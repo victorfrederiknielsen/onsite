@@ -93,8 +93,8 @@ describe("the overlay", () => {
     // Each ask numbers its takes from 1; Original is a toggle apart from them.
     expect($$("[data-takebar] [data-take]").map((b) => b.textContent)).toEqual(["1", "2"]);
     expect($("[data-takebar] [data-original]")).not.toBeNull();
-    expect(button("Keep 1")).toBeDefined();
-    expect(button("Skip")).toBeDefined();
+    expect($("[data-takebar] [data-frame-keep]")?.getAttribute("aria-label")).toBe("Keep take 1");
+    expect($("[data-takebar] [data-frame-skip]")?.getAttribute("aria-label")).toBe("Skip take 1");
     expect($(".status")?.textContent).toContain("Takes 1 and 2");
     expect(o!.count).toBe(1);
   });
@@ -1335,7 +1335,9 @@ describe("the frame of a run", () => {
   const at = "2026-11-28T10:00:00Z";
   const frames = (run = "r1") => $$(`.box.frame[data-frame="${run}"]`);
   const framed = (run = "r1") => frames(run).length;
-  const seg = (name: string) => $$(".framebar [data-take]").find((b) => b.getAttribute("aria-label") === name);
+  /** A take's tag on the bar, by the take's name: "Take 2" finds "Take 2 · a ring". */
+  const seg = (name: string) =>
+    $$(".framebar [data-tag]").find((b) => b.getAttribute("aria-label")?.split(" · ")[0] === name);
   const key = (el: HTMLElement, k: string) =>
     el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true }));
 
@@ -1366,7 +1368,7 @@ describe("the frame of a run", () => {
     return s;
   };
 
-  it("keeps one step tag on the page while the run works: a new step changes its text, a missing element hides it", async () => {
+  it("keeps one bar on the page while the run works: a new step changes its status line, a missing element hides it", async () => {
     const s = emptyState();
     s.entries = [
       {
@@ -1384,27 +1386,31 @@ describe("the frame of a run", () => {
     const budget = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
     budget.getBoundingClientRect = () => new DOMRect(100, 200, 180, 40);
     mount(s);
-    await until(() => $(".frametag")?.textContent === "Reading ProjectCard.tsx");
-    const tag = $(".frametag")!;
-    expect(tag.hidden).toBe(false);
+    await until(() => $(".framebar .fstt")?.textContent === "Reading ProjectCard.tsx");
+    const bar = $(".framebar")!;
+    expect(bar.hidden).toBe(false);
+    expect($(".frametag")).toBeNull();
     // A new step: the same element, with the new text. Its fade-in does not play again.
     const next = structuredClone(s);
     next.entries[0]!.steps!.push({ tool: "src_read", path: "src/data.ts" });
     next.seq = 5;
     hot.emit("onsite:state", next);
-    await until(() => $(".frametag")?.textContent === "Reading data.ts");
-    expect($(".frametag")).toBe(tag);
-    expect($$(".frametag")).toHaveLength(1);
-    // React puts a new element in place of the budget: for that moment the tag stays, hidden.
+    await until(() => $(".framebar .fstt")?.textContent === "Reading data.ts");
+    expect($(".framebar")).toBe(bar);
+    expect($$(".framebar")).toHaveLength(1);
+    // React puts a new element in place of the budget: for that moment the bar stays, hidden.
     const parent = budget.parentElement!;
     budget.remove();
     o!.layer.draw();
-    expect(tag.isConnected).toBe(true);
-    expect(tag.hidden).toBe(true);
+    expect(bar.isConnected).toBe(true);
+    expect(bar.hidden).toBe(true);
     parent.append(budget);
     o!.layer.draw();
-    expect($(".frametag")).toBe(tag);
-    expect(tag.hidden).toBe(false);
+    expect($(".framebar")).toBe(bar);
+    expect(bar.hidden).toBe(false);
+    // With its bar closed, the run shows its step as a tag.
+    key(bar, "Escape");
+    expect($(".frametag")?.textContent).toBe("Reading data.ts");
   });
 
   it("frames only the selection while the run works, with the step; a write inside it pulses the frame, a write outside flashes", async () => {
@@ -1424,8 +1430,8 @@ describe("the frame of a run", () => {
     mount(s);
     await until(() => framed("r7") === 1);
     expect(frames("r7")[0]?.classList.contains("working")).toBe(true);
-    expect($(".frametag")?.textContent).toBe("Reading ProjectCard.tsx");
-    expect($(".framebar")).toBeNull();
+    expect($(".framebar .fstt")?.textContent).toBe("Reading ProjectCard.tsx");
+    expect($(".frametag")).toBeNull();
     // The panel is closed: the frame shows without Alt and without the panel.
     expect(o!.open).toBe(false);
     hot.emit("onsite:flash", {
@@ -1461,7 +1467,7 @@ describe("the frame of a run", () => {
     o!.textarea.dispatchEvent(new Event("input"));
     o!.setCount(2);
     await o!.send();
-    await until(() => $(".framebar") !== null);
+    await until(() => o!.thread.running === "" && $(".framebar") !== null);
     expect(frames().length).toBeGreaterThan(0);
     expect(frames().every((b) => b.classList.contains("done"))).toBe(true);
     expect($(".frametag")).toBeNull();
@@ -1481,14 +1487,25 @@ describe("the frame of a run", () => {
     $("[data-frame-skip]")!.click();
     await until(() => fake.state.takes[1]?.state === "skipped");
     await until(() => $$(".framebar [data-take]").length === 1 && !o!.busy);
-    // Original shows now, and take 1 is the chosen take: Original toggles back to it, and Keep writes it.
+    // The skipped take keeps its place, struck through and off (T-028).
+    const kinds = $$(".framebar [data-tag]").map((b) =>
+      ["ready", "gone", "chosen"].filter((c) => b.classList.contains(c)),
+    );
+    expect(kinds).toEqual([["ready", "chosen"], ["gone"]]);
+    expect(seg("Take 2")?.getAttribute("aria-disabled")).toBe("true");
+    // Original shows now, and take 1 is the chosen take: Original toggles back to it.
     expect($(".framebar [data-original]")?.getAttribute("aria-pressed")).toBe("true");
-    expect(seg("Take 1")?.getAttribute("aria-pressed")).toBe("true");
+    expect(seg("Take 1")?.getAttribute("aria-pressed")).toBe("false");
+    // ✕ and ✓ act on the shown take: they are off while the original shows.
+    expect($("[data-frame-keep]")?.getAttribute("aria-disabled")).toBe("true");
+    $("[data-frame-keep]")!.click();
+    await sleep(20);
+    expect(fake.state.takes[0]?.state).toBe("open");
     $(".framebar [data-original]")!.click();
     await until(() => fake.state.shown === "r1-1" && !o!.busy);
-    $(".framebar [data-original]")!.click();
-    await until(() => fake.state.shown === "" && !o!.busy);
     expect($("[data-frame-keep]")?.getAttribute("aria-disabled")).toBeNull();
+    expect($("[data-frame-keep]")?.getAttribute("aria-label")).toBe("Keep take 1");
+    expect($("[data-frame-keep]")?.title).toBe("Keep take 1: write it to your files");
     $("[data-frame-keep]")!.click();
     await until(() => fake.state.takes[0]?.state === "kept");
     await until(() => framed() === 0 && $(".framebar") === null);

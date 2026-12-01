@@ -32,7 +32,16 @@ export interface WorkspaceOptions {
   step: (p: LogPayloads["step"]) => void;
   /** Logs a take's note (T-024). When it throws, the note is not logged. */
   note: (p: LogPayloads["noted"]) => void;
+  /**
+   * True when the person skipped take n while the run works (T-028). A
+   * write or a note into that take is refused. Unset: no take is skipped.
+   */
+  skipped?: (n: number) => boolean;
 }
+
+/** The refusal of a write or a note into a take that the person skipped while the run works (T-028). */
+export const skippedTake = (n: number) =>
+  `the person skipped take ${n}; do not write into it or note it again. Go on with the other takes.`;
 
 /** The take ID of take n of a run. */
 export const takeId = (run: RunId, n: number) => `${run}-${n}`;
@@ -184,14 +193,21 @@ export class TakeWorkspace implements Workspace {
   note(take: number, text: string): Promise<string> {
     return this.call(async () => {
       const n = this.takeNo(take, true);
+      this.open(n);
       const clean = cleanNote(text);
       this.opts.note({ run: this.run, take: takeId(this.run, n), n, text: clean });
       return clean;
     });
   }
 
+  /** Refuses a call into take n when the person skipped it (T-028). */
+  private open(n: number): void {
+    if (this.opts.skipped?.(n)) throw new OnsiteError("not_open", skippedTake(n));
+  }
+
   /** Writes one file into take n: logs it first, then lands it. */
   private async land(path: string, n: number, next: (cur: string | null, clean: string) => string): Promise<Write> {
+    this.open(n);
     const abs = this.opts.scope.writable(path);
     const clean = cleanPath(path);
     const cur = await this.current(clean, abs, n);

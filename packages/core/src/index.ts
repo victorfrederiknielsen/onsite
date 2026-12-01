@@ -3,7 +3,7 @@ export { type CreateCoreOptions, createCore, duration } from "./core.ts";
 export { OnsiteError, STATUS } from "./errors.ts";
 export { countLines, diffLines, type Edit, splitLines, unifiedDiff } from "./export/diff.ts";
 export { type FenceKind, fence, nonce, strip } from "./fence.ts";
-export { labels, STOPPED_REASON } from "./fold.ts";
+export { labels, STOPPED_REASON, takeReady } from "./fold.ts";
 export { cleanNote } from "./note.ts";
 export { BUILTIN_PRESETS } from "./presets.ts";
 export { createScope } from "./scope.ts";

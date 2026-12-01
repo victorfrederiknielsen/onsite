@@ -19,6 +19,7 @@ import type {
   TakeView,
   ThreadState,
 } from "./contracts.ts";
+import { MAX_TAKES } from "./contracts.ts";
 import { fileStat } from "./export/diff.ts";
 
 /** The reason of a run that was working when Onsite stopped. */
@@ -86,6 +87,16 @@ export function parseStamp(src: string): { file: string; line: number } {
   const m = STAMP.exec(src);
   return m ? { file: m[1]!, line: Number(m[2]) } : { file: "", line: 0 };
 }
+
+/**
+ * True when a take is ready: the person can look at it, keep it or skip it
+ * (T-028, ADR 0011). While its run works, a take is ready once the agent
+ * noted it with take_note. After the run, every take with a write is
+ * ready, so a missed note never hides a take. `running` is the run that
+ * works now, or "".
+ */
+export const takeReady = (t: Pick<TakeView, "of" | "note">, running: RunId | ""): boolean =>
+  t.of !== running || t.note !== undefined;
 
 const same = (a: string | null, b: string | null) => a === b;
 
@@ -218,6 +229,7 @@ export class Fold {
     this.askedAt.set(p.id, this.entries.length);
     this.asks.set(p.id, p);
     const en: Entry = { id: p.id, at, who: "person", kind: p.kind, text: p.message };
+    if (p.count > 1) en.count = p.count;
     if (p.context?.selection?.length) en.selection = p.context.selection;
     if (p.comments?.length) en.comments = [...p.comments];
     this.entries.push(en);
@@ -533,7 +545,13 @@ export class Fold {
       running: working.at(-1) ?? "",
       seq: this.seq,
     };
-    if (live && live.run === s.running) s.live = { ...live };
+    if (live && live.run === s.running) {
+      s.live = { ...live };
+      // The take names so far, for the bar's tags while the run works (T-028).
+      const names = labels(live.text);
+      const most = Math.max(0, ...[...names.keys()].filter((n) => n <= MAX_TAKES));
+      if (most > 0) s.live.labels = Array.from({ length: most }, (_, i) => names.get(i + 1) ?? "");
+    }
     if (queue.length > 0) s.queue = [...queue];
     return s;
   }

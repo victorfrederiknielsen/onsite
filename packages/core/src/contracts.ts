@@ -327,6 +327,12 @@ export interface Entry {
   take?: number;
   /** A run's reads and writes, on the person's entry. */
   steps?: StepView[];
+  /**
+   * The number of takes that the ask asked for, on the person's entry of
+   * an ask of 2 or more takes (T-028). The frame's bar shows one tag per
+   * take before the agent writes any. Absent for an ask of one take.
+   */
+  count?: number;
   /** The comments sent with an ask. */
   comments?: CommentId[];
   /** On the reply of a run that the person stopped. */
@@ -345,7 +351,9 @@ export interface TakeView {
   /**
    * The agent's note on the take: its idea and why it helps, one to three
    * plain sentences (T-024). Untrusted text: show it as text only. Absent
-   * when the agent left no note, such as in an old log.
+   * when the agent left no note, such as in an old log. While the run
+   * works, a take with a note is ready: the person can keep or skip it
+   * (T-028, ADR 0011).
    */
   note?: string;
   state: TakeState;
@@ -406,8 +414,14 @@ export interface ThreadState {
    * a restart fails the asks that waited.
    */
   queue?: RunId[];
-  /** The running run's reply so far. In memory only, so a reload during a run picks it up. */
-  live?: { run: RunId; text: string };
+  /**
+   * The running run's reply so far. In memory only, so a reload during a
+   * run picks it up. `labels` holds the concept of each take from the
+   * reply's "Take N: …" lines so far, by take number from 1, "" for a take
+   * with no line yet; the bar names its tags with them before the run ends
+   * (T-028). Absent when the reply has no such line.
+   */
+  live?: { run: RunId; text: string; labels?: string[] };
   /** The seq of the log's last event. */
   seq: number;
 }

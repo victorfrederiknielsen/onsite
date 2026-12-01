@@ -31,7 +31,8 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
   const h1 = (text: string) => page.waitForFunction((t) => document.querySelector("h1")?.textContent === t, text);
   const disk = () => readFileSync(join(app.root, FILE), "utf8");
   const state = () => route<ThreadState>(page, "GET", "state");
-  const seg = (name: string) => o(".framebar").getByRole("button", { name, exact: true });
+  /** A control of the bar by its name: "Take 1" finds the tag named "Take 1 · a short heading". */
+  const seg = (name: string) => o(".framebar").getByRole("button", { name: new RegExp(`^${name}( · |$)`) });
   /** The layout with the overlay on, and again with its host hidden: they must match. */
   const sameLayout = async () => {
     const on = await page.evaluate(measure);
@@ -88,9 +89,9 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     await o("textarea").fill("Two ideas for the heading");
     await o("[data-send]").click();
 
-    // While the run works: a moving frame on the heading and a tag with the step.
+    // While the run works: a moving frame on the heading, and the bar with the step on its own line (T-028).
     await o(".box.frame.working").first().waitFor();
-    await o(".frametag").waitFor();
+    await o(".framebar .fstat").waitFor();
     await sameLayout();
 
     // After the run: a still frame and the bar, on Take 1.
@@ -120,7 +121,7 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     await h1("Take two");
     // The frame finds the heading again after each update.
     await expect.poll(() => o(".box.frame").count()).toBeGreaterThan(0);
-    await o(".framebar").getByRole("button", { name: "Keep 2", exact: true }).click();
+    await seg("Keep take 2").click();
     await expect.poll(disk).toContain("<h1>Take two</h1>");
     await expect.poll(() => o(".framebar").count()).toBe(0);
     await expect.poll(() => o(".box.frame").count()).toBe(0);

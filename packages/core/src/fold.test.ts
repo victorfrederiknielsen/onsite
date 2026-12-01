@@ -105,6 +105,18 @@ describe("fold", () => {
     expect(s.entries[1]).toMatchObject({ who: "agent", text: "Stopped before any change.", stopped: true });
   });
 
+  it("names the takes of the running run from the reply so far, and puts the ask's count on its entry (T-028)", () => {
+    const l = new TLog().add("asked", asked("q1", 3));
+    const s = l
+      .fold()
+      .state({ run: "q1", text: "First:\n**Take 1: A bar** — fills up.\nTake 3: A big number\nTake 9: no" });
+    expect(s.live?.labels).toEqual(["A bar", "", "A big number"]);
+    expect(s.entries[0]!.count).toBe(3);
+    expect(l.fold().state({ run: "q1", text: "No names yet." }).live).toEqual({ run: "q1", text: "No names yet." });
+    // An ask of one take carries no count.
+    expect(new TLog().add("asked", asked("q2")).fold().state().entries[0]!.count).toBeUndefined();
+  });
+
   // From Loupe's TestStopKeepsTheWrittenFilesInTheTake: the fold's part.
   it("marks a stopped run's take and its steps", () => {
     const l = new TLog().add("asked", asked("q1"));

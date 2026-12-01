@@ -1,11 +1,14 @@
 import type { Entry, TakeView, ThreadState } from "@onsite/core";
 import { describe, expect, it } from "vitest";
 import {
+  actTake,
+  anyReady,
   BAR_GAP,
   barRun,
   barSpot,
   chosenTake,
   clearOf,
+  type FrameRun,
   frameRuns,
   LABEL_GAP,
   labelSpots,
@@ -13,12 +16,13 @@ import {
   noteCardSpot,
   noteSpot,
   noteTake,
+  readyTakes,
   runMarks,
   showingOf,
   showsOriginal,
   stepTag,
 } from "./frames.ts";
-import { coverNote } from "./words.ts";
+import { coverNote, tagTip } from "./words.ts";
 
 const at = "2026-11-28T10:00:00Z";
 const ask = (id: string, src: string[] = []): Entry => ({
@@ -87,8 +91,92 @@ describe("which runs show a frame", () => {
       "Reading ProjectCard.tsx",
     );
     expect(stepTag([{ tool: "src_list", path: "src" }], false)).toBe("Looking through src");
-    expect(stepTag([{ tool: "src_edit", path: "src/styles.css", take: 2 }], false)).toBe("Editing styles.css");
-    expect(stepTag([{ tool: "src_write", path: "src/styles.css", take: 2 }], true)).toBe("Editing styles.css · Take 2");
+    expect(stepTag([{ tool: "src_edit", path: "src/styles.css", take: 2 }], false)).toBe("Writing styles.css");
+    expect(stepTag([{ tool: "src_write", path: "src/styles.css", take: 2 }], true)).toBe("Writing take 2 · styles.css");
+  });
+});
+
+describe("the tags of a run's takes (T-028)", () => {
+  const takes3 = (p: Partial<Entry> = {}): Entry => ({ ...ask("r1"), kind: "takes", count: 3, ...p });
+  const write = (n: number) => ({ tool: "src_write" as const, path: "src/a.tsx", take: n });
+  const noted = (t: TakeView): TakeView => ({ ...t, note: "The idea of this take." });
+  const states = (f: FrameRun) => f.tags.map((t) => t.state);
+  const one = (p: Partial<ThreadState>) => frameRuns(thread(p), new Set())[0]!;
+
+  it("has one tag per take that the ask asked for, before any take has a write", () => {
+    const f = one({ entries: [takes3({ steps: [{ tool: "src_read", path: "src/a.tsx" }] })], running: "r1" });
+    expect(f.tags.map((t) => t.no)).toEqual([1, 2, 3]);
+    // The agent reads: take 1 is the one it works on next.
+    expect(states(f)).toEqual(["writing", "wait", "wait"]);
+    expect(anyReady(f)).toBe(false);
+  });
+
+  it("goes through the stages: writing, ready at the note, and the next take written", () => {
+    const steps = [write(1)];
+    let f = one({ entries: [takes3({ steps })], takes: [take("r1", 1, 1)], running: "r1" });
+    expect(states(f)).toEqual(["writing", "wait", "wait"]);
+    f = one({ entries: [takes3({ steps })], takes: [noted(take("r1", 1, 1))], running: "r1" });
+    // Take 1 is ready: the spinner moves on to take 2 before its first write.
+    expect(states(f)).toEqual(["ready", "writing", "wait"]);
+    expect(readyTakes(f).map((t) => t.no)).toEqual([1]);
+    f = one({
+      entries: [takes3({ steps: [write(1), write(2)] })],
+      takes: [noted(take("r1", 1, 1)), take("r1", 2, 2)],
+      running: "r1",
+    });
+    expect(states(f)).toEqual(["ready", "writing", "wait"]);
+  });
+
+  it("strikes a skipped take, and keeps its place", () => {
+    const f = one({
+      entries: [takes3({ steps: [write(1), write(2)] })],
+      takes: [noted(take("r1", 1, 1, "skipped")), take("r1", 2, 2)],
+      running: "r1",
+    });
+    expect(states(f)).toEqual(["gone", "writing", "wait"]);
+    expect(f.tags[0]?.why).toBe("skipped");
+  });
+
+  it("counts every take with a write as ready after the run, and strikes a take with no write", () => {
+    const entries = [takes3({ steps: [write(1), write(2)] }), { ...ask("r1"), who: "agent" as const, stopped: true }];
+    const f = one({ entries, takes: [take("r1", 1, 1), take("r1", 2, 2)] });
+    expect(states(f)).toEqual(["ready", "ready", "gone"]);
+    expect(f.tags[2]?.why).toBe("stopped");
+    const done = one({ entries: [takes3({ steps: [write(1)] })], takes: [take("r1", 1, 1)] });
+    expect(done.tags[1]?.why).toBe("not made");
+  });
+
+  it("names the tags from the reply so far, and counts the takes of a log before T-028", () => {
+    const live = { run: "r1", text: "Take 1: A bar\nTake 3: A number\n", labels: ["A bar", "", "A number"] };
+    const f = one({ entries: [takes3()], running: "r1", live });
+    expect(f.tags.map((t) => t.label)).toEqual(["A bar", undefined, "A number"]);
+    // No count on the ask: its takes give the number of tags.
+    const old = one({ entries: [ask("r1")], takes: [take("r1", 1, 1), take("r1", 2, 2)] });
+    expect(old.tags.map((t) => t.no)).toEqual([1, 2]);
+  });
+
+  it("names each tag in its tooltip: the take's name, the step while it is written, or why it is off", () => {
+    expect(tagTip(2, "writing", { step: "Writing take 2 · Card.tsx" })).toBe("Writing take 2 · Card.tsx");
+    expect(tagTip(2, "writing", { step: "Reading Card.tsx", label: "A ring" })).toBe("Take 2 · Reading Card.tsx");
+    expect(tagTip(2, "writing", { label: "A ring" })).toBe("Take 2 · A ring · being written");
+    expect(tagTip(3, "wait", { label: "A number" })).toBe("Take 3 · A number · waits its turn");
+    expect(tagTip(1, "ready", { label: "A bar", stopped: true })).toBe("Take 1 · A bar · stopped");
+    expect(tagTip(2, "gone", { why: "skipped" })).toBe("Take 2 · skipped");
+    // The step of the last write names the take being written.
+    const f = one({
+      entries: [takes3({ steps: [write(1), write(2)] })],
+      takes: [noted(take("r1", 1, 1)), take("r1", 2, 2)],
+      running: "r1",
+    });
+    expect(f.tags[1]?.step).toBe("Writing take 2 · a.tsx");
+  });
+
+  it("acts on the shown take only once it is ready", () => {
+    const writing = one({ entries: [takes3({ steps: [write(1)] })], takes: [take("r1", 1, 1)], running: "r1" });
+    expect(actTake(writing, ["r1-1"])).toBeUndefined();
+    const ready = one({ entries: [takes3({ steps: [write(1)] })], takes: [noted(take("r1", 1, 1))], running: "r1" });
+    expect(actTake(ready, ["r1-1"])?.id).toBe("r1-1");
+    expect(actTake(ready, [])).toBeUndefined();
   });
 });
 
@@ -160,20 +248,29 @@ describe("the shown take of each run (T-019)", () => {
 });
 
 describe("which bar is open", () => {
-  const f = (run: string, running = false, queued = 0) => ({ run, running, queued, takes: [], selected: [], step: "" });
+  const f = (run: string, running = false, queued = 0): FrameRun => ({
+    run,
+    running,
+    queued,
+    takes: [],
+    tags: [],
+    selected: [],
+    step: "",
+  });
 
-  it("opens the newest finished run's bar, or the one the person chose, or none", () => {
+  it("opens the newest run's bar, also while it works, or the one the person chose, or none", () => {
     expect(barRun([f("r1"), f("r2")], undefined)).toBe("r2");
     expect(barRun([f("r1"), f("r2")], "r1")).toBe("r1");
     expect(barRun([f("r1"), f("r2")], "")).toBe("");
-    // The newest run works: it shows its tag, and older bars stay closed.
-    expect(barRun([f("r1"), f("r2", true)], undefined)).toBe("");
+    // The newest run works: it has its bar from the ask on (T-028).
+    expect(barRun([f("r1"), f("r2", true)], undefined)).toBe("r2");
+    expect(barRun([f("r1"), f("r2", true)], "r1")).toBe("r1");
     // A run that is gone falls back to the newest.
     expect(barRun([f("r1"), f("r2")], "r9")).toBe("r2");
-    // An ask that waits has no bar: the finished run keeps its bar open.
+    // An ask that waits has no bar: the run before it keeps its bar open.
     expect(barRun([f("r1"), f("r2", false, 1)], undefined)).toBe("r1");
     expect(barRun([f("r1"), f("r2", false, 1)], "r2")).toBe("r1");
-    expect(barRun([f("r1"), f("r2", true), f("r3", false, 1)], undefined)).toBe("");
+    expect(barRun([f("r1"), f("r2", true), f("r3", false, 1)], undefined)).toBe("r2");
   });
 });
 
@@ -195,6 +292,14 @@ describe("where the bar sits", () => {
       top: 20 + 50 + BAR_GAP,
       side: "below",
     });
+  });
+
+  it("keeps below when it sat below and still fits there, so a shorter bar does not jump above (T-028)", () => {
+    // The bar with its status line did not fit above; without it, it would. It stays below.
+    const el = { left: 100, top: 60, width: 200, height: 50 };
+    expect(barSpot(el, { w: 300, h: 34 }, v).side).toBe("above");
+    expect(barSpot(el, { w: 300, h: 34 }, v, "below")).toEqual({ left: 100, top: 60 + 50 + BAR_GAP, side: "below" });
+    expect(barSpot(el, { w: 300, h: 34 }, v, "above").side).toBe("above");
   });
 
   it("sits outside a full-height element's left or right side, lined up with its top", () => {
