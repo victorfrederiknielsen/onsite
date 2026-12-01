@@ -150,9 +150,7 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
     await page.click("h1", { modifiers: ["Alt"] });
     // Send's tooltip and the placeholder name the take the ask builds on (T-025).
     await expect.poll(() => o("[data-quick] [data-send]").getAttribute("data-tip-more")).toBe("On Take 1 · ask 1");
-    expect(await o("[data-quick] textarea").getAttribute("placeholder")).toBe(
-      "Refine Take 1 · ask 1, or ask for something else",
-    );
+    expect(await o("[data-quick] textarea").getAttribute("placeholder")).toBe("Refine take 1 · ask 1");
     await o("[data-quick] textarea").fill("Say it is new");
     await o("[data-quick] [data-send]").click();
 
