@@ -71,6 +71,17 @@ The quick chat sits just under the element, or above it when there is no room be
 
 A frame on the element shows each step while the agent works. For more room, open the quick chat in the full chat with <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧ Shift</kbd> + <kbd>Enter</kbd>, or tap <kbd>⌥</kbd> twice. Your draft and selection come along. <kbd>Esc</kbd> or a click outside closes the quick chat; the draft stays. With the panel open, <kbd>⌥</kbd>-click adds elements to the panel.
 
+### What you can select
+
+A click selects the nearest element that carries a source stamp. In dev, Onsite adds a stamp (`data-onsite-src`, the file, line and column) to these JSX elements in your source folders:
+
+- Each HTML or SVG element, such as `<div>` or `<button>`.
+- Each component from a package, such as `<WaButton>` from Web Awesome, `<Button>` from MUI or `<Dialog.Root>` from Radix. The stamp names the line in your file that uses the component.
+
+A component from a package is selectable when it passes `data-*` props on to the element it renders. Most UI libraries do, and so do the React wrappers that `@lit/react` makes, such as Web Awesome's. When a component does not pass them on, a click selects the nearest stamped element around it.
+
+Your own components, such as `<Card>`, get no stamp: the elements inside them carry the stamp of the file that writes them. An import that Vite resolves into your source folders, such as `@/components/Card`, counts as your own. Onsite never stamps anything from `react` or `react-dom`.
+
 ### Ask again while the agent works
 
 Ask while a run works, and the new ask waits in a queue: the Send button turns into **Queue** (a list with a plus). When three asks wait, Queue is off, and its tooltip says why. Up to three asks wait, first in, first out. Each one starts when the run before it ends. It builds on the take of the elements you selected (see [Compare, keep or skip](#compare-keep-or-skip)), if that take's run had finished; else it starts from the files on disk. That take stays open until the ask starts: keep or skip it after.
@@ -154,6 +165,7 @@ Returns the Vite plugin. Every option is optional.
 | `src` | `string[]` | `["src"]` | The source folders, relative to the Vite root. The agent reads and writes only here. |
 | `model` | `string` | Claude's default | The Claude model the agent uses, such as `"claude-sonnet-5-5"`. |
 | `enabled` | `boolean` | `true` | Set to `false` to turn Onsite off without removing the plugin. |
+| `stampPackages` | `boolean` | `true` | Stamp components from packages, so a click selects them on their own (see [What you can select](#what-you-can-select)). Set to `false` when a library rejects unknown props. |
 
 ```ts
 onsite({
