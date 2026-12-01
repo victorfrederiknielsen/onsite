@@ -230,10 +230,25 @@ export class PageLayer {
     if (s.hover && !s.pins.includes(s.hover)) {
       const src = s.hover.getAttribute(SRC_ATTR) ?? "";
       const comp = s.hover.getAttribute(COMP_ATTR);
+      // The keys that move the hover: ↑ when a stamped element is around it, ↓ when one is inside it.
+      const walk = [stampedAbove(s.hover) && "↑", stampedBelow(s.hover) && "↓"].filter((k): k is string => !!k);
       const box = h(
         "div",
         { class: "box hover" },
-        h("span", { class: "tag" }, `${comp ? `${comp} · ` : ""}${stampChip(src)}`),
+        h(
+          "span",
+          { class: "tag" },
+          `${comp ? `${comp} · ` : ""}${stampChip(src)}`,
+          ...(walk.length
+            ? [
+                h(
+                  "span",
+                  { class: "walk", "data-walk": walk.join(""), "aria-hidden": "true" },
+                  ...walk.map((k) => h("kbd", null, k)),
+                ),
+              ]
+            : []),
+        ),
       );
       this.keep({ el: s.hover, box, pad: 4 });
     }

@@ -1501,6 +1501,20 @@ describe("↑ and ↓ move the hover up and down the page", () => {
     expect(o!.hover).toBe(budget());
   });
 
+  it("shows on the hover's label which arrow keys can move it", () => {
+    mount();
+    const walk = () => $(".box.hover .tag .walk")?.dataset.walk ?? "";
+    move(budget());
+    // The budget has stamped elements around it and none inside.
+    expect(walk()).toBe("↑");
+    arrow("ArrowUp");
+    expect(walk()).toBe("↑↓");
+    arrow("ArrowUp");
+    // main is the top: nothing stamped around it.
+    expect(walk()).toBe("↓");
+    expect($(".box.hover .tag .walk")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
   it("goes down to the first stamped element inside when it has not climbed", () => {
     mount();
     move(main());

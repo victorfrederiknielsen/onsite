@@ -470,7 +470,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .box { position: fixed; pointer-events: none; border-radius: 8px; }
 .hover { background: var(--os-mark-tint); box-shadow: inset 0 0 0 2px var(--os-mark); }
 .tag { position: absolute; left: 0; bottom: calc(100% + 6px); padding: 6px 8px; border-radius: 5px; background: var(--os-panel);
-  border: 1px solid var(--os-mark); color: var(--os-ink); font: 500 11px/1 ${MONO}; white-space: nowrap; }
+  border: 1px solid var(--os-mark); color: var(--os-ink); font: 500 11px/1 ${MONO}; white-space: nowrap;
+  display: inline-flex; align-items: center; }
+.tag .walk { display: inline-flex; gap: 2px; margin-left: 8px; }
+.tag kbd { min-width: 15px; height: 15px; padding: 0 3px; border-radius: 4px; border-bottom-width: 1px; color: var(--os-muted); font: 600 10px/1 ${SANS}; }
 .pinned { box-shadow: inset 0 0 0 2px var(--os-mark); animation: os-fade 100ms ${EASE}; }
 .pinno { position: absolute; top: -11px; left: -11px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
   border-radius: 50%; background: var(--os-mark); color: var(--os-on-mark); font: 700 11px/1 ${SANS}; }
