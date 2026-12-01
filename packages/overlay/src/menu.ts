@@ -15,6 +15,7 @@ import { altKey, h, isTyping, svg } from "./dom.ts";
 import { showingOf } from "./frames.ts";
 import { ICONS, mark } from "./icons.ts";
 import type { Overlay } from "./overlay.ts";
+import { changeCount } from "./views.ts";
 import { plural } from "./words.ts";
 
 export type MenuView = "root" | "skills" | "presets" | "settings";
@@ -103,11 +104,14 @@ export class SettingsMenu {
   /** Reads the menu's data from the server. Each part that fails says so in its section. */
   async load() {
     const c = this.o.client;
-    const [info, skills, presets] = await Promise.allSettled([
+    const [info, skills, presets, changes] = await Promise.allSettled([
       c.call("GET info", {}),
       c.call("GET skills", {}),
       c.call("GET presets", {}),
+      c.call("GET changes", {}),
     ]);
+    // The Changes item counts the changes; the panel loads them only while it is open.
+    if (changes.status === "fulfilled") this.o.changes = changes.value;
     this.failed.clear();
     if (info.status === "fulfilled") this.info = info.value;
     else this.failed.add("info");
@@ -192,7 +196,11 @@ export class SettingsMenu {
       h(
         "div",
         { class: "mlist" },
-        item("changes", ICONS.alt, "Changes", { click: () => this.openTab("changes") }),
+        // The count that the panel's Changes tab showed before T-029.
+        item("changes", ICONS.alt, "Changes", {
+          hint: changeCount(this.o) ? String(changeCount(this.o)) : "",
+          click: () => this.openTab("changes"),
+        }),
         item("export", ICONS.export, "Export", { click: () => this.openTab("export") }),
         // One press shows the original for every ask; the next press shows their takes again (T-023).
         everywhere

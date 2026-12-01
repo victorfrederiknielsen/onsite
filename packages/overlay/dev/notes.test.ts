@@ -162,9 +162,10 @@ describe("the note of a take", () => {
     mount(done(["A bar fills as the budget is used, so the amount left shows at a glance.", undefined]));
     o!.setOpen(true);
     await until(() => $("[data-takebar] [data-take]") !== null);
-    expect($$("[data-takebar] [data-take]").map((b) => b.title)).toEqual([
-      "Take 1 · a bar\nA bar fills as the budget is used, so the amount left shows at a glance.",
-      "Take 2 · a ring",
+    // The tooltip's first line names the take; the note is its second line (T-029).
+    expect($$("[data-takebar] [data-take]").map((b) => [b.dataset.tip, b.dataset.tipMore ?? ""])).toEqual([
+      ["Take 1 · a bar", "A bar fills as the budget is used, so the amount left shows at a glance."],
+      ["Take 2 · a ring", ""],
     ]);
   });
 

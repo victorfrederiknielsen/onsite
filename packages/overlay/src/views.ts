@@ -1,28 +1,33 @@
 // The overlay's views, drawn from its state with plain DOM: the dock, and
-// the panel with its header, the Thread, Changes and Export views, the take
-// bar and the composer. Layout and copy follow the design canvas
-// ("Prototype"). Text from the server goes in as text, never as HTML.
+// the panel with its header, the thread, the Changes and Export views over
+// it, the take bar and the composer. Layout and copy follow the design
+// canvas ("Prototype") and the mock "Quiet panel" (T-029). Text from the
+// server goes in as text, never as HTML.
 
-import type { ChangedFile, Entry } from "@onsite/core";
+import type { ChangedFile, Entry, TakeView } from "@onsite/core";
 import { MAX_QUEUE, MAX_TAKES } from "@onsite/core";
 import { baseWords } from "./base.ts";
 import { altKey, h, isMac, svg } from "./dom.ts";
-import { type FrameActions, renderTakeSwitch, showingOf } from "./frames.ts";
-import { ICONS, mark } from "./icons.ts";
+import { chosenTake, showingOf, showsOriginal } from "./frames.ts";
+import { BAR_ICONS, ICONS, mark } from "./icons.ts";
 import type { Overlay } from "./overlay.ts";
 import { renderReply } from "./text.ts";
 import {
   baseName,
   changeLine,
+  coverNote,
   dirName,
   doneMeta,
+  fileNames,
   KIND_TITLE,
   plural,
   queuedTag,
+  STALE_TIP,
   stampChip,
   stampWhere,
   stepText,
   stoppedMeta,
+  takeLabel,
   takeName,
   takeRef,
 } from "./words.ts";
@@ -80,19 +85,18 @@ export function renderDock(o: Overlay): HTMLElement[] {
   return [dock, renderMenuButton(o, "dockmore")];
 }
 
-/** The "⋯" button that opens the menu: beside the dock, or in the panel's header. */
-function renderMenuButton(o: Overlay, cls: "dockmore" | "btn ghost icon"): HTMLElement {
+/** The "⋯" button that opens the menu: beside the dock, or in the panel's header as an icon with a tooltip. */
+function renderMenuButton(o: Overlay, cls: "dockmore" | "ib"): HTMLElement {
   return h(
     "button",
     {
       class: cls,
       type: "button",
       "aria-label": "Onsite menu: changes, export, skills, presets, settings",
-      title: cls === "dockmore" ? null : "Menu",
       "aria-haspopup": "menu",
       "aria-expanded": String(o.menu.open),
       "data-menu-button": "",
-      ...(cls === "dockmore" ? { "data-dockmore": "" } : {}),
+      ...(cls === "dockmore" ? { "data-dockmore": "" } : { "data-tip": "Menu", "data-tip-key": "data-menu-button" }),
       on: {
         click: (e) => {
           e.stopPropagation();
@@ -147,8 +151,16 @@ export function renderToast(o: Overlay): HTMLElement | null {
 
 // ─── Panel ─────────────────────────────────────────────────────────────
 
-/** The panel: header, modes, the current view, the take bar and the composer. */
+/** The titles of the views that open over the thread. */
+const VIEW_TITLE = { changes: "Changes", export: "Export" } as const;
+
+/**
+ * The panel (T-029): one header row, the thread, the take bar and the
+ * composer. Changes and Export open from the menu over the thread, with a
+ * back arrow; Escape goes back too.
+ */
 export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
+  const view = o.tab === "thread" ? "" : VIEW_TITLE[o.tab];
   const panel = h(
     "aside",
     { class: `panel scroll${opening ? " opening" : ""}`, "aria-label": "Onsite", "data-panel": "" },
@@ -162,10 +174,10 @@ export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
           h("button", { class: "link", type: "button", on: { click: () => void o.setHidden(false) } }, "Show icon"),
         )
       : null,
-    renderModes(o),
+    view ? renderViewHead(o, view) : null,
     h(
       "div",
-      { class: "body scroll", id: "os-view", role: "tabpanel", "aria-label": o.tab },
+      { class: "body scroll", id: "os-view", role: view ? "region" : null, "aria-label": view || null },
       o.tab === "thread" ? renderThread(o) : o.tab === "changes" ? renderChanges(o) : renderExport(o),
     ),
     renderTakeBar(o),
@@ -174,103 +186,78 @@ export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
   return panel;
 }
 
-/** The parts of the header that are not a drag handle: its buttons, tabs and fields. The grip is one. */
-export const NOT_A_HANDLE = "button:not(.grip), input, textarea, select, a, label, [role=tab]";
+/** The parts of the header that are not a drag handle: its buttons and fields. The grip, the empty space, is one. */
+export const NOT_A_HANDLE = "button:not(.grip), input, textarea, select, a, label";
 
+/**
+ * The header, one row: Select, Changes, the empty space, ⋯ and close. The
+ * buttons show only an icon; the tooltip gives the name and the keys. The
+ * empty space is the grip: drag it to move the panel, or focus it and
+ * press Shift and an arrow key.
+ */
 function renderHead(o: Overlay): HTMLElement {
-  const tab = (id: "thread" | "changes" | "export", label: string, extra?: string) =>
-    h(
-      "button",
-      {
-        class: "tab",
-        type: "button",
-        role: "tab",
-        "aria-selected": String(o.tab === id),
-        "aria-controls": "os-view",
-        on: { click: () => o.setTab(id) },
-      },
-      label,
-      extra ? h("span", { class: "count" }, extra) : null,
-    );
-  const changeCount = (o.changes?.groups.reduce((n, g) => n + g.files.length, 0) ?? 0) + openComments(o).length;
-  const text = { auto: "Auto", dark: "Dark", light: "Light" };
-  const schemeText = o.pref === "auto" ? `Auto · ${text[o.pageScheme]}` : text[o.pref];
+  const alt = altKey();
   return h(
     "div",
     { class: "head", "data-head": "", on: { pointerdown: (e) => o.dragStart(e as PointerEvent, "head") } },
-    h(
-      "button",
-      {
-        class: "grip",
-        type: "button",
-        "aria-label": "Move Onsite: drag to move, or press Shift and an arrow key",
-        "data-grip": "",
-      },
-      svg(mark(18, 3)),
-    ),
-    h(
-      "div",
-      { class: "tabs", role: "tablist", "aria-label": "Onsite views" },
-      tab("thread", "Thread"),
-      tab("changes", "Changes", changeCount ? String(changeCount) : ""),
-      tab("export", "Export"),
-    ),
-    h("span", { class: "grow" }),
-    renderMenuButton(o, "btn ghost icon"),
-    h(
-      "button",
-      {
-        class: "btn ghost scheme",
-        type: "button",
-        "aria-label": `Onsite's scheme: ${text[o.pref]}. Change it`,
-        title: "Auto follows the page. Pin Dark or Light here.",
-        "data-scheme-button": "",
-        on: { click: () => void o.cycleScheme() },
-      },
-      svg(ICONS.scheme),
-      schemeText,
-    ),
-    h(
-      "button",
-      { class: "btn ghost icon", type: "button", "aria-label": "Close Onsite", on: { click: () => o.setOpen(false) } },
-      svg(ICONS.close),
-    ),
+    iconButton({
+      label: "Select",
+      keys: [alt],
+      icon: ICONS.select,
+      pressed: o.mode === "select",
+      hook: "data-select",
+      click: () => o.setMode(o.mode === "select" ? "idle" : "select"),
+    }),
+    iconButton({
+      label: "Changes",
+      tip: "Changes · hold",
+      keys: [alt],
+      icon: ICONS.alt,
+      pressed: o.alt !== "off",
+      hook: "data-changes",
+      click: () => o.toggleAltView(),
+    }),
+    h("button", {
+      class: "grip",
+      type: "button",
+      "aria-label": "Move Onsite: drag to move, or press Shift and an arrow key",
+      "data-grip": "",
+    }),
+    renderMenuButton(o, "ib"),
+    iconButton({
+      label: "Close Onsite",
+      tip: "Close",
+      icon: ICONS.close,
+      hook: "data-close",
+      click: () => o.setOpen(false),
+    }),
   );
 }
 
-function renderModes(o: Overlay): HTMLElement {
-  const alt = altKey();
-  const mode = (on: boolean, icon: string, label: string, key: string, title: string, click: () => void) =>
-    h(
-      "button",
-      { class: "btn", type: "button", "aria-pressed": String(on), title, on: { click } },
-      svg(icon),
-      label,
-      h("span", { class: "key", "aria-hidden": "true" }, key),
-    );
+/** The row over Changes or Export: a back arrow to the thread, and the view's title. */
+function renderViewHead(o: Overlay, title: string): HTMLElement {
   return h(
     "div",
-    { class: "modes" },
-    mode(
-      o.mode === "select",
-      ICONS.select,
-      "Select",
-      alt,
-      `Click elements to mention them. ${alt}-click works too.`,
-      () => o.setMode(o.mode === "select" ? "idle" : "select"),
-    ),
-    mode(
-      o.alt !== "off",
-      ICONS.alt,
-      "Changes",
-      `hold ${alt}`,
-      `Outline what the takes changed. Hold ${alt} to peek.`,
-      () => o.toggleAltView(),
-    ),
+    { class: "vhead", "data-vhead": "" },
+    iconButton({
+      label: "Back to the thread",
+      keys: ["Esc"],
+      icon: ICONS.back,
+      hook: "data-back",
+      click: () => {
+        o.setTab("thread");
+        o.textarea.focus();
+      },
+    }),
+    h("h2", null, title),
   );
 }
 
 const openComments = (o: Overlay) => o.thread.comments.filter((c) => !c.resolved);
+
+/** The count on the menu's Changes item: the files that the open takes change, and the open comments. */
+export const changeCount = (o: Overlay) =>
+  (o.changes?.groups.reduce((n, g) => n + g.files.length, 0) ?? 0) + openComments(o).length;
 const commentNo = (o: Overlay, id: string) => o.thread.comments.findIndex((c) => c.id === id) + 1;
 
 // ─── Thread ────────────────────────────────────────────────────────────
@@ -315,10 +302,10 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
   const running = o.thread.running === ask.id;
   const many = ask.kind === "takes" || (reply?.takes?.length ?? 0) > 1;
   const steps = ask.steps ?? [];
-  const chips = [
-    ...(ask.selection ?? []).map((s) => h("span", { class: "chip-dark", title: stampWhere(s) }, stampChip(s.src))),
-    ...(ask.comments ?? []).map((id) => h("span", { class: "chip-dark" }, `Comment ${commentNo(o, id) || "?"}`)),
-  ];
+  // No chip for the selected elements: the frame on the page shows them (T-029). A comment has no frame.
+  const chips = (ask.comments ?? []).map((id) =>
+    h("span", { class: "chip-dark" }, `Comment ${commentNo(o, id) || "?"}`),
+  );
   const turn = h(
     "div",
     { class: `turn${fresh(o, `t:${ask.id}`)}`, "data-run": ask.id },
@@ -745,28 +732,67 @@ function renderAskStep(o: Overlay, k: number, text: string): HTMLElement {
 
 /**
  * The take bar above the composer: the takes of one ask (Overlay.takeRun),
- * with the Original toggle apart from them, as on the frame's bar. When
- * more than one ask has open takes, a label names the ask, and its frame
- * on the page reaches the others.
+ * with the look of T-028's bar on the frame: `[O] | [1] [2]  ✕ ✓`. The
+ * tags are small squares with only the number. [O], the original, is a
+ * toggle apart from the takes, after a thin divider. The shown take is
+ * filled; while the ask shows the original, the chosen take keeps an
+ * outline, so the person sees what [O] toggles back to and what ✓ keeps. A
+ * skipped take stays in its place, struck through. ✕ skips and ✓ keeps
+ * the chosen take; both are plain icons. When more than one ask has open
+ * takes, a label names the ask, and its frame on the page reaches the
+ * others.
  */
 function renderTakeBar(o: Overlay): HTMLElement | null {
   const run = o.takeRun();
   if (!run) return null;
   const open = o.openTakes();
-  const takes = open.filter((t) => t.of === run).sort((a, b) => a.no - b.no);
+  const takes = open.filter((t) => t.of === run);
+  // The run's skipped takes keep their place in the row.
+  const row = o.thread.takes
+    .filter((t) => t.of === run && (t.state === "open" || t.state === "skipped"))
+    .sort((a, b) => a.no - b.no);
   const runs = new Set(open.map((t) => t.of)).size;
   const asks = o.thread.entries.filter((e) => e.who === "person");
   const k = asks.findIndex((e) => e.id === run) + 1;
-  const act: FrameActions = {
-    show: (id, r) => void o.show(id, r),
-    toggleOriginal: (r) => o.toggleOriginal(r),
-    keep: (t) => void o.keep(t),
-    skip: (t) => void o.skip(t),
-    hideFrame: (r) => o.hideFrame(r),
-    openFrame: (r) => o.openFrame(r),
-    cancel: (r) => void o.cancel(r),
-    again: (t) => void o.again(t),
+  const showing = showingOf(o.thread);
+  const take = chosenTake(run, takes, showing, o.picked);
+  const original = showsOriginal(takes, showing);
+  const cover =
+    !original && take
+      ? coverNote(
+          take,
+          o.thread.takes,
+          asks.map((e) => e.id),
+        )
+      : null;
+  // The run that works still writes its takes: they switch, but keep and skip wait.
+  const working = run === o.thread.running;
+
+  const tag = (t: TakeView) => {
+    const gone = t.state !== "open";
+    const stale = Boolean(t.stale?.length);
+    const name = takeName(t.no);
+    return h(
+      "button",
+      {
+        class: `ptag${gone ? " gone" : ""}${stale ? " stale" : ""}`,
+        type: "button",
+        "aria-pressed": String(!gone && t.id === take?.id),
+        "aria-disabled": gone ? "true" : null,
+        "aria-label": gone ? `${name}, skipped` : stale ? `${name}, ${STALE_TIP.toLowerCase()}` : name,
+        "data-tip": gone
+          ? `${name} · skipped`
+          : [takeLabel(t, true), t.stopped ? "stopped" : "", stale ? STALE_TIP : ""].filter(Boolean).join(" · "),
+        // The take's note, when it has one, is the tooltip's second line (T-024).
+        "data-tip-more": gone ? null : (t.note ?? null),
+        "data-tip-key": `ptag-${t.id}`,
+        "data-take": t.id,
+        on: { click: () => !gone && void o.show(t.id) },
+      },
+      String(t.no),
+    );
   };
+
   const bar = h(
     "div",
     {
@@ -777,26 +803,76 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
       "data-takebar": run,
     },
     runs > 1 && k ? renderAskStep(o, k, asks[k - 1]?.text ?? "") : null,
+    h(
+      "button",
+      {
+        class: "ptag orig",
+        type: "button",
+        "aria-pressed": String(original),
+        "aria-label": "Original",
+        "data-tip": "Original",
+        "data-tip-keys": `${altKey()} O`,
+        "data-tip-more": original
+          ? `Your code on disk. Press to show ${take ? takeName(take.no).toLowerCase() : "the take"} again.`
+          : "Your code on disk",
+        "data-tip-key": "porig",
+        "data-original": "",
+        on: { click: () => o.toggleOriginal(run) },
+      },
+      "O",
+    ),
+    h("span", { class: "psep", "aria-hidden": "true" }),
+    h("div", { class: `ptags${original ? " dim" : ""}`, role: "group", "aria-label": "Takes" }, row.map(tag)),
+    // A newer ask's take holds a file of this take: its version shows.
+    cover
+      ? h("span", { class: "covered", title: cover.title, "data-covered": "" }, svg(ICONS.layers), cover.text)
+      : null,
+    // A stale take cannot be kept: offer its ask again, on the new code.
+    take?.stale?.length
+      ? h(
+          "button",
+          {
+            class: "btn ghost",
+            type: "button",
+            title: `Ask again on the new code. ${takeName(take.no)} was made on an older version of ${fileNames(take.stale)}.`,
+            "data-frame-again": "",
+            on: { click: () => void o.again(take) },
+          },
+          "Ask again",
+        )
+      : null,
+    iconButton({
+      label: take ? `Skip take ${take.no}` : "Skip",
+      more: !take ? "No take to skip" : working ? "Waits until the run ends" : undefined,
+      icon: BAR_ICONS.skip,
+      cls: "pskip",
+      hook: "data-frame-skip",
+      off: !take || working,
+      click: () => take && void o.skip(take),
+    }),
+    iconButton({
+      label: take ? `Keep take ${take.no}` : "Keep",
+      more: !take ? "No take to keep" : working ? "Waits until the run ends" : undefined,
+      icon: BAR_ICONS.keep,
+      cls: "go pkeep",
+      hook: "data-frame-keep",
+      off: !take || working,
+      click: () => take && void o.keep(take),
+    }),
   );
-  const view = {
-    showing: showingOf(o.thread),
-    picked: o.picked,
-    all: o.thread.takes,
-    asks: asks.map((e) => e.id),
-  };
-  bar.append(renderTakeSwitch(run, takes, view, act, `p:${run}`));
-  // The run that works still writes its takes: they switch, but keep and skip wait.
-  if (run === o.thread.running)
-    for (const b of bar.querySelectorAll("[data-frame-skip], [data-frame-keep]")) b.remove();
   return bar;
 }
 
 // ─── Composer ──────────────────────────────────────────────────────────
 
-/** One icon button of the composer. */
+/** One icon button of the composer, the panel's header or the take bar. */
 interface IconButton {
-  /** The aria-label, and the tooltip's first line. */
+  /** The aria-label, and the tooltip's first line unless `tip` is set. */
   label: string;
+  /** The tooltip's first line, when it is not the label. */
+  tip?: string;
+  /** A toggle: its aria-pressed. */
+  pressed?: boolean;
   /** The tooltip's second line: what the button acts on, or why it cannot act now. */
   more?: string;
   /** The shortcut's keys, one per key cap. */
@@ -827,9 +903,10 @@ function iconButton(b: IconButton): HTMLButtonElement {
       class: `ib${b.cls ? ` ${b.cls}` : ""}`,
       type: "button",
       "aria-label": b.label,
+      "aria-pressed": b.pressed === undefined ? null : String(b.pressed),
       "aria-disabled": b.off ? "true" : null,
       "aria-keyshortcuts": b.shortcut ?? null,
-      "data-tip": b.label,
+      "data-tip": b.tip ?? b.label,
       "data-tip-more": b.more || null,
       "data-tip-keys": b.keys?.join(" ") || null,
       "data-tip-key": b.hook,
@@ -881,6 +958,9 @@ function renderChips(o: Overlay): HTMLElement[] {
   ];
 }
 
+/** "take 2 · ask 1" from "Take 2 · ask 1": a name in the middle of a hint. */
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
 /** The number of takes each overlay's composer showed last, so the badge bumps only when it changes. */
 const shownCount = new WeakMap<Overlay, number>();
 
@@ -910,12 +990,9 @@ function renderComposer(o: Overlay): HTMLElement {
   const ta = o.textarea;
   if (ta.value !== o.draft) ta.value = o.draft;
   ta.rows = 1;
+  // Short hints, at most four words (T-029).
   ta.placeholder =
-    o.mode === "select"
-      ? "Click elements to mention them"
-      : base
-        ? `Refine ${baseLabel}, or ask for something else`
-        : "Say what to change";
+    o.mode === "select" ? "Click elements to mention them" : base ? `Refine ${lower(baseLabel)}` : "Say what to change";
   // With no chip on the card, the label still tells a screen reader what the ask is about.
   const more = o.pins.length > 1 ? ` and ${plural(o.pins.length - 1, "more element")}` : "";
   ta.setAttribute("aria-label", first ? `Message to Onsite about ${firstName}${more}` : "Message to Onsite");

@@ -14,10 +14,6 @@ const icon = (body: string, size = 14, extra = "") =>
 export const ICONS = {
   select: icon('<path d="M4 4l7 17 2.5-7.5L21 11z"/>'),
   alt: icon('<rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="3 3"/>'),
-  scheme: icon(
-    '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>',
-    15,
-  ),
   close: icon('<path d="M6 9l6 6 6-6"/>', 16),
   read: icon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   list: icon('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
@@ -89,4 +85,14 @@ export const ICONS = {
     '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v6"/><path d="M12 3a6 6 0 0 0-6 6h6z" fill="currentColor" stroke="none"/>',
     14,
   ),
+};
+
+// ─── The panel's take bar (T-029) ──────────────────────────────────────
+
+/** The plain icons of the panel's take bar, as on T-028's bar: ✕ skips, ✓ keeps. lucide 0.469, at 16 px. */
+export const BAR_ICONS = {
+  /** lucide x: skip the chosen take. */
+  skip: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 16),
+  /** lucide check: keep the chosen take. */
+  keep: icon('<path d="M20 6 9 17l-5-5"/>', 16),
 };
