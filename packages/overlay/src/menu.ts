@@ -8,8 +8,8 @@
 // scroll and typed text survive the server's state events. It draws again
 // only when the menu's own state or data change.
 
-import type { DockAnchor, InfoResponse, Preset, SchemePref, SkillInfo } from "@onsite/core";
-import { MAX_TAKES } from "@onsite/core";
+import type { DesignBase, DockAnchor, InfoResponse, Preset, SchemePref, SkillInfo } from "@onsite/core";
+import { DESIGN_BASE_NAMES, DESIGN_BASES, MAX_TAKES } from "@onsite/core";
 import { ANCHORS } from "./dock.ts";
 import { altKey, h, isTyping, svg } from "./dom.ts";
 import { showingOf } from "./frames.ts";
@@ -611,6 +611,20 @@ export class SettingsMenu {
     // A model the prefs hold that the list does not offer still shows as chosen.
     if (o.model && !MODELS.includes(o.model)) select.append(h("option", { value: o.model }, o.model));
     select.value = o.model ?? "";
+    const base = h(
+      "select",
+      {
+        id: "os-design-base",
+        "data-mkey": "set:design-base",
+        on: { change: (e) => void this.setDesignBase((e.target as HTMLSelectElement).value) },
+      },
+      h("option", { value: "" }, "Off"),
+      DESIGN_BASES.map((b) => h("option", { value: b }, DESIGN_BASE_NAMES[b])),
+    );
+    base.value = o.designBase ?? "";
+    const baseNote = o.designBase
+      ? `New asks follow ${DESIGN_BASE_NAMES[o.designBase]}. Your words and the app's brand colours and fonts still win. Onsite adds no packages.`
+      : "Gives new asks a known look: spacing, type, states and icons. Off follows the app's own look.";
     const seg = <T extends string | number>(label: string, now: T, items: Array<[T, string]>, pick: (v: T) => void) =>
       h(
         "div",
@@ -662,6 +676,7 @@ export class SettingsMenu {
     const now = info ? `Next runs use ${info.model || "the Agent SDK's default"}.` : null;
     return [
       row("Model", select, this.failed.has("info") ? "Could not read the current model." : now, "os-model"),
+      row("Design base", base, baseNote, "os-design-base"),
       row(
         "Default takes",
         seg(
@@ -707,6 +722,17 @@ export class SettingsMenu {
       this.info = await this.o.client.call("GET info", {});
     } catch (e) {
       this.o.showToast(`Could not change the model: ${(e as Error).message}`);
+    }
+    this.draw();
+  }
+
+  /** Saves the design base for new asks (T-027). "" is Off. */
+  async setDesignBase(value: string) {
+    const b = (DESIGN_BASES as readonly string[]).includes(value) ? (value as DesignBase) : null;
+    try {
+      await this.o.savePrefs({ designBase: b });
+    } catch (e) {
+      this.o.showToast(`Could not change the design base: ${(e as Error).message}`);
     }
     this.draw();
   }
