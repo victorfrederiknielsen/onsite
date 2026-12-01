@@ -1,0 +1,174 @@
+<title>Alt hover motion</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a motion review between two people building Onsite
+   IDEA a live sample app with Onsite's real hover box, where each motion option can be felt with ⌥ held
+   PICTURE the sample app itself, with the orange box and its label moving over it
+   COLOUR the app's neutral greens; Onsite's amber mark for the box
+   TYPE Inter for UI, JetBrains Mono for the label
+   LAYOUT app stage left, options right on a laptop; stage then options on a phone */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f3f1,#121212);--card:light-dark(#fff,#1b1b1b);--ink:light-dark(#1b1b1b,#ececec);--muted:light-dark(#6b6b6b,#9d9d9d);
+--line:light-dark(#e2e0dc,#2e2f34);--mark:light-dark(#c96a10,#f2a65e);--tint:light-dark(rgba(201,106,16,.08),rgba(242,166,94,.10));
+--app:light-dark(#f7f6f2,#18191c);--appcard:light-dark(#fff,#222327);--side:light-dark(#2f5d4a,#24493a);--good:light-dark(#1f8a4c,#5fc48a);--bad:light-dark(#c0392b,#ff8a7a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,44px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,42px);line-height:1.08;letter-spacing:-.02em;margin:0 0 6px}
+.lede{color:var(--muted);margin:0 0 22px;max-width:70ch}
+.lede kbd,.hint kbd{font:600 12px Inter;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;background:var(--card);color:var(--ink)}
+.top{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:20px;align-items:start}
+/* the sample app */
+.stage{position:relative;background:var(--app);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:grid;grid-template-columns:150px minmax(0,1fr);min-height:460px;user-select:none}
+.stage.on{cursor:crosshair}
+.side{background:var(--side);color:#e8f1ec;padding:18px 12px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.side b{font-size:16px;margin:0 6px 14px}
+.side span{padding:7px 8px;border-radius:7px}
+.side span.on{background:rgba(255,255,255,.14)}
+.main{padding:20px;display:flex;flex-direction:column;gap:16px}
+.hd{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.hd small{display:block;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.06em}
+.hd h2{margin:2px 0 0;font-size:24px;letter-spacing:-.01em}
+.btns{display:flex;gap:8px}
+.b{border:1px solid var(--line);background:var(--appcard);color:var(--ink);border-radius:8px;padding:7px 12px;font:600 13px Inter}
+.b.p{background:var(--side);color:#fff;border-color:transparent}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.kpi{background:var(--appcard);border:1px solid var(--line);border-radius:12px;padding:14px}
+.kpi .l{color:var(--muted);font-size:12px;font-weight:600}
+.kpi .v{font-size:24px;font-weight:700;letter-spacing:-.02em;margin:2px 0}
+.kpi .d{font-size:12px;color:var(--good)}.kpi .d.bad{color:var(--bad)}
+.tbl{background:var(--appcard);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:10px;padding:10px 14px;border-top:1px solid var(--line);font-size:13.5px;align-items:center}
+.row:first-child{border-top:0;color:var(--muted);font-size:12px;font-weight:600}
+.pill{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:99px;background:color-mix(in srgb,var(--good) 15%,transparent);color:var(--good)}
+.pill.bad{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}
+/* Onsite's layer, as in the overlay */
+.layer{position:absolute;inset:0;pointer-events:none}
+.box{position:absolute;border-radius:8px;background:var(--tint);box-shadow:inset 0 0 0 2px var(--mark)}
+.tag{position:absolute;left:0;bottom:calc(100% + 6px);padding:5px 7px;border-radius:5px;background:var(--appcard);border:1px solid var(--mark);font:500 11px/1 "JetBrains Mono",monospace;white-space:nowrap;color:var(--ink)}
+.pin{position:absolute;border-radius:8px;box-shadow:inset 0 0 0 2px var(--mark)}
+.pin i{position:absolute;top:-11px;left:-11px;width:22px;height:22px;border-radius:50%;background:var(--mark);color:light-dark(#fff,#2a1403);font:700 11px/22px Inter;text-align:center;font-style:normal}
+.box.glide{transition:left var(--d) var(--e),top var(--d) var(--e),width var(--d) var(--e),height var(--d) var(--e)}
+.box.settle{animation:settle var(--d) var(--e)}
+@keyframes settle{from{opacity:0;transform:scale(1.03)}to{opacity:1;transform:none}}
+.box.breathe{animation:breathe 1.6s ease-in-out infinite}
+@keyframes breathe{50%{background:transparent;box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--mark) 55%,transparent)}}
+.pin.today{animation:fade 100ms var(--e)}
+@keyframes fade{from{opacity:0}}
+.pin.ring{animation:ring calc(var(--d)*3) var(--e)}
+@keyframes ring{from{box-shadow:inset 0 0 0 2px var(--mark),0 0 0 0 var(--mark)}to{box-shadow:inset 0 0 0 2px var(--mark),0 0 0 8px transparent}}
+.pin.pop{animation:pop calc(var(--d)*2) var(--e)}
+@keyframes pop{0%{transform:scale(.97);background:var(--tint)}60%{transform:scale(1.01)}100%{transform:none;background:transparent}}
+@media (prefers-reduced-motion:reduce){.box,.pin{transition:none!important;animation:none!important}}
+/* options */
+.side2{display:flex;flex-direction:column;gap:14px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.panel h2{font-size:14px;margin:0 0 4px}
+.panel p{margin:0 0 10px;color:var(--muted);font-size:13px}
+.opt{display:block;width:100%;text-align:left;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:9px;padding:9px 11px;margin-bottom:7px;cursor:pointer;font:14px/1.4 Inter}
+.opt b{display:block;font-size:14px}.opt span{color:var(--muted);font-size:13px}
+.opt[aria-pressed=true]{border-color:var(--mark);box-shadow:inset 0 0 0 1px var(--mark)}
+.rng{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;font-size:13px}
+.rng input{accent-color:var(--mark);width:100%}
+.rng output{font-variant-numeric:tabular-nums;width:4.5em;text-align:right}
+.hint{font-size:13px;color:var(--muted);margin:10px 0 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.tg{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:6px 10px;font:600 13px Inter;cursor:pointer}
+.tg[aria-pressed=true]{border-color:var(--mark);color:var(--mark)}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.stage{grid-template-columns:minmax(0,1fr)}.side{display:none}.kpis{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<div class="band"><div class="wrap">
+  <h1>Alt hover motion</h1>
+  <p class="lede">Hold <kbd>⌥</kbd> and move over the sample app. Press <kbd>↑</kbd> <kbd>↓</kbd> to walk up and down, and click to pin. Pick a motion on the right; the box on the left changes at once.</p>
+  <div class="top">
+    <div>
+      <div class="stage" id="stage">
+        <nav class="side" data-c="Sidebar"><b data-c="Logo">Ledgerly</b><span class="on" data-c="NavItem">Dashboard</span><span data-c="NavItem">Invoices</span><span data-c="NavItem">Customers</span><span data-c="NavItem">Reports</span></nav>
+        <main class="main" data-c="Dashboard">
+          <div class="hd" data-c="PageHeader"><div data-c="Greeting"><small>SATURDAY, NOV 28</small><h2 data-c="Title">Good afternoon, Noor</h2></div><div class="btns" data-c="Actions"><button class="b" data-c="Button">New project</button><button class="b p" data-c="Button">Create invoice</button></div></div>
+          <div class="kpis" data-c="KpiRow">
+            <div class="kpi" data-c="KpiCard"><div class="l" data-c="KpiLabel">Collected</div><div class="v" data-c="KpiValue">$30,900</div><div class="d bad" data-c="KpiDelta">−58% from October</div></div>
+            <div class="kpi" data-c="KpiCard"><div class="l" data-c="KpiLabel">Outstanding</div><div class="v" data-c="KpiValue">$58,686</div><div class="d" data-c="KpiDelta">6 open invoices</div></div>
+            <div class="kpi" data-c="KpiCard"><div class="l" data-c="KpiLabel">Overdue</div><div class="v" data-c="KpiValue">$9,610</div><div class="d bad" data-c="KpiDelta">3 past due</div></div>
+          </div>
+          <div class="tbl" data-c="InvoiceTable">
+            <div class="row" data-c="TableHead"><span>Customer</span><span>Amount</span><span>State</span></div>
+            <div class="row" data-c="InvoiceRow"><span data-c="Cell">Northwind Ltd</span><span data-c="Cell">$4,200</span><span class="pill" data-c="StatePill">Paid</span></div>
+            <div class="row" data-c="InvoiceRow"><span data-c="Cell">Acme Studio</span><span data-c="Cell">$2,950</span><span class="pill bad" data-c="StatePill">Overdue</span></div>
+            <div class="row" data-c="InvoiceRow"><span data-c="Cell">Blue Harbor</span><span data-c="Cell">$1,180</span><span class="pill" data-c="StatePill">Paid</span></div>
+          </div>
+        </main>
+        <div class="layer" id="layer"></div>
+      </div>
+      <p class="hint"><button class="tg" id="hold" aria-pressed="false">Act as if ⌥ is held</button><span>For a touch screen or a trackpad without ⌥. Sample data.</span></p>
+    </div>
+    <div class="side2">
+      <div class="panel"><h2>Hover: moving between elements</h2><p>Today the box jumps to the next element.</p><div id="hov"></div></div>
+      <div class="panel"><h2>Pin: on click</h2><p>Today the pinned outline fades in over 100 ms.</p><div id="pinv"></div></div>
+      <div class="panel"><h2>Speed</h2><div class="rng"><label for="dur">Duration</label><input type="range" id="dur" min="60" max="300" step="10" value="140"><output id="durv">140 ms</output></div>
+        <p class="hint">Onsite's existing motion runs 90 to 180 ms. With reduced motion, every option is still.</p></div>
+    </div>
+  </div>
+</div></div>
+
+<script>
+{
+const HOV=[['jump','Today: jump','The box redraws on each element.'],['glide','Glide','The box slides and resizes to the next element. The label rides along.'],['settle','Settle','The box fades in on each element, from a touch larger.'],['breathe','Breathe','The box jumps, then its fill and outline pulse softly while you rest on it.']];
+const PIN=[['today','Today: fade','The outline fades in.'],['ring','Ring','A ring spreads out from the outline once.'],['pop','Pop','The box dips and settles, with a short flash of tint.']];
+const st={hov:'glide',pin:'ring',d:140,held:false,forced:false};
+const stage=document.getElementById('stage'),layer=document.getElementById('layer');
+let box=null,cur=null,base=null,climbed=[],pins=[];
+const opts=(el,list,key)=>{el.innerHTML=list.map(([k,t,d])=>`<button class="opt" data-k="${k}" aria-pressed="${st[key]===k}"><b>${t}</b><span>${d}</span></button>`).join('');
+  el.addEventListener('click',e=>{const b=e.target.closest('.opt');if(!b)return;st[key]=b.dataset.k;el.querySelectorAll('.opt').forEach(x=>x.setAttribute('aria-pressed',x===b));if(key==='hov'){clearBox();if(cur)show(cur,true)}})};
+opts(document.getElementById('hov'),HOV,'hov');opts(document.getElementById('pinv'),PIN,'pin');
+const dur=document.getElementById('dur'),durv=document.getElementById('durv');
+const setD=()=>{st.d=+dur.value;durv.textContent=st.d+' ms';stage.style.setProperty('--d',st.d+'ms');stage.style.setProperty('--e','cubic-bezier(.2,.8,.2,1)')};
+dur.addEventListener('input',setD);setD();
+const on=()=>st.held||st.forced;
+const rel=el=>{const a=el.getBoundingClientRect(),s=stage.getBoundingClientRect();return{x:a.left-s.left,y:a.top-s.top,w:a.width,h:a.height}};
+const place=(b,el)=>{const r=rel(el);b.style.left=r.x+'px';b.style.top=r.y+'px';b.style.width=r.w+'px';b.style.height=r.h+'px'};
+function clearBox(){box?.remove();box=null}
+function show(el,fresh){
+  cur=el;
+  const name=el.dataset.c;
+  const mk=()=>{const b=document.createElement('div');b.className='box '+st.hov;b.innerHTML='<span class="tag"></span>';layer.append(b);return b};
+  if(st.hov==='glide'){if(!box||fresh){clearBox();box=mk();box.classList.remove('glide');place(box,el);box.offsetWidth;box.classList.add('glide')}else place(box,el)}
+  else{clearBox();box=mk();place(box,el)}
+  box.querySelector('.tag').textContent=name+'.tsx';
+}
+function hide(){clearBox();cur=null;base=null;climbed=[];stage.classList.remove('on')}
+stage.addEventListener('mousemove',e=>{
+  if(!on())return;stage.classList.add('on');
+  const t=e.target.closest('[data-c]');if(!t||!stage.contains(t))return;
+  if(t===base&&climbed.length)return;
+  base=t;climbed=[];if(t!==cur)show(t,!box);
+});
+stage.addEventListener('mouseleave',()=>{if(!st.forced)hide()});
+stage.addEventListener('click',e=>{
+  if(!on()||!cur)return;e.preventDefault();
+  const p=document.createElement('div');p.className='pin '+st.pin;place(p,cur);p.innerHTML=`<i>${pins.length+1}</i>`;layer.append(p);pins.push(p);
+  if(pins.length>3)pins.shift().remove();
+  pins.forEach((x,i)=>x.querySelector('i').textContent=i+1);
+});
+addEventListener('keydown',e=>{
+  if(e.key==='Alt'){st.held=true;e.preventDefault();return}
+  if(!on()||!cur)return;
+  if(e.key==='ArrowUp'){const up=cur.parentElement?.closest('[data-c]');if(up&&stage.contains(up)){climbed.push(cur);show(up)}e.preventDefault()}
+  if(e.key==='ArrowDown'){const down=climbed.pop()||cur.querySelector('[data-c]');if(down)show(down);e.preventDefault()}
+  if(e.key==='Escape'){pins.forEach(p=>p.remove());pins=[]}
+});
+addEventListener('keyup',e=>{if(e.key==='Alt'){st.held=false;if(!st.forced)hide()}});
+addEventListener('blur',()=>{st.held=false;if(!st.forced)hide()});
+const hold=document.getElementById('hold');
+hold.addEventListener('click',()=>{st.forced=!st.forced;hold.setAttribute('aria-pressed',st.forced);if(!st.forced)hide();else{stage.classList.add('on');show(stage.querySelector('.kpi'),true)}});
+addEventListener('resize',()=>{if(cur&&box)place(box,cur)});
+// Open in a working state: the first card under the box.
+requestAnimationFrame(()=>{st.forced=true;hold.setAttribute('aria-pressed','true');stage.classList.add('on');show(stage.querySelector('.kpi'),true)});
+stage.addEventListener('touchstart',e=>{if(!on())return;const t=e.target.closest('[data-c]');if(t){base=t;climbed=[];show(t)}},{passive:true});
+}
+</script>

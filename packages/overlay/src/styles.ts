@@ -86,6 +86,8 @@ export const MOTION = {
   ants: 900,
   /** A take's tag on the bar pulses once when the take becomes ready (T-028). */
   ready: 900,
+  /** The ⌥ hover box glides and resizes to the next element. */
+  hover: 200,
 };
 
 const SANS = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -486,6 +488,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .page { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .box { position: fixed; pointer-events: none; border-radius: 8px; }
 .hover { background: var(--os-mark-tint); box-shadow: inset 0 0 0 2px var(--os-mark); }
+/* Moving to the next element, the hover box glides there and resizes. Only then: a scroll moves it at once. */
+.hover.glide { transition: left ${MOTION.hover}ms ${EASE}, top ${MOTION.hover}ms ${EASE}, width ${MOTION.hover}ms ${EASE}, height ${MOTION.hover}ms ${EASE}; }
 .tag { position: absolute; left: 0; bottom: calc(100% + 6px); padding: 6px 8px; border-radius: 5px; background: var(--os-panel);
   border: 1px solid var(--os-mark); color: var(--os-ink); font: 500 11px/1 ${MONO}; white-space: nowrap;
   display: inline-flex; align-items: center; }
@@ -631,7 +635,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .panel.opening, .in, .menu, .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap, .tip, .snaphint,
   .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .framepulse, .framequeue, .smenu.opening, .quick.opening,
   .question { animation: none; }
-  .switch, .switch .knob { transition: none; }
+  .switch, .switch .knob, .hover.glide { transition: none; }
   /* No fade, but the menu button still stays a moment so the pointer can reach it. */
   .dockmore { transition: visibility 0s linear 400ms; }
   .dotpulse, .swap { display: none; }

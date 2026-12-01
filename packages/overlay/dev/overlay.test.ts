@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../src/client.ts";
 import { altKey } from "../src/dom.ts";
 import { Overlay } from "../src/overlay.ts";
-import { css } from "../src/styles.ts";
+import { css, MOTION } from "../src/styles.ts";
 import { emptyState, FAKE_NOTES, FakeHot, FakeOnsite, fakeFetch, PAGE_STAMPS } from "./fake-server.ts";
 
 const until = async (f: () => boolean, ms = 3000) => {
@@ -1679,6 +1679,23 @@ describe("↑ and ↓ move the hover up and down the page", () => {
     // At the bottom it stays.
     expect(arrow("ArrowDown")).toBe(true);
     expect(o!.hover).toBe(budget());
+  });
+
+  it("keeps one hover box, which glides to the next element and stops gliding after", async () => {
+    mount();
+    move(budget());
+    const box = $(".box.hover")!;
+    expect(box.classList.contains("glide")).toBe(false);
+    arrow("ArrowUp");
+    // The same box moved: it glides there, with the new label.
+    expect($$(".box.hover")).toHaveLength(1);
+    expect($(".box.hover")).toBe(box);
+    expect(box.classList.contains("glide")).toBe(true);
+    expect(hoverTag()).toContain("ProjectCard");
+    // After the glide, a scroll moves it at once.
+    await sleep(MOTION.hover + 30);
+    expect(box.classList.contains("glide")).toBe(false);
+    expect(css).toMatch(/\.hover\.glide \{ transition: left 200ms/);
   });
 
   it("shows on the hover's label which arrow keys can move it", () => {

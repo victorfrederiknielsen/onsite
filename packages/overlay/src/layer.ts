@@ -194,6 +194,14 @@ export class PageLayer {
   readonly root: HTMLElement;
   private drawn: Drawn[] = [];
   private temp: Drawn[] = [];
+  /**
+   * The hover box lasts across draws, so it can glide from one element to
+   * the next. It glides only while the hovered element changes, not when
+   * the page scrolls.
+   */
+  private hoverBox: HTMLElement | null = null;
+  private hoverEl: Element | null = null;
+  private glideTimer = 0;
   private frameId = 0;
   private altGroups: Array<{ key: string; takes: TakeId[]; els: Element[]; label: HTMLElement }> = [];
   private menu: HTMLElement | null = null;
@@ -248,7 +256,7 @@ export class PageLayer {
     // A control of a frame's bar may have the focus: give it back after the draw.
     const active = this.root.isConnected ? (this.root.getRootNode() as ShadowRoot | Document).activeElement : null;
     const focusKey = active && this.root.contains(active) ? active.getAttribute("data-fkey") : null;
-    for (const d of this.drawn) d.box.remove();
+    for (const d of this.drawn) if (d.box !== this.hoverBox) d.box.remove();
     for (const g of this.altGroups) g.label.remove();
     for (const f of this.frames) {
       f.note?.remove();
@@ -278,25 +286,38 @@ export class PageLayer {
       const comp = s.hover.getAttribute(COMP_ATTR);
       // The keys that move the hover: ↑ when a stamped element is around it, ↓ when one is inside it.
       const walk = [stampedAbove(s.hover) && "↑", stampedBelow(s.hover) && "↓"].filter((k): k is string => !!k);
-      const box = h(
-        "div",
-        { class: "box hover" },
-        h(
-          "span",
-          { class: "tag" },
-          `${comp ? `${comp} · ` : ""}${stampChip(src)}`,
-          ...(walk.length
-            ? [
-                h(
-                  "span",
-                  { class: "walk", "data-walk": walk.join(""), "aria-hidden": "true" },
-                  ...walk.map((k) => h("kbd", null, k)),
-                ),
-              ]
-            : []),
-        ),
+      const tag = h(
+        "span",
+        { class: "tag" },
+        `${comp ? `${comp} · ` : ""}${stampChip(src)}`,
+        ...(walk.length
+          ? [
+              h(
+                "span",
+                { class: "walk", "data-walk": walk.join(""), "aria-hidden": "true" },
+                ...walk.map((k) => h("kbd", null, k)),
+              ),
+            ]
+          : []),
       );
-      this.keep({ el: s.hover, box, pad: 4 });
+      // The same box moves to the next element: it glides there and resizes, with its label.
+      const moved = this.hoverBox !== null && this.hoverEl !== s.hover;
+      const box = this.hoverBox ?? h("div", { class: "box hover" });
+      box.replaceChildren(tag);
+      // A box that is in the layer already stays where it is in it: moving it would drop the glide.
+      if (box.parentNode === this.root) this.drawn.push({ el: s.hover, box, pad: 4 });
+      else this.keep({ el: s.hover, box, pad: 4 });
+      if (moved && !reducedMotion()) {
+        box.classList.add("glide");
+        clearTimeout(this.glideTimer);
+        this.glideTimer = window.setTimeout(() => box.classList.remove("glide"), MOTION.hover);
+      }
+      this.hoverBox = box;
+      this.hoverEl = s.hover;
+    } else {
+      this.hoverBox?.remove();
+      this.hoverBox = null;
+      this.hoverEl = null;
     }
     this.drawCommentPins(s);
     this.position();
