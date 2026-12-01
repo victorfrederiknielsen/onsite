@@ -250,6 +250,7 @@ Your code and page content go to Claude through your own account when you ask fo
 
 - While a take shows, a hand edit to one of its files makes the take stale: its ask shows the original, with your edit. Ask again to redo the take on the new code. To show the stale take anyway, choose it: a small card says that it was made on older code, and **Show anyway** shows it. **Cancel**, <kbd>Esc</kbd> or a click outside the card keeps the original.
 - One agent run works at a time. Asks you send meanwhile wait in a queue of up to three, and start in order.
+- A run may take 10 minutes and 40 tool calls for each take it asks for: 30 minutes and 120 calls for three takes. Then it ends with what it made so far. **Stop** ends it sooner.
 - Each ask shows one take. When two asks change the same file, only the newer ask's version of that file shows. Onsite does not merge them.
 - An ask builds on one take, not on every shown take. When you select elements of two asks, the new take carries the newer ask's change, not the older ask's. If it changes a file of the older ask, the page shows the new take's version of that file, without the older ask's change. To start a new ask from your files on disk, choose **Show the original everywhere** in the Onsite menu first.
 - An ask that waits in the queue never builds on a take of a run that is still working or waiting. It starts from your files on disk then.

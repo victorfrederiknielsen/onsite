@@ -35,7 +35,7 @@ import type {
   Tool,
   Workspace,
 } from "./contracts.ts";
-import { MAX_QUEUE, MAX_TAKES, RUN_TIMEOUT_MS } from "./contracts.ts";
+import { MAX_QUEUE, MAX_TAKES, TIME_PER_TAKE_MS } from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
 import { buildChanges, buildDiff } from "./export/changes.ts";
 import { fileStat } from "./export/diff.ts";
@@ -61,7 +61,7 @@ export interface CreateCoreOptions extends CoreOptions {
   model?: string;
   /** For tests: the developer's home folder, where ~/.claude/skills is. Default os.homedir(). */
   home?: string;
-  /** For tests: the longest a run takes, in milliseconds. Default RUN_TIMEOUT_MS. */
+  /** For tests: the longest a run takes, in milliseconds. Default: TIME_PER_TAKE_MS for each take of the ask. */
   runTimeoutMs?: number;
   /** For tests: how long an agent may take to end after a stop or a timeout before the core ends the run. Default 5000. */
   stopGraceMs?: number;
@@ -100,7 +100,8 @@ interface Active {
   ws?: TakeWorkspace;
   /** The person pressed Stop. */
   stopped: boolean;
-  timedOut: boolean;
+  /** The run reached its time limit, after this many milliseconds. 0 while it has not. */
+  timedOut: number;
   /** The person showed a take of this run, or the original for it, since the ask. */
   personShowed: boolean;
   /** The core showed this run's take 1 after its first write. */
@@ -112,6 +113,16 @@ interface Active {
   textTimer?: NodeJS.Timeout;
   ended: boolean;
   done: Promise<void>;
+}
+
+/** A time limit in words: "30 minutes", "1 minute", or "2 seconds" when it is under a minute (tests). */
+export function duration(ms: number): string {
+  if (ms < 60_000) {
+    const s = Math.max(1, Math.round(ms / 1000));
+    return `${s} second${s === 1 ? "" : "s"}`;
+  }
+  const m = Math.round(ms / 60_000);
+  return `${m} minute${m === 1 ? "" : "s"}`;
 }
 
 function bad(message: string): never {
@@ -141,7 +152,6 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   const root = scope.root;
   const onsiteDir = path.join(root, ".onsite");
   const logPath = opts.logPath ?? path.join(onsiteDir, "log.jsonl");
-  const runTimeout = opts.runTimeoutMs ?? RUN_TIMEOUT_MS;
   const grace = opts.stopGraceMs ?? 5000;
   const home = opts.home ?? homedir();
 
@@ -430,7 +440,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       run,
       ctrl: new AbortController(),
       stopped: false,
-      timedOut: false,
+      timedOut: 0,
       personShowed: false,
       autoShown: false,
       live: "",
@@ -496,10 +506,12 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         if (baseView.note) ask.baseNote = baseView.note;
       }
       const tools: Tool[] = opts.makeTools(ws, skillReader(skills));
+      // Each take the ask wants adds TIME_PER_TAKE_MS to the run's limit.
+      const limit = opts.runTimeoutMs ?? count * TIME_PER_TAKE_MS;
       timer = setTimeout(() => {
-        a.timedOut = true;
+        a.timedOut = limit;
         a.ctrl.abort();
-      }, runTimeout);
+      }, limit);
       // The agent sends the reply so far on every token. The core holds the
       // newest text and sends it at most once per TEXT_EVERY_MS.
       const sendText = () => {
@@ -554,7 +566,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     serial(() => checkStale(new Set())).catch(() => {});
     const usage = o.res?.usage;
     if (a.timedOut) {
-      append("failed", { id: a.run, reason: `The run took longer than ${Math.round(runTimeout / 60000)} minutes.` });
+      append("failed", { id: a.run, reason: `The run took longer than ${duration(a.timedOut)}.` });
       showOriginalAfterFailure(a.run);
     } else if (a.stopped || o.res?.stopped) {
       const p: LogPayloads["took"] = { id: a.run, reply: (o.res?.reply ?? "").trim(), takeIds: ids, stopped: true };

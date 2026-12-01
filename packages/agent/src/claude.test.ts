@@ -1,9 +1,9 @@
 import type { McpSdkServerConfigWithInstance, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { type AgentAsk, cleanNote, MAX_CALLS, type PageContext, type Tool, type Workspace } from "@onsite/core";
+import { type AgentAsk, CALLS_PER_TAKE, cleanNote, type PageContext, type Tool, type Workspace } from "@onsite/core";
 import { describe, expect, it } from "vitest";
-import { createClaudeAgent, finalReply, MAX_TURNS, type QueryFn } from "./claude.ts";
+import { createClaudeAgent, finalReply, maxCalls, maxTurns, type QueryFn } from "./claude.ts";
 import { createTools } from "./tools.ts";
 
 const context: PageContext = {
@@ -237,7 +237,7 @@ describe("createClaudeAgent", () => {
     expect(o.includePartialMessages).toBe(true);
     expect(o.persistSession).toBe(false);
     expect(o.verbatimPrompts).toBe(true);
-    expect(o.maxTurns).toBe(MAX_TURNS);
+    expect(o.maxTurns).toBe(maxTurns(1));
     expect(o.model).toBe("claude-x");
     expect(o.cwd).toBe("/app");
     expect(typeof o.systemPrompt).toBe("string");
@@ -247,14 +247,31 @@ describe("createClaudeAgent", () => {
     expect(o.disallowedTools).toBeUndefined();
   });
 
-  it("serves the tools in process with their JSON Schema, and holds MAX_CALLS", async () => {
+  it("gives a run more turns and tool calls for each take it asks for", async () => {
+    expect(maxCalls(1)).toBe(CALLS_PER_TAKE);
+    expect(maxCalls(3)).toBe(3 * CALLS_PER_TAKE);
+    expect(maxTurns(3)).toBeGreaterThan(maxCalls(3));
+    const { query, seen } = stubQuery(async function* () {
+      yield success();
+    });
+    await createClaudeAgent({ query }).run(
+      { ...ask, count: 3 },
+      context,
+      stubTools(),
+      () => {},
+      new AbortController().signal,
+    );
+    expect(seen.options!.maxTurns).toBe(maxTurns(3));
+  });
+
+  it("serves the tools in process with their JSON Schema, and holds the tool call limit", async () => {
     const seenInputs: unknown[] = [];
     let listed: unknown;
     const answers: unknown[] = [];
     const { query } = stubQuery(async function* (_o, mcp) {
       const client = await mcp();
       listed = (await client.listTools()).tools;
-      for (let i = 0; i <= MAX_CALLS; i++) {
+      for (let i = 0; i <= maxCalls(1); i++) {
         answers.push(await client.callTool({ name: "src_read", arguments: { path: `src/${i}.ts` } }));
       }
       yield success();
@@ -269,9 +286,9 @@ describe("createClaudeAgent", () => {
       properties: { path: { type: "string", maxLength: 300, description: "The file." } },
     });
     expect(answers[0]).toEqual({ content: [{ type: "text", text: 'src_read {"path":"src/0.ts"}' }] });
-    expect(seenInputs).toHaveLength(MAX_CALLS);
-    expect(answers[MAX_CALLS]).toEqual({
-      content: [{ type: "text", text: `This run has used its ${MAX_CALLS} tool calls. Stop and reply.` }],
+    expect(seenInputs).toHaveLength(maxCalls(1));
+    expect(answers[maxCalls(1)]).toEqual({
+      content: [{ type: "text", text: `This run has used its ${maxCalls(1)} tool calls. Stop and reply.` }],
       isError: true,
     });
   });
@@ -540,7 +557,7 @@ describe("createClaudeAgent", () => {
         is_error: true,
         errors: [],
         total_cost_usd: 0.5,
-        num_turns: MAX_TURNS,
+        num_turns: maxTurns(1),
         duration_ms: 9,
         modelUsage: {},
       });
@@ -553,7 +570,7 @@ describe("createClaudeAgent", () => {
       new AbortController().signal,
     );
     expect(out.reply).toBe(
-      `Changed the card.\n\nThe run reached its limit of ${MAX_TURNS} turns, so the takes may be unfinished.`,
+      `Changed the card.\n\nThe run reached its limit of ${maxTurns(1)} turns, so the takes may be unfinished.`,
     );
     expect(out.usage.costUSD).toBe(0.5);
     expect(out.stopped).toBeUndefined();

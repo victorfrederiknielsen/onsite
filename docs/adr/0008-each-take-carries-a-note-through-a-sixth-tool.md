@@ -28,6 +28,6 @@ Three ways to get the text:
 ## Consequences
 
 - Each take says its idea in the page: a speech-bubble pin on the frame, and the note in each take button's tooltip.
-- A run costs one more tool call per take, within `MAX_CALLS`.
+- A run costs one more tool call per take, within its tool call limit (`CALLS_PER_TAKE` for each take since 2026-12-01).
 - The check holds the form, not the content: a note can still be vague or technical in words that pass. The prompt is the only guard there.
 - A run that the person stops before a take's note, and every run in an old log, shows no bubble for that take.

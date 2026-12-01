@@ -22,10 +22,11 @@ import {
   type AgentAsk,
   type AgentEvent,
   type AgentResult,
+  CALLS_PER_TAKE,
+  duration,
   labels,
-  MAX_CALLS,
   type PageContext,
-  RUN_TIMEOUT_MS,
+  TIME_PER_TAKE_MS,
   type Tool,
   type Usage,
 } from "@onsite/core";
@@ -35,8 +36,11 @@ import { buildPrompt, buildSystemPrompt } from "./prompt.ts";
 /** The name of the in-process MCP server. The model sees each tool as `mcp__onsite__<name>`. */
 export const SERVER_NAME = "onsite";
 
-/** The most turns one run takes. MAX_CALLS is the limit that holds first; this one ends a run that keeps going after it. */
-export const MAX_TURNS = MAX_CALLS + 5;
+/** The most tool calls a run of `count` takes makes: CALLS_PER_TAKE for each take. */
+export const maxCalls = (count: number) => Math.max(1, count) * CALLS_PER_TAKE;
+
+/** The most turns a run of `count` takes takes. maxCalls is the limit that holds first; this one ends a run that keeps going after it. */
+export const maxTurns = (count: number) => maxCalls(count) + 5;
 
 /** The SDK's `query`, or a stand-in for tests. */
 export type QueryFn = (params: { prompt: string; options: Options }) => AsyncIterable<SDKMessage>;
@@ -46,7 +50,7 @@ export interface ClaudeAgentOptions {
   model?: string;
   /** The folder that the SDK runs in. Default: process.cwd(). */
   cwd?: string;
-  /** The longest a run takes, in milliseconds. Default RUN_TIMEOUT_MS. */
+  /** The longest a run takes, in milliseconds. Default: TIME_PER_TAKE_MS for each take of the ask. */
   timeoutMs?: number;
   /** For tests: a stand-in for the SDK's `query`. */
   query?: QueryFn;
@@ -82,10 +86,11 @@ async function runQuery(
   const stop = () => ac.abort();
   signal.addEventListener("abort", stop, { once: true });
   let timedOut = false;
+  const limitMs = opts.timeoutMs ?? Math.max(1, ask.count) * TIME_PER_TAKE_MS;
   const timer = setTimeout(() => {
     timedOut = true;
     ac.abort();
-  }, opts.timeoutMs ?? RUN_TIMEOUT_MS);
+  }, limitMs);
   const ended = new Promise<typeof STOPPED>((resolve) => {
     if (ac.signal.aborted) resolve(STOPPED);
     ac.signal.addEventListener("abort", () => resolve(STOPPED), { once: true });
@@ -93,7 +98,7 @@ async function runQuery(
 
   // Exactly the tools of this run: the SDK allows them, and the init check refuses any other.
   const allowed = tools.map((t) => sdkToolName(t.name));
-  const options = sdkOptions(opts, ask, serveTools(tools, ac.signal), allowed, ac);
+  const options = sdkOptions(opts, ask, serveTools(tools, ac.signal, maxCalls(ask.count)), allowed, ac);
   const q = (opts.query ?? (sdkQuery as QueryFn))({ prompt: buildPrompt(ask, context), options });
   const it = q[Symbol.asyncIterator]();
 
@@ -145,12 +150,11 @@ async function runQuery(
   // The live text showed every turn. The stored reply is the final answer only.
   const text = reply.final(ask.count, result?.subtype === "success" ? result.result : "");
   if (signal.aborted) return { reply: text, usage: result ? usageOf(result) : elapsed(), stopped: true };
-  if (timedOut)
-    throw new Error(`The run took longer than ${Math.round((opts.timeoutMs ?? RUN_TIMEOUT_MS) / 1000)} seconds.`);
+  if (timedOut) throw new Error(`The run took longer than ${duration(limitMs)}.`);
   if (failure) throw failure;
   if (!result) throw new Error("The agent session ended without a result.");
   if (result.subtype === "error_max_turns") {
-    const note = `The run reached its limit of ${MAX_TURNS} turns, so the takes may be unfinished.`;
+    const note = `The run reached its limit of ${maxTurns(ask.count)} turns, so the takes may be unfinished.`;
     return { reply: text ? `${text}\n\n${note}` : note, usage: usageOf(result) };
   }
   if (result.subtype !== "success" || result.is_error) {
@@ -192,23 +196,23 @@ function sdkOptions(
     persistSession: false,
     // The prompt holds text the developer did not type: no @file expansion, no slash commands.
     verbatimPrompts: true,
-    maxTurns: MAX_TURNS,
+    maxTurns: maxTurns(ask.count),
     env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "onsite/0.0.0" },
   };
 }
 
 /**
  * Wraps Onsite's tools as SDK tools. Calls run one at a time, so writes
- * never race. After MAX_CALLS calls, or after Stop, a call answers an error.
+ * never race. After `most` calls, or after Stop, a call answers an error.
  */
-function serveTools(tools: Tool[], signal: AbortSignal): SdkMcpToolDefinition[] {
+function serveTools(tools: Tool[], signal: AbortSignal, most: number): SdkMcpToolDefinition[] {
   let calls = 0;
   let queue: Promise<unknown> = Promise.resolve();
   const one = async (t: Tool, args: unknown) => {
     if (signal.aborted) return result({ text: "The run was stopped. Do not call more tools.", isError: true });
     calls++;
-    if (calls > MAX_CALLS) {
-      return result({ text: `This run has used its ${MAX_CALLS} tool calls. Stop and reply.`, isError: true });
+    if (calls > most) {
+      return result({ text: `This run has used its ${most} tool calls. Stop and reply.`, isError: true });
     }
     try {
       return result(await t.call(args, signal));

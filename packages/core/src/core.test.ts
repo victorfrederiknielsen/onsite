@@ -4,8 +4,8 @@ import { createTools, FakeAgent, type Script } from "@onsite/agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { io } from "./atomic.ts";
 import type { CoreEvent, OnsiteCore, ThreadState } from "./contracts.ts";
-import { MAX_QUEUE, TMP_MARK } from "./contracts.ts";
-import { CANCELED_REASON, CLOSED_REASON, type CreateCoreOptions, createCore } from "./core.ts";
+import { MAX_QUEUE, TIME_PER_TAKE_MS, TMP_MARK } from "./contracts.ts";
+import { CANCELED_REASON, CLOSED_REASON, type CreateCoreOptions, createCore, duration } from "./core.ts";
 import { STOPPED_REASON } from "./fold.ts";
 import { Log } from "./log.ts";
 import { makeApp, ORIG, pageContext, readApp, writeApp } from "./testkit.ts";
@@ -198,9 +198,17 @@ describe("a run", () => {
     const { run } = await core.ask({ message: "slow", context: pageContext() });
     const s = await idle(core);
     expect(s.entries[1]).toMatchObject({ who: "error", id: run });
-    expect(s.entries[1]!.text).toContain("took longer than");
+    expect(s.entries[1]!.text).toContain("took longer than 1 second.");
     expect(s.takes[0]!.state).toBe("open");
     expect(s.shown).toBe("");
+  });
+
+  it("gives a run TIME_PER_TAKE_MS for each take, and says the limit in words", () => {
+    expect(TIME_PER_TAKE_MS).toBe(10 * 60 * 1000);
+    expect(duration(3 * TIME_PER_TAKE_MS)).toBe("30 minutes");
+    expect(duration(60_000)).toBe("1 minute");
+    expect(duration(2_000)).toBe("2 seconds");
+    expect(duration(50)).toBe("1 second");
   });
 
   it("ends the run itself when the agent ignores the stop", async () => {

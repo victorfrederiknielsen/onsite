@@ -34,10 +34,10 @@ export const MAX_TAKES = 3;
 export const MAX_QUEUE = 3;
 /** The largest source file the tools read or write, in bytes. */
 export const MAX_FILE = 256 * 1024;
-/** The most tool calls one run makes. */
-export const MAX_CALLS = 60;
-/** The longest a run takes, in milliseconds. */
-export const RUN_TIMEOUT_MS = 5 * 60 * 1000;
+/** The tool calls a run may make for each take it asks for: a run of n takes makes at most n × this many. */
+export const CALLS_PER_TAKE = 40;
+/** The time a run may take for each take it asks for, in milliseconds: a run of n takes ends after n × this. */
+export const TIME_PER_TAKE_MS = 10 * 60 * 1000;
 /** The shortest note of a take, in characters, after the check cleans it (T-024). */
 export const NOTE_MIN = 60;
 /** The longest note of a take, in characters, after the check cleans it (T-024). */

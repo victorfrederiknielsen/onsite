@@ -4,8 +4,8 @@
 
 import { readFile } from "node:fs/promises";
 import {
+  CALLS_PER_TAKE,
   type LogPayloads,
-  MAX_CALLS,
   MAX_FILE,
   MAX_TAKES,
   type RunId,
@@ -89,8 +89,9 @@ export class TakeWorkspace implements Workspace {
     const next = this.queue.then(() => {
       if (this.closed) throw new OnsiteError("not_running", "this run has ended; stop and reply");
       this.calls++;
-      if (this.calls > MAX_CALLS) {
-        throw new OnsiteError("bad_request", `this run has used its ${MAX_CALLS} tool calls; stop and reply`);
+      const most = this.count * CALLS_PER_TAKE;
+      if (this.calls > most) {
+        throw new OnsiteError("bad_request", `this run has used its ${most} tool calls; stop and reply`);
       }
       return fn();
     });

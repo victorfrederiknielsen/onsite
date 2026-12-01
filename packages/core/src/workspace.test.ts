@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { type LogPayloads, MAX_CALLS, MAX_FILE, type Take } from "./contracts.ts";
+import { CALLS_PER_TAKE, type LogPayloads, MAX_FILE, type Take } from "./contracts.ts";
 import { createScope } from "./scope.ts";
 import { makeApp, ORIG, readApp, testTools } from "./testkit.ts";
 import { TakeWorkspace } from "./workspace.ts";
@@ -60,12 +60,15 @@ describe("workspace", () => {
   });
 
   // Loupe's TestToolsStopAfterMaxCalls.
-  it("stops after MAX_CALLS tool calls", async () => {
-    const { call } = setup();
-    for (let i = 0; i < MAX_CALLS; i++) await call("src_list", {});
-    const r = await call("src_list", {});
-    expect(r.isError).toBe(true);
-    expect(r.text).toContain("tool calls");
+  it("stops after CALLS_PER_TAKE tool calls for each take", async () => {
+    for (const count of [1, 3]) {
+      const { call } = setup(count);
+      for (let i = 0; i < count * CALLS_PER_TAKE; i++) expect((await call("src_list", {})).isError).toBeUndefined();
+      const r = await call("src_list", {});
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain(`${count * CALLS_PER_TAKE} tool calls`);
+      done();
+    }
   });
 
   // From Loupe's TestRunWritesIntoTheTakeNotToDisk.
