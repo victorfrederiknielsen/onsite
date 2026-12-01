@@ -108,3 +108,70 @@ describe("onsite()", () => {
     expect(closed).toBe(1);
   });
 });
+
+describe("the stamp of a component from a package, through Vite's resolver", () => {
+  let app = "";
+
+  beforeAll(() => {
+    app = mkdtempSync(join(here, "..", ".test-stamp-"));
+    mkdirSync(join(app, "src/ui"), { recursive: true });
+    mkdirSync(join(app, "node_modules/fixture-ui"), { recursive: true });
+    writeFileSync(
+      join(app, "node_modules/fixture-ui/package.json"),
+      JSON.stringify({ name: "fixture-ui", type: "module", main: "index.js" }),
+    );
+    writeFileSync(join(app, "node_modules/fixture-ui/index.js"), "export const Fancy = () => null;\n");
+    writeFileSync(join(app, "src/ui/Card.tsx"), "export const Card = () => null;\n");
+    writeFileSync(
+      join(app, "src/App.tsx"),
+      [
+        'import { Fancy } from "fixture-ui";',
+        'import { Card } from "@/ui/Card";',
+        "export const App = () => (",
+        "  <main>",
+        "    <Fancy />",
+        "    <Card />",
+        "  </main>",
+        ");",
+        "",
+      ].join("\n"),
+    );
+  });
+  afterAll(() => rmSync(app, { recursive: true, force: true }));
+
+  /** The served code of src/App.tsx, with these options. */
+  const served = async (opts: { stampPackages?: boolean }) => {
+    const server = await createServer({
+      root: app,
+      configFile: false,
+      logLevel: "silent",
+      cacheDir: join(app, ".vite"),
+      optimizeDeps: { noDiscovery: true, include: [] },
+      resolve: { alias: { "@": join(app, "src") } },
+      plugins: [
+        createPlugin(opts, {
+          core: () => createCore({ root: app, agent: new FakeAgent({ steps: [] }), makeTools: createTools }),
+        }),
+      ],
+      server: { middlewareMode: true, ws: false },
+    });
+    try {
+      return (await server.transformRequest("/src/App.tsx"))!.code;
+    } finally {
+      await server.close();
+    }
+  };
+
+  it("stamps a package's component, and not one that an alias resolves into a source folder", async () => {
+    const code = await served({});
+    expect(code).toContain("src/App.tsx:4:3"); // <main>
+    expect(code).toContain("src/App.tsx:5:5"); // <Fancy>, from node_modules
+    expect(code).not.toContain("src/App.tsx:6:5"); // <Card>, from @/ui/Card in src
+  });
+
+  it("stamps host elements only with stampPackages: false", async () => {
+    const code = await served({ stampPackages: false });
+    expect(code).toContain("src/App.tsx:4:3");
+    expect(code).not.toContain("src/App.tsx:5:5");
+  });
+});

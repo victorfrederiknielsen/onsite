@@ -92,29 +92,86 @@ export function parseJsx(code: string): Node | null {
 }
 
 /**
- * Adds the two attributes to each host JSX element of code. `file` is the
- * path that the stamp names, relative to the Vite root, such as
- * "src/pages/Invoices.tsx". It returns null when code has no host element to
+ * True for a bare import specifier, such as "@mui/material" or "@/ui": not
+ * relative, not absolute, and with no scheme such as "virtual:" or "node:".
+ */
+export function isBare(spec: string): boolean {
+  return spec !== "" && !/^(\.|\/|\\|\0|[a-zA-Z][\w+.-]*:)/.test(spec);
+}
+
+/** React itself: Fragment, StrictMode, Suspense and Profiler reject or ignore unknown props. */
+const fromReact = (spec: string) => /^react(-dom)?(\/|$)/.test(spec);
+
+/** The import specifier of each value binding that code imports from a bare specifier, by local name. */
+function bareImports(ast: Node): Map<string, string> {
+  const out = new Map<string, string>();
+  const body = ((ast.program as Node | undefined)?.body as Node[] | undefined) ?? [];
+  for (const d of body) {
+    if (d.type !== "ImportDeclaration" || d.importKind === "type") continue;
+    const spec = (d.source as Node).value;
+    if (typeof spec !== "string" || !isBare(spec) || fromReact(spec)) continue;
+    for (const s of (d.specifiers as Node[]) ?? []) {
+      if (s.importKind === "type") continue;
+      const local = (s.local as Node).name;
+      if (typeof local === "string") out.set(local, spec);
+    }
+  }
+  return out;
+}
+
+/**
+ * The name at the root of a component's JSX name: "WaButton" for
+ * `<WaButton>`, "Dialog" for `<Dialog.Root>`. It returns "" for a host
+ * element and for a namespaced name such as `<svg:rect>`.
+ */
+function componentRoot(opening: Node): string {
+  let name = opening.name as Node;
+  if (name.type === "JSXIdentifier") return typeof name.name === "string" && !/^[a-z]/.test(name.name) ? name.name : "";
+  while (name.type === "JSXMemberExpression") name = name.object as Node;
+  return name.type === "JSXIdentifier" && typeof name.name === "string" ? name.name : "";
+}
+
+export interface StampOptions {
+  /**
+   * Says whether a bare import specifier names a package, and not the app's
+   * own code through an alias such as "@/components". stamp() asks only
+   * about a specifier that a JSX element uses, and never about react or
+   * react-dom. Default: each bare specifier names a package. Set to null to
+   * stamp host elements only.
+   */
+  isPackage?: ((spec: string) => boolean | Promise<boolean>) | null;
+}
+
+/**
+ * Adds the two attributes to each host JSX element of code, and to each JSX
+ * element whose component comes from a package (see StampOptions). `file`
+ * is the path that the stamp names, relative to the Vite root, such as
+ * "src/pages/Invoices.tsx". It returns null when code has no element to
  * stamp. A file that does not parse is left alone: Vite reports the syntax
  * error itself.
+ *
+ * A component from a package gets the stamp of its usage site, which is the
+ * line that the person can change. When the component passes `data-*`
+ * props on to its root element, the stamp reaches the page.
  */
-export function stamp(code: string, file: string): Stamped | null {
+export async function stamp(code: string, file: string, opts: StampOptions = {}): Promise<Stamped | null> {
   if (!code.includes("<")) return null;
   const ast = parseJsx(code);
   if (!ast) return null;
   const base = (file.split("/").pop() ?? file).replace(/\.[^.]+$/, "");
-  const s = new MagicString(code);
-  let count = 0;
+  const imports = opts.isPackage === null ? new Map<string, string>() : bareImports(ast);
+  // The elements to stamp, with their component. A component element waits
+  // for the answer about its import specifier.
+  const found: Array<{ opening: Node; comp: string; spec: string }> = [];
   const visit = (n: Node, comp: string) => {
     const named = componentName(n, base);
     if (named) comp = named;
-    if (n.type === "JSXOpeningElement" && hostTag(n) && !hasAttr(n, SRC_ATTR)) {
-      const name = n.name as Node;
-      const loc = n.loc!.start;
-      let attrs = ` ${SRC_ATTR}="${attrText(`${file}:${loc.line}:${loc.column + 1}`)}"`;
-      if (comp) attrs += ` ${COMP_ATTR}="${attrText(comp)}"`;
-      s.appendLeft(name.end!, attrs);
-      count++;
+    if (n.type === "JSXOpeningElement" && !hasAttr(n, SRC_ATTR)) {
+      if (hostTag(n)) found.push({ opening: n, comp, spec: "" });
+      else {
+        const spec = imports.get(componentRoot(n));
+        if (spec) found.push({ opening: n, comp, spec });
+      }
     }
     for (const key of Object.keys(n)) {
       if (skipKeys.has(key)) continue;
@@ -127,6 +184,22 @@ export function stamp(code: string, file: string): Stamped | null {
     }
   };
   visit(ast, "");
+  const specs = [...new Set(found.map((f) => f.spec).filter(Boolean))];
+  const ask = opts.isPackage ?? (() => true);
+  const answers = await Promise.all(specs.map(async (spec) => [spec, await ask(spec)] as const));
+  const packages = new Set(answers.filter(([, yes]) => yes).map(([spec]) => spec));
+  const s = new MagicString(code);
+  let count = 0;
+  for (const { opening, comp, spec } of found) {
+    if (spec && !packages.has(spec)) continue;
+    const loc = opening.loc!.start;
+    let attrs = ` ${SRC_ATTR}="${attrText(`${file}:${loc.line}:${loc.column + 1}`)}"`;
+    if (comp) attrs += ` ${COMP_ATTR}="${attrText(comp)}"`;
+    // After the name and its type arguments, as in `<Select<Row> …>`.
+    const after = (opening.typeArguments ?? opening.typeParameters ?? opening.name) as Node;
+    s.appendLeft(after.end!, attrs);
+    count++;
+  }
   if (count === 0) return null;
   return { code: s.toString(), map: s.generateMap({ hires: true, source: file, includeContent: true }), count };
 }
