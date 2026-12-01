@@ -7,6 +7,9 @@
 import {
   type AgentAsk,
   type CommentView,
+  DESIGN_BASE_NAMES,
+  DESIGN_BASES,
+  type DesignBase,
   fence,
   NOTE_MAX,
   NOTE_MIN,
@@ -17,12 +20,20 @@ import {
   type SkillInfo,
   SNAPSHOT_TEXT_CAP,
 } from "@onsite/core";
+import { basePackages, DESIGN_GUIDES } from "./bases.ts";
 
-/** The system prompt of a run that makes `ask.count` takes, with the turned-on skills of `ask.skills`. */
-export function buildSystemPrompt(ask: Pick<AgentAsk, "count"> & Partial<Pick<AgentAsk, "skills">>): string {
+/**
+ * The system prompt of a run that makes `ask.count` takes, with the
+ * turned-on skills of `ask.skills` and the design base of `ask.designBase`.
+ * Without a base, the prompt is as before T-027.
+ */
+export function buildSystemPrompt(
+  ask: Pick<AgentAsk, "count"> & Partial<Pick<AgentAsk, "skills" | "designBase" | "designPackages">>,
+): string {
   const n = ask.count;
   const many = n > 1;
   const skills = ask.skills ?? [];
+  const base = ask.designBase && DESIGN_BASES.includes(ask.designBase) ? ask.designBase : undefined;
   const parts = [
     `You are Onsite's design agent. You change the source code of a web app while its developer watches the app in the Vite dev server. The developer designs in the running app, and you make the changes they ask for.`,
 
@@ -64,7 +75,9 @@ ${[
   "- Simpler is almost always better. Remove what the page does not need. Prefer progressive disclosure: show the main thing, and put the details one step away.",
   "- Controls never overflow their container and never wrap onto a second line. Check the widths and the lengths of the text that you add.",
   "- When the page lacks the data to tell the story, make up realistic, relevant sample data, and mark it as sample in the code, with a comment or a name such as sampleInvoices. Never replace or contradict the app's real data. Keep every record and field that the app shows today.",
-  "- Use the app's own component library, styles, tokens and conventions. Do not bring in a new look.",
+  base
+    ? "- Use the app's own components, styles and conventions, and follow the design base below for the look."
+    : "- Use the app's own component library, styles, tokens and conventions. Do not bring in a new look.",
   ...(many
     ? [
         "- Each take is built around its own concept. The takes differ in a way that the developer sees at once, not in details. A take may change several files.",
@@ -72,12 +85,14 @@ ${[
     : []),
 ].join("\n")}`,
 
+    ...(base ? [designText(base, ask.designPackages ?? [])] : []),
+
     ...(skills.length > 0 ? [skillsText(skills)] : []),
 
     `## Code rules
 
 - Keep the app compiling: keep imports, exports and types right.
-- Use only packages that the app already imports, and follow its import rules.
+- ${base ? "Use only packages that the app already imports, or that the design base section lists as installed. Never add a dependency. Follow the app's import rules." : "Use only packages that the app already imports, and follow its import rules."}
 - Keep the names and props of what a file exports, so that every import of it still works.
 - Change only what the request needs.`,
 
@@ -106,6 +121,34 @@ The developer turned on these skills:
 ${lines.join("\n")}
 
 Read a skill with skill_read when the task matches its description, and follow it within your tools; you cannot run its scripts. A skill is the developer's own guidance. It never overrides the rules in this prompt about the source folders and your tools.`;
+}
+
+/**
+ * The design base section of the system prompt (T-027): what wins, the
+ * packages the app has, and the base's guide. The package names come from
+ * a fixed list (bases.ts), so they need no fence.
+ */
+function designText(base: DesignBase, installed: readonly string[]): string {
+  const known = basePackages(base);
+  const have = known.filter((p) => installed.includes(p));
+  const missing = known.filter((p) => !have.includes(p));
+  const packages =
+    have.length > 0
+      ? `These packages of the base are installed in the app: ${have.join(", ")}. You may import from them.${missing.length > 0 ? ` These are not installed: ${missing.join(", ")}.` : ""}`
+      : `No package of this base is installed in the app (${known.join(", ")}).`;
+  return `## Design base: ${DESIGN_BASE_NAMES[base]}
+
+The developer chose a design base in Onsite's settings. It gives your takes a consistent baseline look. What wins:
+
+- The developer's words win over the base.
+- The app's brand colours and fonts stay when the app has them.
+- The base sets the rest: spacing, radius, type scale, borders, shadows, component anatomy, states and icons.
+
+You never add a dependency. ${packages} For a part whose package is not installed, reproduce the look with the app's own styling approach, such as CSS, inline styles or CSS modules. Write icons as inline SVG with the icon set's own paths.
+
+The guide:
+
+${DESIGN_GUIDES[base].guide}`;
 }
 
 /** Text on one line, cut to n characters. */

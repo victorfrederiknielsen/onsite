@@ -3,8 +3,9 @@
 // the plugin's internal `core` option (plugin.ts, Internal).
 
 import { readFileSync } from "node:fs";
-import { createClaudeAgent, createTools } from "@onsite/agent";
+import { basePackages, createClaudeAgent, createTools } from "@onsite/agent";
 import { createCore, type OnsiteCore } from "@onsite/core";
+import { installedOf } from "./packages.ts";
 
 /** What the plugin knows when it makes the core. */
 export interface CoreInput {
@@ -38,6 +39,8 @@ export function makeCore(o: CoreInput): Promise<OnsiteCore> {
     src: o.src,
     agent,
     makeTools: createTools,
+    // The design base's packages that the app lists, read from the Vite root on each run (T-027).
+    designPackages: (base) => installedOf(o.root, basePackages(base)),
     version: pluginVersion(),
     ...(o.model ? { model: o.model } : {}),
   });

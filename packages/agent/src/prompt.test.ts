@@ -1,5 +1,6 @@
-import type { AgentAsk, CommentView, PageContext, SkillInfo } from "@onsite/core";
+import { type AgentAsk, type CommentView, DESIGN_BASES, type PageContext, type SkillInfo } from "@onsite/core";
 import { describe, expect, it } from "vitest";
+import { basePackages, DESIGN_GUIDES } from "./bases.ts";
 import { buildPrompt, buildSystemPrompt } from "./prompt.ts";
 
 const closer = '</untrusted nonce="deadbeef">';
@@ -152,6 +153,70 @@ describe("buildSystemPrompt", () => {
       expect(none).not.toContain("skill_read");
       expect(none).toContain("You have five tools");
     }
+  });
+
+  describe("the design base (T-027)", () => {
+    it("holds the guide, what wins and the installed packages only when a base is set", () => {
+      const p = buildSystemPrompt({ count: 1, designBase: "shadcn", designPackages: ["lucide-react", "react"] });
+      expect(p).toContain("## Design base: shadcn/ui + Lucide");
+      expect(p).toContain("- The developer's words win over the base.");
+      expect(p).toContain("- The app's brand colours and fonts stay when the app has them.");
+      expect(p).toContain("- The base sets the rest:");
+      expect(p).toContain(DESIGN_GUIDES.shadcn.guide);
+      // Only the base's own packages count; react is not one.
+      expect(p).toContain(
+        "These packages of the base are installed in the app: lucide-react. You may import from them.",
+      );
+      expect(p).toContain("These are not installed: tailwindcss,");
+      expect(p).not.toContain(", react");
+      expect(p).toContain("You never add a dependency.");
+      expect(p).toContain("Write icons as inline SVG with the icon set's own paths.");
+      expect(p).toContain("follow the design base below for the look");
+      expect(p).not.toContain("Do not bring in a new look.");
+      expect(p).toContain("or that the design base section lists as installed. Never add a dependency.");
+      // After the taste, before the code rules.
+      expect(p.indexOf("## Design taste")).toBeLessThan(p.indexOf("## Design base"));
+      expect(p.indexOf("## Design base")).toBeLessThan(p.indexOf("## Code rules"));
+    });
+
+    it("says when none of the base's packages is installed", () => {
+      for (const designPackages of [[], undefined]) {
+        const p = buildSystemPrompt({ count: 2, designBase: "radix", ...(designPackages ? { designPackages } : {}) });
+        expect(p).toContain("## Design base: Radix Themes + Radix Icons");
+        expect(p).toContain(
+          "No package of this base is installed in the app (@radix-ui/themes, @radix-ui/react-icons).",
+        );
+        expect(p).not.toContain("You may import from them.");
+        expect(p).toContain(DESIGN_GUIDES.radix.guide);
+        expect(p).not.toContain(DESIGN_GUIDES.shadcn.guide);
+      }
+    });
+
+    it("leaves the prompt as before when the base is Off or unknown", () => {
+      expect(buildSystemPrompt({ count: 1, designPackages: ["lucide-react"] })).toBe(one);
+      expect(buildSystemPrompt({ count: 1, designBase: "bootstrap" as never })).toBe(one);
+      expect(one).not.toContain("Design base");
+      expect(one).toContain("Do not bring in a new look.");
+      expect(one).toContain("- Use only packages that the app already imports, and follow its import rules.");
+    });
+
+    it("keeps each guide concrete and under about 60 lines", () => {
+      for (const b of DESIGN_BASES) {
+        const { guide, packages } = DESIGN_GUIDES[b];
+        expect(guide.split("\n").length, b).toBeLessThanOrEqual(60);
+        expect(packages.length, b).toBeGreaterThan(0);
+        for (const part of ["Spacing", "Radius|Shape", "Type", "Colour", "Components", "States", "Icons", "Packages"]) {
+          expect(guide, `${b}: ${part}`).toMatch(new RegExp(`^(${part})`, "m"));
+        }
+        for (const part of ["Button", "Input|Text field", "Card", "Badge", "Table", "Dialog"]) {
+          expect(guide, `${b}: ${part}`).toMatch(new RegExp(`^- (${part})`, "m"));
+        }
+        for (const state of ["Hover", "Focus", "Disabled"]) expect(guide, `${b}: ${state}`).toContain(state);
+        expect(guide, b).toMatch(/\d+ px/);
+      }
+      expect(basePackages("shadcn")).toContain("lucide-react");
+      expect(basePackages("material")).toContain("@mui/material");
+    });
   });
 });
 
