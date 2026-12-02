@@ -334,6 +334,10 @@ export class Overlay {
   private threadScroll: { top: number; stick: boolean } | null = null;
   /** The next render keeps the thread's scroll as it is: a click in the panel never moves the thread. */
   private holdScroll = false;
+  /** The newest ask when the person sent one from the panel: the thread glides to the new ask when it shows (T-043). Null when none waits. */
+  private sentAfter: string | null = null;
+  /** The animation frame of the thread's glide to a new ask (glideDown), or 0. */
+  private glide = 0;
   private toastId = 0;
   private quickWas = false;
   /**
@@ -993,15 +997,26 @@ export class Overlay {
     card.dataset.side = spot.side;
   }
 
-  /** Fits the textarea to its text: one line at first, up to TEXT_MAX, then it scrolls. It keeps the text's scroll. */
+  /**
+   * Fits the textarea to its text: one line at first, up to TEXT_MAX, then
+   * it scrolls. It keeps the text's scroll. The composer grows into the
+   * thread's view: a thread at its bottom stays at its bottom, and the end
+   * of the newest reply stays in view (T-043).
+   */
   private fitText() {
     const ta = this.textarea;
     if (!ta.isConnected) return;
+    const body = this.open && this.tab === "thread" ? ta.closest(".panel")?.querySelector<HTMLElement>(".body") : null;
+    const end = body ? atEnd(body) : false;
+    const was = body?.scrollTop ?? 0;
     const top = ta.scrollTop;
     ta.style.height = "auto";
     const need = ta.scrollHeight;
     ta.style.height = need > 0 ? `${Math.min(need, TEXT_MAX)}px` : "";
     if (ta.scrollTop !== top) ta.scrollTop = top;
+    // The "auto" height above can move the thread for a moment: put it back.
+    if (body && end) body.scrollTop = body.scrollHeight;
+    else if (body && body.scrollTop !== was) body.scrollTop = was;
   }
 
   /** Puts the one textarea in the composer's slot (views.ts), when the panel or the quick chat is new. */
@@ -1771,12 +1786,14 @@ export class Overlay {
   async send() {
     if (!this.canSend()) return;
     const message = this.draft.trim() || "Work on the comments I chose.";
+    // From the panel, the thread glides to the new ask when it shows, also when the person reads further up (T-043).
+    this.sentAfter = this.open ? this.lastAsk() : null;
     if (await this.ask(message, this.count, [...this.chosen])) {
       this.draft = "";
       this.textarea.value = "";
       this.chosen = [];
       this.render();
-    }
+    } else this.sentAfter = null;
   }
 
   /**
@@ -2497,19 +2514,26 @@ export class Overlay {
    * Draws the dock and the panel. The parts that stay stay on the page and
    * only change where they differ (dom.ts, morph), so the spinner turns on,
    * a selection in the thread holds and the thread keeps its scroll
-   * (T-031). The thread follows new lines while it is at the bottom.
+   * (T-031). The thread follows new lines while it is at the bottom. When
+   * the person reads further up, the line they read stays where it is
+   * (T-043). Changes and Export keep their scroll.
    */
   private renderMover() {
     this.stale = false;
     const before = this.mover.querySelector<HTMLElement>(".panel");
     const body = before?.querySelector<HTMLElement>(".body") ?? null;
-    const stick = !this.holdScroll && (!body || body.scrollHeight - body.scrollTop - body.clientHeight < 24);
+    const hold = this.holdScroll;
     this.holdScroll = false;
     const opening = this.open && !this.wasOpen;
     this.wasOpen = this.open;
     const view = this.open ? this.tab : "";
     const viewWas = this.viewWas;
     this.viewWas = view;
+    // Only the thread sticks to its bottom. A view that fits is at its bottom too, so a diff that opens would pull it down (T-043).
+    const stick = !hold && (!body || (viewWas === "thread" && atEnd(body)));
+    // The reader's place: the parts of the thread at the top of its view, to put back after the render.
+    const reading = body && !stick && !hold && !this.glide && viewWas === "thread" && view === "thread";
+    const places = reading ? readPlaces(body) : [];
     // Changes and Export open over the thread: the thread keeps its place for Back.
     if (viewWas === "thread" && view !== "thread")
       this.threadScroll = view && body ? { top: body.scrollTop, stick } : null;
@@ -2555,8 +2579,50 @@ export class Overlay {
       // A new panel shows the thread at its bottom. Back from Changes or Export finds the thread where it was.
       const t = view === "thread" && viewWas ? this.threadScroll : null;
       next.scrollTop = view !== "thread" ? 0 : !t || t.stick ? next.scrollHeight : t.top;
+    } else if (next && this.glide) {
+      // The glide to a new ask moves the thread (glideDown).
     } else if (next && stick) next.scrollTop = next.scrollHeight;
+    else if (next && places.length) keepPlace(next, places);
+    // A new ask that the person sent shows: the thread glides down to it. With the panel closed, nothing waits.
+    if (!next) this.sentAfter = null;
+    else if (view === "thread" && this.sentAfter !== null && this.lastAsk() !== this.sentAfter) {
+      this.sentAfter = null;
+      if (!atEnd(next)) this.glideDown(next);
+    }
     if (this.open) this.fitText();
+  }
+
+  /** The newest ask in the thread, or "". */
+  private lastAsk(): string {
+    return this.thread.entries.findLast((e) => e.who === "person")?.id ?? "";
+  }
+
+  /**
+   * Scrolls the thread to its bottom: a short glide, or a jump with
+   * reduced motion. The glide aims at the bottom of each frame, so it
+   * follows a reply that grows meanwhile (T-043).
+   */
+  private glideDown(body: HTMLElement) {
+    cancelAnimationFrame(this.glide);
+    this.glide = 0;
+    if (reducedMotion()) {
+      body.scrollTop = body.scrollHeight;
+      return;
+    }
+    const from = body.scrollTop;
+    const start = performance.now();
+    const step = (now: number) => {
+      // The person closed the panel or opened another view: the glide stops.
+      if (!body.isConnected || !this.open || this.tab !== "thread") {
+        this.glide = 0;
+        return;
+      }
+      const k = Math.min(1, (now - start) / MOTION.glide);
+      const to = body.scrollHeight - body.clientHeight;
+      body.scrollTop = from + (to - from) * (1 - (1 - k) ** 3);
+      this.glide = k < 1 ? requestAnimationFrame(step) : 0;
+    };
+    this.glide = requestAnimationFrame(step);
   }
 
   /**
@@ -2599,17 +2665,22 @@ export class Overlay {
 
   /**
    * Puts the reply so far in place, without a whole render. The text node
-   * stays, so a selection in it holds. A thread at the bottom follows it.
+   * stays and takes only the new text at its end, so a selection in it
+   * holds (T-043). A thread at the bottom follows it.
    */
   private renderLive() {
     const el = this.ui.querySelector<HTMLElement>("[data-live]");
     if (!el || !this.live) return this.render();
     const body = this.ui.querySelector<HTMLElement>(".body");
     // Read before the text grows: a long piece of text at once must not leave the bottom behind.
-    const stick = body ? body.scrollHeight - body.scrollTop - body.clientHeight < 24 : false;
+    const stick = body ? atEnd(body) : false;
     const text = el.firstChild;
     if (text instanceof Text) {
-      if (text.data !== this.live.text) text.data = this.live.text;
+      const now = this.live.text;
+      // Setting the whole text would drop a selection in it; adding the new piece keeps it.
+      if (now.startsWith(text.data)) {
+        if (now.length > text.data.length) text.appendData(now.slice(text.data.length));
+      } else text.data = now;
     } else {
       el.replaceChildren(document.createTextNode(this.live.text), h("span", { class: "caret", "aria-hidden": "true" }));
     }
@@ -2643,11 +2714,69 @@ export class Overlay {
     clearTimeout(this.resizeTimer);
     clearTimeout(this.snapTimer);
     clearTimeout(this.frameTimer);
+    cancelAnimationFrame(this.glide);
     this.host.remove();
   }
 }
 
 const stateOf = (t: TakeView) => `${t.id}:${t.state}`;
+
+/** True when a scroll box is at its bottom, or less than 24 px from it. A box that fits is at its bottom. */
+const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+
+/** A part of the thread, and the distance from the top of the thread's view to its top (T-043). */
+interface Place {
+  /** The `data-key` of its turn, or of the line between turns. */
+  line: string;
+  /** Its first class in the turn, such as "reply", or "step:3". Empty for the line itself. */
+  part: string;
+  y: number;
+}
+
+/**
+ * The parts of the thread from the top of its view down: the first part
+ * there, and after it the next parts that are not a step. Each turn's ask,
+ * steps, reply and status are parts. When a run ends, its steps fold and
+ * its reply is a new element. The reply's place still finds it (keepPlace).
+ */
+function readPlaces(body: HTMLElement): Place[] {
+  const top = body.getBoundingClientRect().top;
+  const out: Place[] = [];
+  for (const line of body.querySelectorAll<HTMLElement>(".thread > [data-key]")) {
+    if (line.getBoundingClientRect().bottom <= top) continue;
+    const parts = line.classList.contains("turn") ? [...line.children] : [line];
+    for (const p of parts) {
+      const steps = p.classList.contains("steps") ? [...p.children] : [p];
+      for (const [i, el] of steps.entries()) {
+        const step = el !== p;
+        // After the first part, a step does not count: the steps fold when the run ends.
+        if ((step && out.length) || el.getBoundingClientRect().bottom <= top) continue;
+        const part = p === line ? "" : step ? `step:${i}` : (p.classList[0] ?? "");
+        out.push({ line: line.dataset.key ?? "", part, y: el.getBoundingClientRect().top - top });
+        if (out.length >= 4) return out;
+      }
+    }
+  }
+  return out;
+}
+
+/** Scrolls the thread so that the first of the places that is still there is where it was. */
+function keepPlace(body: HTMLElement, places: Place[]) {
+  const top = body.getBoundingClientRect().top;
+  for (const p of places) {
+    const line = body.querySelector<HTMLElement>(`.thread > [data-key="${CSS.escape(p.line)}"]`);
+    const [kind, no] = p.part.split(":");
+    const el = !p.part
+      ? line
+      : kind === "step"
+        ? (line?.querySelector(`:scope > .steps > :nth-child(${Number(no) + 1})`) ?? null)
+        : (line?.querySelector(`:scope > .${CSS.escape(kind ?? "")}`) ?? null);
+    if (!el) continue;
+    const dy = el.getBoundingClientRect().top - top - p.y;
+    if (Math.abs(dy) >= 1) body.scrollTop += dy;
+    return;
+  }
+}
 
 /** How many writes the running run has made: the frame grows with each one. */
 const writes = (s: ThreadState) =>

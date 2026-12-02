@@ -590,7 +590,12 @@ function renderFile(o: Overlay, f: ChangedFile): HTMLElement {
     card.append(takes);
     const d = o.diff?.path === f.path ? o.diff : null;
     if (d) {
-      const pre = h("pre", { class: "diff scroll", "aria-label": `Diff of ${baseName(d.path)}` });
+      // A key by take and file: another diff is a new element, so it opens at its top (T-043).
+      const pre = h("pre", {
+        class: "diff scroll",
+        "aria-label": `Diff of ${baseName(d.path)}`,
+        "data-key": `diff-${d.take}-${d.path}`,
+      });
       for (const line of d.diff.split("\n")) {
         const cls = line.startsWith("@@")
           ? "hunk"
@@ -645,9 +650,10 @@ function renderExport(o: Overlay): HTMLElement {
   const chosen = o.exportChosen();
   const comments = openComments(o);
   const chosenComments = o.exportCommentsChosen();
+  // The view is as tall as the body, and the prompt shrinks to the room that is left: the buttons stay in view (styles.ts, T-043).
   const view = h(
     "div",
-    { class: "view", style: "gap:12px", "data-key": "export" },
+    { class: "view export", style: "gap:12px", "data-key": "export" },
     h(
       "p",
       { class: "note" },
@@ -1022,12 +1028,16 @@ function renderChips(o: Overlay): HTMLElement[] {
       h("span", null, text),
       h("button", { class: "x", type: "button", "aria-label": leave, "data-tip": leave, on: { click } }, svg(ICONS.x)),
     );
+  // Items of one list share a stamp: the key adds the element's number among the chips with that stamp.
+  const seen = new Map<string, number>();
   return [
     ...o.pins.map((el, i) => {
       const src = el.getAttribute("data-onsite-src") ?? "";
       const comp = el.getAttribute("data-onsite-comp") ?? undefined;
+      const twin = seen.get(src) ?? 0;
+      seen.set(src, twin + 1);
       return chip(
-        `p-${src}`,
+        `p-${src}-${twin}`,
         ICONS.element,
         `${i + 1} · ${comp ?? stampChip(src)}`,
         stampWhere({ src, comp }),
