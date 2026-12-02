@@ -2437,8 +2437,10 @@ export class Overlay {
       active === this.textarea
         ? "textarea"
         : tipKey
-          ? `[data-tip-key="${tipKey}"]`
+          ? `[data-tip-key="${CSS.escape(tipKey)}"]`
           : (handles.find((sel) => active?.matches(sel) && this.mover.contains(active)) ?? "");
+    // A control of the panel that a render drops, with no like: the focus goes to the textarea (T-038).
+    const inPanel = Boolean(active && before?.contains(active));
     const { selectionStart, selectionEnd } = this.textarea;
     const dock = this.hidden ? [] : renderDock(this);
     // The toast's pill lies under the dock (T-037). It stays one element while it grows, shows and folds.
@@ -2453,10 +2455,13 @@ export class Overlay {
     } else if (focused === "textarea" && this.textarea.isConnected) {
       this.textarea.focus({ preventScroll: true });
       this.textarea.setSelectionRange(selectionStart, selectionEnd);
-    } else if (focused) {
-      // Not a new focus: the tooltip keeps the state it had.
+    } else if (focused || inPanel) {
+      // Not a new focus: the tooltip keeps the state it had. Keys keep a
+      // button that does something else from taking the focus: after Send
+      // it goes to Queue, never to Stop. It never falls out of the panel.
       this.refocusing = true;
-      this.mover.querySelector<HTMLElement>(focused)?.focus({ preventScroll: true });
+      const like = focused ? this.mover.querySelector<HTMLElement>(focused) : null;
+      (like ?? (inPanel && panel?.contains(this.textarea) ? this.textarea : null))?.focus({ preventScroll: true });
       this.refocusing = false;
     }
     const next = panel?.querySelector<HTMLElement>(".body");
@@ -2484,6 +2489,7 @@ export class Overlay {
     const active = this.shadow.activeElement;
     const focused = active === this.textarea;
     const tipKey = active instanceof HTMLElement && this.quickBox.contains(active) ? active.dataset.tipKey : undefined;
+    const inCard = Boolean(active && this.quickBox.contains(active));
     const { selectionStart, selectionEnd } = this.textarea;
     morphChildren(this.quickBox, [renderQuick(this, !this.quickWas)]);
     this.quickWas = true;
@@ -2496,8 +2502,10 @@ export class Overlay {
     } else if (focused) {
       this.textarea.focus({ preventScroll: true });
       this.textarea.setSelectionRange(selectionStart, selectionEnd);
-    } else if (tipKey) {
-      this.quickBox.querySelector<HTMLElement>(`[data-tip-key="${tipKey}"]`)?.focus({ preventScroll: true });
+    } else if (inCard) {
+      // As in the panel (renderMover): the focus goes to the button's like, else to the textarea (T-038).
+      const like = tipKey ? card.querySelector<HTMLElement>(`[data-tip-key="${CSS.escape(tipKey)}"]`) : null;
+      (like ?? (card.contains(this.textarea) ? this.textarea : null))?.focus({ preventScroll: true });
     }
     this.fitText();
     this.placeQuick();
