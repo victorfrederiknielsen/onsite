@@ -74,6 +74,7 @@ export function newTravel(rule: TravelRule): Travel {
   return { rule, p: [0, 0, 0, 0], phase: "rest", e: 0, movers: [], from: [], ms: 0, ran: 0 };
 }
 
+/** Starts a move of some brackets to their next corner, in ms milliseconds. */
 function move(s: Travel, movers: readonly number[], ms: number) {
   s.phase = "move";
   s.e = 0;
