@@ -280,10 +280,17 @@ export class PageLayer {
   /** A draw runs because the frames no longer matched the page (T-033): its own placing does not check again. */
   private redrawing = false;
   /**
-   * Where each run's bar or tag showed last, and the page's address then
-   * (T-033). The open bar of a frame whose elements are gone stays there.
+   * Where each run's bar or tag showed last, and the address of the page
+   * that its element belongs to (T-033). The open bar of a frame whose
+   * elements are gone stays there while the page has that address.
    */
   private readonly lastAt = new Map<RunId, { left: number; top: number; url: string }>();
+  /**
+   * The page's address when the layer first saw each element that carries
+   * a bar (T-033). A route change sets the new address before the app
+   * takes the old page away: an element keeps the address it came with.
+   */
+  private readonly born = new WeakMap<Element, string>();
   /**
    * The card's place beside its frame when the frame was last on screen,
    * and the card's size then (T-033). Off screen, the card keeps that place,
@@ -468,6 +475,7 @@ export class PageLayer {
         if (els.length === 0) again = { stamps: [...f.selected, ...m.all.stamps], selectors: m.all.selectors };
       }
       const main = els[0] ?? null;
+      if (main && !this.born.has(main)) this.born.set(main, location.href);
       if (!main) {
         // React may be putting a new element in place of the frame's one: the outlines stay, hidden, until it is back.
         // The bar or tag stays too; positionFrames says where it shows (T-033).
@@ -1069,7 +1077,8 @@ export class PageLayer {
       f.ctl.style.top = `${box.top}px`;
       // The card may keep a bar that is mostly off screen (positionCard).
       if (!on) f.ctl.hidden = !mostlyOnScreen(box, v);
-      if (!f.ctl.hidden) this.lastAt.set(f.run, { left: box.left, top: box.top, url: location.href });
+      const url = this.born.get(f.main) ?? location.href;
+      if (!f.ctl.hidden) this.lastAt.set(f.run, { left: box.left, top: box.top, url });
     }
     this.positionCard(rect, placed, bars, v, others);
   }

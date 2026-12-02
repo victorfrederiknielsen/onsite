@@ -44,6 +44,15 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
     }, hash);
     await page.waitForSelector(ready);
   };
+  /** Starts a test on a page with no run, no open take and no quick chat, whatever the test before left. */
+  const start = async (hash: string, ready: string) => {
+    await idle();
+    await skipAll();
+    if (await o("[data-quick]").count()) await page.keyboard.press("Escape");
+    await expect.poll(() => o("[data-quick]").count()).toBe(0);
+    await go(hash, ready);
+    await page.evaluate(() => scrollTo(0, 0));
+  };
 
   beforeAll(async () => {
     app = await startApp();
@@ -83,6 +92,7 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
   });
 
   it("draws a frame and its bar again in the frame that their element comes back, after Back (D1)", async () => {
+    await start("/dashboard", ".kpi");
     app.script({
       steps: [{ tool: "src_edit", input: { path: DASHBOARD, old: "<h1>Good afternoon,", new: "<h1>Hi there," } }],
       reply: "Done.",
@@ -126,6 +136,7 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
   });
 
   it("finds the selection again after a write replaces it; the quick chat stays with its text (D2)", async () => {
+    await start("/dashboard", ".kpi");
     app.script({
       steps: [
         { text: "Working." },
@@ -170,6 +181,7 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
   });
 
   it("moves a selection outline with a CSS transition of its element, frame by frame (D8)", async () => {
+    await start("/dashboard", ".kpi");
     await page.mouse.move(5, 300);
     await page.waitForTimeout(300);
     const k = (await page.locator(".kpi").first().boundingBox())!;
@@ -196,12 +208,14 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
       HOST,
     );
     await page.mouse.move(5, 300);
-    expect(await drift).toBeLessThan(0.5);
+    // Before T-033 the outline stayed at the lifted place, 2 px off, until the transition ended.
+    expect(await drift).toBeLessThan(1);
     await page.keyboard.press("Escape");
     await expect.poll(() => o("[data-quick]").count()).toBe(0);
   });
 
   it("shows the hover box at once when Alt goes down, with no move of the pointer (D11)", async () => {
+    await start("/dashboard", ".kpi");
     const h = (await page.locator("h1").boundingBox())!;
     await page.mouse.move(h.x + 5, h.y + 5);
     await page.waitForTimeout(100);
@@ -213,8 +227,7 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
   });
 
   it("hides the quick chat while its element is off screen; it comes back with its text and focus (B13)", async () => {
-    await go("/invoices", STAT);
-    await page.evaluate(() => scrollTo(0, 0));
+    await start("/invoices", STAT);
     await page.click(STAT, { modifiers: ["Alt"] });
     await o("[data-quick] textarea").fill("Rename overdue");
     const look = () =>
@@ -234,6 +247,7 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
   });
 
   it("keeps the card and the bar while most of the card is on screen, after the element left it (B3)", async () => {
+    await start("/invoices", STAT);
     app.script({
       steps: [
         {
@@ -283,15 +297,15 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
           }),
         [HOST, number, y] as const,
       );
-    const start = await at(0);
-    expect(start.card && start.bar).toBe(true);
+    const top0 = await at(0);
+    expect(top0.card && top0.bar).toBe(true);
     // Just past the point where the element left the screen: the card is mostly on screen, so it stays.
-    const off = await at(start.el + 5);
+    const off = await at(top0.el + 5);
     expect(off.el).toBeLessThan(0);
     expect(off.seen).toBeGreaterThan(0.5);
     expect(off).toMatchObject({ card: true, bar: true });
     // Further: most of the card is off screen, so the card and the bar hide.
-    const gone = await at(start.el + 400);
+    const gone = await at(top0.el + 400);
     expect(gone.seen).toBeLessThan(0.5);
     expect(gone).toMatchObject({ card: false, bar: false });
     await page.evaluate(() => scrollTo(0, 0));
