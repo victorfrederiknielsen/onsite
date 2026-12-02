@@ -81,9 +81,11 @@ import { DockPill } from "./pill.ts";
 import { Question } from "./question.ts";
 import { quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
+import { held, lower } from "./space.ts";
 import { css, MOTION, reducedCss } from "./styles.ts";
 import { IconTip } from "./tooltip.ts";
 import { NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
+import { watchWheel } from "./wheel.ts";
 import { changeLine, plural, queuedTag, staleQuestion, staleToast, takeName } from "./words.ts";
 
 /** The tag of the overlay's host element. */
@@ -473,6 +475,8 @@ export class Overlay {
     };
     this.ui.addEventListener("animationend", settle);
     this.ui.addEventListener("animationcancel", settle);
+    // The wheel over a part with nothing to scroll goes on to the page (T-040).
+    this.cleanups.push(watchWheel(this.shadow));
     this.textarea = h("textarea", { rows: 1 });
     this.textarea.addEventListener("input", () => {
       this.draft = this.textarea.value;
@@ -914,15 +918,15 @@ export class Overlay {
     // The frame: the selected element's outline, 4 px around its box (layer.ts).
     const pad = 4;
     const tab = card.querySelector<HTMLElement>("[data-tab]");
-    const spot = quickSpot(
-      { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 },
-      {
-        w: card.offsetWidth || quickWidth(v),
-        h: card.offsetHeight || 80,
-        tab: tab ? { w: tab.offsetWidth, h: tab.offsetHeight } : undefined,
-      },
-      v,
-    );
+    const frame = { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 };
+    const size = {
+      w: card.offsetWidth || quickWidth(v),
+      h: card.offsetHeight || 80,
+      tab: tab ? { w: tab.offsetWidth, h: tab.offsetHeight } : undefined,
+    };
+    const spot = quickSpot(frame, size, v);
+    // Held at the viewport's edge, it is fixed, so a scroll does not move it (space.ts, T-040).
+    card.style.position = held(spot.top, (dy) => quickSpot(lower(frame, dy), size, v).top) ? "fixed" : "";
     card.style.left = `${spot.left}px`;
     card.style.top = `${spot.top}px`;
     card.style.setProperty("--tab-x", `${spot.tabX}px`);

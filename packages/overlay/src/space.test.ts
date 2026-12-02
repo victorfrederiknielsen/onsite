@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from "vitest";
-import { type Edges, type SeatRead, seat, within } from "./space.ts";
+import { type Edges, fit, held, inUse, lower, makeSpace, type SeatRead, seat, within } from "./space.ts";
 
 type Style = Partial<{ position: string; overflowX: string; overflowY: string; top: string; bottom: string }>;
 
@@ -84,9 +84,11 @@ describe("seat", () => {
     styles.set(sticky!, { position: "sticky", top: "0px", overflowX: "hidden", overflowY: "auto" });
     boxes.set(sticky!, box(0, 0, 200, 800));
     // A sticky sidebar that is also a scroll area: it cuts its links and stays put.
-    expect(seat(el!, reader(styles, boxes))).toEqual({ clip: box(0, 0, 200, 800), fixed: true });
+    expect(seat(el!, reader(styles, boxes))).toEqual({ clip: box(0, 0, 200, 800), fixed: true, sticky });
     boxes.set(sticky!, box(0, 300, 200, 1100));
     expect(seat(el!, reader(styles, boxes)).fixed).toBe(false);
+    // Stuck or not, its drawings go in the container's lane (T-040).
+    expect(seat(el!, reader(styles, boxes)).sticky).toBe(sticky);
   });
 
   it("does not hold a sticky element that sticks in a scroll area of its own", () => {
@@ -124,5 +126,61 @@ describe("within", () => {
       width: 10,
       height: 10,
     });
+  });
+});
+
+describe("held (T-040)", () => {
+  /** A part beside an element: 8 px under its top, kept 8 px inside the viewport's top edge. */
+  const beside = (elTop: number) => Math.max(8, elTop + 8);
+
+  it("is true for a part that the viewport's edge holds", () => {
+    // The element's top is far above the viewport: the part stays at the edge.
+    expect(held(beside(-500), (dy) => beside(-500 + dy))).toBe(true);
+  });
+
+  it("is false for a part that moves with its element", () => {
+    expect(held(beside(200), (dy) => beside(200 + dy))).toBe(false);
+  });
+
+  it("is true where the edge starts to hold the part: one way is enough", () => {
+    // At the top of the page only a scroll down can come, and then the edge holds the part.
+    expect(held(beside(0), (dy) => beside(dy))).toBe(true);
+  });
+
+  it("is false for a part that changes sides on a one-pixel scroll", () => {
+    expect(held(100, (dy) => (dy < 0 ? 40 : 160))).toBe(false);
+  });
+
+  it("moves a plain box lower, and gives back the same box for 0", () => {
+    const b = { left: 1, top: 2, width: 3, height: 4 };
+    expect(lower(b, 5)).toEqual({ left: 1, top: 7, width: 3, height: 4 });
+    expect(lower(b, 0)).toBe(b);
+  });
+});
+
+describe("fit (T-040)", () => {
+  const frame = { w: 1280, h: 3000, x: 0, y: 900, vw: 1280, vh: 860 };
+
+  it("gives the clip box no size while nothing in its space shows", () => {
+    const s = makeSpace(document.createElement("div"));
+    fit(s, frame);
+    expect([s.clip.style.width, s.clip.style.height]).toEqual(["0px", "0px"]);
+    const part = document.createElement("div");
+    part.hidden = true;
+    const quick = document.createElement("div");
+    quick.style.visibility = "hidden";
+    s.origin.append(part, quick);
+    expect(inUse(s)).toBe(false);
+    fit(s, frame);
+    expect(s.clip.style.height).toBe("0px");
+  });
+
+  it("gives the clip box the document's size while a part shows", () => {
+    const s = makeSpace(document.createElement("div"));
+    s.origin.append(document.createElement("div"));
+    expect(inUse(s)).toBe(true);
+    fit(s, frame);
+    expect([s.clip.style.width, s.clip.style.height]).toEqual(["1280px", "3000px"]);
+    expect(s.origin.style.top).toBe("900px");
   });
 });

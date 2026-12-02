@@ -41,7 +41,23 @@ import {
   renderWorkTag,
   runMarks,
 } from "./frames.ts";
-import { fit, makeSpace, pageFrame, pageRead, type Seat, type Space, seat, shrink, within } from "./space.ts";
+import {
+  fit,
+  fitLane,
+  held,
+  inUse,
+  type Lane,
+  lower,
+  makeLane,
+  makeSpace,
+  pageFrame,
+  pageRead,
+  type Seat,
+  type Space,
+  seat,
+  shrink,
+  within,
+} from "./space.ts";
 import { MOTION } from "./styles.ts";
 import { baseName, fileOf, stampChip, stampWhere, takeName, takeRef } from "./words.ts";
 
@@ -101,15 +117,24 @@ export function tagSpot(
   return { left: left - box.left, top: top - box.top };
 }
 
-/** Moves the label of a hover or flash box (.tag, .updated) by tagSpot, after the box was placed. */
-function fitTag(d: { box: HTMLElement }, r: DOMRect, pad: number) {
+/**
+ * Moves the label of a hover or flash box (.tag, .updated) by tagSpot, after
+ * the box was placed. A label that the viewport's edge holds, as inside the
+ * top of an element taller than the viewport, is fixed at its viewport
+ * pixels (T-040). `scrolls` is false when the box itself stays put.
+ */
+function fitTag(d: { box: HTMLElement }, r: DOMRect, pad: number, scrolls: boolean) {
   const tag = d.box.querySelector<HTMLElement>(":scope > .tag, :scope > .updated");
   if (!tag) return;
   const gap = tag.classList.contains("updated") ? 4 : 6;
   const box = { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 };
-  const at = tagSpot(box, { w: tag.offsetWidth, h: tag.offsetHeight }, { w: innerWidth, h: innerHeight }, gap);
-  tag.style.left = `${at.left}px`;
-  tag.style.top = `${at.top}px`;
+  const size = { w: tag.offsetWidth, h: tag.offsetHeight };
+  const v = { w: innerWidth, h: innerHeight };
+  const at = tagSpot(box, size, v, gap);
+  const fixed = scrolls && held(box.top + at.top, (dy) => box.top + dy + tagSpot(lower(box, dy), size, v, gap).top);
+  tag.style.position = fixed ? "fixed" : "";
+  tag.style.left = `${fixed ? box.left + at.left : at.left}px`;
+  tag.style.top = `${fixed ? box.top + at.top : at.top}px`;
   tag.style.bottom = "auto";
 }
 
@@ -326,6 +351,21 @@ export class PageLayer {
   private readonly sizes: ResizeObserver | null =
     typeof ResizeObserver === "function" ? new ResizeObserver(() => this.schedule()) : null;
   private readonly sized = new Set<Element>();
+  /**
+   * Places the drawings again, in the same frame, when the page's root or
+   * body changes size, such as a collapse by a CSS transition (T-040). So a
+   * page space never holds the document at its old size while something
+   * shows. With nothing shown, the spaces take no size and this does nothing.
+   */
+  private readonly pageSize: ResizeObserver | null =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver(() => {
+          if (this.spaces.some(inUse)) this.position();
+        })
+      : null;
+  private readonly pageSized = new WeakSet<Element>();
+  /** The lane of each sticky container that holds a drawn element (space.ts, T-040). */
+  private readonly lanes = new Map<Element, Lane>();
   /** Until when the layer places its drawings on every frame, while a CSS transition of the app runs (T-033). */
   private followUntil = 0;
   private followId = 0;
@@ -447,7 +487,7 @@ export class PageLayer {
       const box = this.hoverBox ?? h("div", { class: "box hover" });
       box.replaceChildren(tag);
       // A box that is in the layer already stays where it is in it: moving it would drop the glide.
-      if (box.parentNode !== this.root) this.root.append(box);
+      if (!this.root.contains(box)) this.root.append(box);
       this.drawn.push({ el: s.hover, box, pad: 4 });
       if (moved && !reducedMotion()) {
         box.classList.add("glide");
@@ -921,7 +961,8 @@ export class PageLayer {
    * (space.ts), in viewport pixels, so the window scroll moves them with the
    * page before this runs again. An element's box is the part of it that its
    * scroll areas show (B6). A drawing of an element that stays put while the
-   * window scrolls is fixed.
+   * window scrolls is fixed, and so is a part that the viewport's edge holds
+   * (T-040). A page space where nothing shows takes no size.
    */
   position() {
     // An element that a frame outlines left the page, or a gone one is back: draw again now, in this frame (T-033).
@@ -963,6 +1004,21 @@ export class PageLayer {
       }
       return r;
     };
+    /**
+     * True when an element stays put while the window scrolls and its drawings are fixed. An element
+     * in a sticky container is not: its drawings go in the container's lane, which sticks with it (T-040).
+     */
+    const stays = (el: Element) => {
+      const s = seatOf(el);
+      return s.fixed && !s.sticky;
+    };
+    /** An element's box if the page were `dy` pixels lower. An element that stays put does not move. */
+    const rectAt = (el: Element, dy: number) => {
+      const r = rect(el);
+      return dy === 0 || stays(el) ? r : new DOMRect(r.left, r.top + dy, r.width, r.height);
+    };
+    /** The parts that the viewport's edge holds: they are fixed while it does (T-040). */
+    const hold = new Set<HTMLElement>();
     for (const d of [...this.drawn, ...this.temp]) {
       const r = rect(d.el);
       const visible = d.el.isConnected && (near(r) || (d.at !== undefined && r.width + r.height > 0));
@@ -976,6 +1032,8 @@ export class PageLayer {
         }
         d.box.style.left = `${Math.max(2, Math.min(p.left, innerWidth - 28))}px`;
         d.box.style.top = `${Math.max(2, p.top)}px`;
+        // A comment pin held at the top edge.
+        if (p.top <= 2) hold.add(d.box);
       } else {
         // The outline around the element, cut where its scroll areas end.
         const clip = seatOf(d.el).clip;
@@ -988,11 +1046,11 @@ export class PageLayer {
         const b = (clip && within(out, clip)) || out;
         const box = new DOMRect(b.left, b.top, b.width, b.height);
         place(d.box, box);
-        fitTag(d, box, 0);
+        fitTag(d, box, 0, !stays(d.el));
       }
     }
-    this.positionAlt(rect);
-    this.positionFrames(rect);
+    this.positionAlt(rect, rectAt, hold);
+    this.positionFrames(rect, rectAt, hold);
     if (this.card) {
       const r = rect(this.card.el);
       let left = Math.max(8, Math.min(r.right - 260, innerWidth - 268));
@@ -1001,25 +1059,60 @@ export class PageLayer {
       if (panel && left + 260 > panel.left) left = Math.max(8, panel.left - 268);
       const below = r.top + 18;
       const h0 = this.card.box.offsetHeight || 120;
+      const top = (dy: number) => Math.max(8, Math.min(below + dy, innerHeight - h0 - 8));
       this.card.box.style.left = `${left}px`;
-      this.card.box.style.top = `${Math.max(8, Math.min(below, innerHeight - h0 - 8))}px`;
+      this.card.box.style.top = `${top(0)}px`;
+      if (held(top(0), top)) hold.add(this.card.box);
     }
-    this.stayPut((el) => (el ? seatOf(el).fixed : false));
+    this.stayPut(
+      (el) => (el ? stays(el) : false),
+      hold,
+      (el) => (el?.isConnected ? seatOf(el).sticky : undefined),
+    );
+    // The quick chat places itself here: each space then knows whether anything in it shows.
+    this.act.positioned?.();
     for (const s of this.spaces) {
       const el = s.anchor?.();
       fit(s, frame, el ? seatOf(el).fixed : false);
     }
-    this.act.positioned?.();
+    // The lanes take viewport pixels in the layer's origin box, which is on the viewport now.
+    for (const [el, lane] of this.lanes) fitLane(lane, el);
   }
 
   /**
    * Fixes each drawing of an element that stays put while the window
-   * scrolls, as in a fixed container or a stuck sticky one (space.ts). The
-   * other drawings scroll with the page. Both keep the same viewport pixels.
+   * scrolls, as in a fixed container (space.ts), and each part in `hold`,
+   * which the viewport's edge holds (T-040). The drawings of an element in
+   * a sticky container go in that container's lane (T-040). The other
+   * drawings scroll with the page. All keep the same viewport pixels, so a
+   * switch between them does not move a drawing.
    */
-  private stayPut(fixedAt: (el: Element | undefined) => boolean) {
+  private stayPut(
+    fixedAt: (el: Element | undefined) => boolean,
+    hold: ReadonlySet<HTMLElement>,
+    stickyOf: (el: Element | undefined) => Element | undefined,
+  ) {
+    const used = new Set<Element>();
+    const active = this.root.isConnected ? (this.root.getRootNode() as ShadowRoot | Document).activeElement : null;
     const stay = (node: HTMLElement, el: Element | undefined) => {
-      node.style.position = fixedAt(el) ? "fixed" : "";
+      node.style.position = fixedAt(el) || hold.has(node) ? "fixed" : "";
+      const sticky = stickyOf(el);
+      let into = this.root;
+      if (sticky) {
+        used.add(sticky);
+        let lane = this.lanes.get(sticky);
+        if (!lane) {
+          lane = makeLane();
+          this.lanes.set(sticky, lane);
+          this.root.append(lane.box);
+        }
+        into = lane.origin;
+      }
+      if (node.parentNode === into || !node.isConnected) return;
+      // A move drops the focus: it goes back to the control that had it.
+      const focused = active instanceof HTMLElement && node.contains(active) ? active : null;
+      into.append(node);
+      focused?.focus({ preventScroll: true });
     };
     for (const d of [...this.drawn, ...this.temp]) stay(d.box, d.el);
     for (const f of this.frames) stay(f.ctl, f.main ?? undefined);
@@ -1028,6 +1121,13 @@ export class PageLayer {
     for (const g of this.altGroups) stay(g.label, g.els[0]);
     if (this.menu) stay(this.menu, this.menuTargets()[0]);
     if (this.card) stay(this.card.box, this.card.el);
+    for (const [sticky, lane] of this.lanes) {
+      if (used.has(sticky)) continue;
+      // A lane with no element of its container drawn goes; anything still in it goes back to the layer.
+      this.root.append(...lane.origin.children);
+      lane.box.remove();
+      this.lanes.delete(sticky);
+    }
   }
 
   /**
@@ -1035,8 +1135,12 @@ export class PageLayer {
    * (frames.ts, labelSpots): outside the outline, and never on another
    * label. The version menu opens under its label.
    */
-  private positionAlt(rect: (el: Element) => DOMRect) {
-    let menuAt: { left: number; top: number } | null = null;
+  private positionAlt(
+    rect: (el: Element) => DOMRect,
+    rectAt: (el: Element, dy: number) => DOMRect,
+    hold: Set<HTMLElement>,
+  ) {
+    let menuAt: { left: number; top: number; held: boolean } | null = null;
     const open = this.read().altMenu;
     const pad = 4;
     const outline = (r: DOMRect): Box => ({
@@ -1045,44 +1149,69 @@ export class PageLayer {
       width: r.width + pad * 2,
       height: r.height + pad * 2,
     });
-    const asks: LabelAsk[] = [];
+    /** Each shown group's first element on screen, its elements on screen, and its label's size. */
+    const groups: Array<{ first: Element; els: Element[]; size: { w: number; h: number } }> = [];
     const shown: typeof this.altGroups = [];
     for (const g of this.altGroups) {
       // The group's first element on screen: top first, then left.
-      let first: DOMRect | null = null;
-      const own: Box[] = [];
+      let first: { el: Element; r: DOMRect } | null = null;
+      const els: Element[] = [];
       for (const el of g.els) {
         const r = rect(el);
         if (!shows(r)) continue;
-        own.push(outline(r));
-        if (!first || r.top < first.top - 1 || (Math.abs(r.top - first.top) <= 1 && r.left < first.left)) first = r;
+        els.push(el);
+        if (!first || r.top < first.r.top - 1 || (Math.abs(r.top - first.r.top) <= 1 && r.left < first.r.left))
+          first = { el, r };
       }
       g.label.hidden = !first;
       if (!first) continue;
-      asks.push({
-        anchor: outline(first),
-        own,
-        size: { w: g.label.offsetWidth || 160, h: g.label.offsetHeight || 24 },
-      });
+      groups.push({ first: first.el, els, size: { w: g.label.offsetWidth || 160, h: g.label.offsetHeight || 24 } });
       shown.push(g);
     }
     const v = {
       w: document.documentElement.clientWidth || innerWidth,
       h: document.documentElement.clientHeight || innerHeight,
     };
-    const spots = labelSpots(asks, v);
+    /** The labels' spots if the page were `dy` pixels lower. */
+    const spotsAt = (dy: number) =>
+      labelSpots(
+        groups.map(
+          (g): LabelAsk => ({
+            anchor: outline(rectAt(g.first, dy)),
+            own: g.els.map((el) => outline(rectAt(el, dy))),
+            size: g.size,
+          }),
+        ),
+        v,
+      );
+    const spots = spotsAt(0);
+    const moved = new Map<number, Box[]>();
+    const at = (dy: number) => {
+      let s = moved.get(dy);
+      if (!s) {
+        s = spotsAt(dy);
+        moved.set(dy, s);
+      }
+      return s;
+    };
     for (const [i, g] of shown.entries()) {
-      const at = spots[i]!;
-      g.label.style.left = `${at.left}px`;
-      g.label.style.top = `${at.top}px`;
-      if (g.key === open) menuAt = { left: at.left + at.width - 220, top: at.top + at.height + 4 };
+      const spot = spots[i]!;
+      g.label.style.left = `${spot.left}px`;
+      g.label.style.top = `${spot.top}px`;
+      const still = held(spot.top, (dy) => at(dy)[i]!.top);
+      if (still) hold.add(g.label);
+      if (g.key === open) menuAt = { left: spot.left + spot.width - 220, top: spot.top + spot.height + 4, held: still };
     }
     if (this.menu) {
       this.menu.hidden = !menuAt;
       if (menuAt) {
         const h0 = this.menu.offsetHeight || 140;
+        const base = menuAt;
+        const top = (dy: number) => Math.max(2, Math.min(base.top + dy, innerHeight - h0 - 4));
         this.menu.style.left = `${Math.max(2, Math.min(menuAt.left, innerWidth - 224))}px`;
-        this.menu.style.top = `${Math.max(2, Math.min(menuAt.top, innerHeight - h0 - 4))}px`;
+        this.menu.style.top = `${top(0)}px`;
+        // The menu opens under its label: it is held with its label, or at an edge of its own.
+        if (menuAt.held || held(top(0), top)) hold.add(this.menu);
       }
     }
   }
@@ -1098,14 +1227,23 @@ export class PageLayer {
    * side fits. When React has put new elements in place of a frame's
    * elements, position() finds them again by stamp first, in the same
    * frame (T-033). A frame whose elements are gone keeps its open bar at
-   * its last place (placeGone).
+   * its last place (placeGone). A bar that the viewport's edge holds goes
+   * in `hold` (T-040).
    */
-  private positionFrames(rect: (el: Element) => DOMRect) {
+  private positionFrames(
+    rect: (el: Element) => DOMRect,
+    rectAt: (el: Element, dy: number) => DOMRect,
+    hold: Set<HTMLElement>,
+  ) {
     const v = {
       w: document.documentElement.clientWidth || innerWidth,
       h: document.documentElement.clientHeight || innerHeight,
     };
     const placed: Box[] = [];
+    /** The placed bars that stay put while the window scrolls. */
+    const still = new Set<Box>();
+    /** The placed bars if the page were `dy` pixels lower. */
+    const placedAt = (dy: number) => placed.map((b) => (still.has(b) ? b : lower(b, dy)));
     /** The bar or tag of each run, as placed. */
     const bars = new Map<RunId, Box>();
     const pad = 4;
@@ -1115,14 +1253,13 @@ export class PageLayer {
       width: r.width + pad * 2,
       height: r.height + pad * 2,
     });
-    /** The outline of each run's elements on screen. */
-    const outlines = new Map<RunId, Box[]>(
-      this.frames.map((f) => [
-        f.run,
-        f.els.filter((x) => x.isConnected && shows(rect(x))).map((x) => outline(rect(x))),
-      ]),
+    /** The elements of each run on screen. */
+    const onScreen = new Map<RunId, Element[]>(
+      this.frames.map((f) => [f.run, f.els.filter((x) => x.isConnected && shows(rect(x)))]),
     );
-    const others = (run: RunId) => [...outlines].flatMap(([r, boxes]) => (r === run ? [] : boxes));
+    /** The outlines of the elements of the other runs, if the page were `dy` pixels lower. */
+    const othersAt = (run: RunId, dy: number) =>
+      [...onScreen].flatMap(([r, els]) => (r === run ? [] : els.map((x) => outline(rectAt(x, dy)))));
     const rank = (f: DrawnFrame) => {
       const k = CTL_KINDS.findIndex((c) => f.ctl.classList.contains(c));
       return k < 0 ? CTL_KINDS.length : k;
@@ -1131,6 +1268,12 @@ export class PageLayer {
     for (const f of [...this.frames].reverse().sort((a, b) => rank(a) - rank(b))) {
       if (!f.main) {
         this.placeGone(f, placed, bars);
+        // It keeps its place in the viewport: the scroll must not move it (T-040).
+        if (!f.ctl.hidden) {
+          hold.add(f.ctl);
+          const at = bars.get(f.run);
+          if (at) still.add(at);
+        }
         continue;
       }
       // Off screen, the bar stays beside the main element while most of it is on screen (T-033).
@@ -1145,23 +1288,29 @@ export class PageLayer {
       const kind = CTL_KINDS[rank(f)] ?? "";
       const kept = this.sides.get(f.run);
       const prefer = kept?.kind === kind ? kept.side : undefined;
-      const at = placeBar(
-        {
-          el: outline(rect(el)),
-          w: f.ctl.offsetWidth || 120,
-          h: f.ctl.offsetHeight || 32,
-          stat: stat?.offsetHeight ?? 0,
-          // Expand shows only while the chat is closed: its slot counts always, so the tags stay put.
-          slot: bar && !f.ctl.querySelector("[data-frame-expand]") ? BAR_EXPAND_W : 0,
-        },
-        v,
-        prefer,
-        [...others(f.run), ...placed],
-      );
+      const size = {
+        w: f.ctl.offsetWidth || 120,
+        h: f.ctl.offsetHeight || 32,
+        stat: stat?.offsetHeight ?? 0,
+        // Expand shows only while the chat is closed: its slot counts always, so the tags stay put.
+        slot: bar && !f.ctl.querySelector("[data-frame-expand]") ? BAR_EXPAND_W : 0,
+      };
+      /** The bar's spot if the page were `dy` pixels lower. */
+      const spot = (dy: number) => {
+        const near = placedAt(dy);
+        const a = placeBar({ el: outline(rectAt(el, dy)), ...size }, v, prefer, [...othersAt(f.run, dy), ...near]);
+        return { at: a, box: clearOf(a.box, near, v) };
+      };
+      const { at, box } = spot(0);
       if (stat) stat.hidden = !at.stat;
-      const box = clearOf(at.box, placed, v);
+      // Before the bar is in `placed`: it must not keep off itself.
+      const fixed = held(box.top, (dy) => spot(dy).box.top);
       placed.push(box);
       bars.set(f.run, box);
+      if (fixed) {
+        hold.add(f.ctl);
+        still.add(box);
+      }
       // The bar's status line sits on the side away from the element (styles.ts), so the row of tags stays put.
       f.ctl.dataset.side = at.side;
       // The side it opened on, above or below, stays while it fits (T-032).
@@ -1176,7 +1325,7 @@ export class PageLayer {
       const url = this.born.get(f.main) ?? location.href;
       if (!f.ctl.hidden) this.lastAt.set(f.run, { left: box.left, top: box.top, url });
     }
-    this.positionCard(rect, placed, bars, v, others);
+    this.positionCard(rect, bars, v, { rect: rectAt, placed: placedAt, others: othersAt, still, hold });
   }
 
   /**
@@ -1208,8 +1357,13 @@ export class PageLayer {
     );
   }
 
-  /** Watches the size of each element that the layer outlines, and of the card (T-033). */
+  /** Watches the size of each element that the layer outlines, and of the card (T-033), and of the page (T-040). */
   private watchSizes() {
+    for (const el of [document.documentElement, document.body]) {
+      if (!el || !this.pageSize || this.pageSized.has(el)) continue;
+      this.pageSize.observe(el);
+      this.pageSized.add(el);
+    }
     if (!this.sizes) return;
     const want = new Set<Element>();
     for (const d of this.drawn) want.add(d.el);
@@ -1233,44 +1387,77 @@ export class PageLayer {
    * where it covers the least. It keeps clear of every bar and tag in
    * `placed`, of the frames of the other asks and of the panel, and keeps
    * the side it opened on while that side has room (T-032). The frame is
-   * the selected elements' box, 4 px around them, as drawn.
+   * the selected elements' box, 4 px around them, as drawn. A card that
+   * the viewport's edge holds goes in `near.hold` (T-040).
    */
   private positionCard(
     rect: (el: Element) => DOMRect,
-    placed: Box[],
     bars: ReadonlyMap<RunId, Box>,
     v: { w: number; h: number },
-    others: (run: RunId) => Box[],
+    near: {
+      /** An element's box if the page were `dy` pixels lower. */
+      rect: (el: Element, dy: number) => DOMRect;
+      /** Every bar and tag as placed, if the page were `dy` pixels lower. */
+      placed: (dy: number) => Box[];
+      /** The outlines of the other runs' elements, if the page were `dy` pixels lower. */
+      others: (run: RunId, dy: number) => Box[];
+      /** The bars that stay put while the window scrolls. */
+      still: ReadonlySet<Box>;
+      hold: Set<HTMLElement>;
+    },
   ) {
     const c = this.takeCard;
-    if (!c || this.cardHeld) return;
+    if (!c) return;
+    if (this.cardHeld) {
+      // The pointer holds the card where it is: it stays fixed when it was.
+      if (c.el.style.position === "fixed") near.hold.add(c.el);
+      return;
+    }
     const f = this.frames.find((x) => x.run === c.run);
     const shown = f && !f.ctl.hidden ? f.els.filter((x) => x.isConnected && shows(rect(x))) : [];
     if (!f || shown.length === 0) return this.cardOffScreen(c, f, rect, v);
     c.el.hidden = false;
     const pad = 4;
-    const rs = shown.map(rect);
-    const left = Math.min(...rs.map((r) => r.left)) - pad;
-    const top = Math.min(...rs.map((r) => r.top)) - pad;
-    const frameBox = {
-      left,
-      top,
-      width: Math.max(...rs.map((r) => r.right)) + pad - left,
-      height: Math.max(...rs.map((r) => r.bottom)) + pad - top,
+    /** The frame if the page were `dy` pixels lower. */
+    const frameAt = (dy: number): Box => {
+      const rs = shown.map((x) => near.rect(x, dy));
+      const left = Math.min(...rs.map((r) => r.left)) - pad;
+      const top = Math.min(...rs.map((r) => r.top)) - pad;
+      return {
+        left,
+        top,
+        width: Math.max(...rs.map((r) => r.right)) + pad - left,
+        height: Math.max(...rs.map((r) => r.bottom)) + pad - top,
+      };
     };
-    const room: CardRoom = { bars: placed, frames: others(c.run), panel: this.read().avoid };
+    const frameBox = frameAt(0);
+    const panel = this.read().avoid;
     // Measure the card at its own width and layout: a card that narrowed into a strip last time is taller.
     c.el.style.width = "";
     c.el.classList.remove("narrow");
     const size = { w: c.el.offsetWidth || CARD_W, h: c.el.offsetHeight || 240 };
     // In a strip, measure the card at the strip's width, so it is placed once at its real height.
+    const heights = new Map<number, number>();
     const heightAt = (width: number) => {
-      c.el.style.width = `${width}px`;
-      c.el.classList.add("narrow");
-      return c.el.offsetHeight || size.h;
+      let ht = heights.get(width);
+      if (ht === undefined) {
+        c.el.style.width = `${width}px`;
+        c.el.classList.add("narrow");
+        ht = c.el.offsetHeight || size.h;
+        heights.set(width, ht);
+      }
+      return ht;
     };
     const prefer = this.cardAt?.run === c.run ? this.cardAt.at : undefined;
-    const at = cardSpot(frameBox, bars.get(c.run) ?? null, size, v, room, { ...(prefer ? { prefer } : {}), heightAt });
+    const bar = bars.get(c.run) ?? null;
+    /** The card's spot if the page were `dy` pixels lower. */
+    const spot = (dy: number) => {
+      const room: CardRoom = { bars: near.placed(dy), frames: near.others(c.run, dy), panel };
+      const b = bar && !near.still.has(bar) ? lower(bar, dy) : bar;
+      return cardSpot(frameAt(dy), b, size, v, room, { ...(prefer ? { prefer } : {}), heightAt });
+    };
+    const at = spot(0);
+    if (held(at.top, (dy) => spot(dy).top)) near.hold.add(c.el);
     c.el.style.width = at.width ? `${at.width}px` : "";
     c.el.classList.toggle("narrow", Boolean(at.width));
     c.el.style.left = `${at.left}px`;
