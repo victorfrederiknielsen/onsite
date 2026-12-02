@@ -1865,7 +1865,7 @@ describe("↑ and ↓ move the hover up and down the page", () => {
     expect(o!.hover).toBe(card());
   });
 
-  it("leaves the arrows to a text field unless Alt is held", () => {
+  it("leaves the arrows to a text field, also with Alt held: Alt+↑ moves the caret there (T-041)", () => {
     mount();
     const input = document.createElement("input");
     document.body.append(input);
@@ -1873,9 +1873,31 @@ describe("↑ and ↓ move the hover up and down the page", () => {
     o!.setMode("select");
     move(budget(), false);
     expect(arrow("ArrowUp", false, input)).toBe(false);
+    expect(arrow("ArrowUp", true, input)).toBe(false);
+    expect(arrow("ArrowDown", true, input)).toBe(false);
     expect(o!.hover).toBe(budget());
-    expect(arrow("ArrowUp", true, input)).toBe(true);
+    // Out of the field, Alt and the arrows move the hover again.
+    input.blur();
+    expect(arrow("ArrowUp", true)).toBe(true);
     expect(o!.hover).toBe(card());
+  });
+
+  it("leaves the arrows to the quick chat's text, also with Alt held (T-041)", async () => {
+    mount();
+    budget().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
+    await sleep(0);
+    expect(o!.shadow.activeElement).toBe(o!.textarea);
+    move(budget());
+    const e = new KeyboardEvent("keydown", {
+      key: "ArrowUp",
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    o!.textarea.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+    expect(o!.hover).toBe(budget());
   });
 });
 
@@ -1908,6 +1930,85 @@ describe("the quick chat", () => {
     parent.append(back);
     o!.layer.position();
     expect(o!.pins).toEqual([back]);
+  });
+
+  describe("on a list, where many elements share a stamp (T-041)", () => {
+    const ROW = "src/components/CustomerRow.tsx:15:5";
+    const list = (...names: string[]) => {
+      const ul = document.querySelector("ul") ?? document.body.appendChild(document.createElement("ul"));
+      ul.innerHTML = names.map((n) => `<li data-onsite-src="${ROW}" data-onsite-comp="CustomerRow">${n}</li>`).join("");
+    };
+    const row = (name: string) => [...document.querySelectorAll("li")].find((li) => li.textContent === name)!;
+    const pinned = () => $$(".box.pinned");
+
+    it("never puts two selections on one element; each stays gone until its own list is back", () => {
+      mount();
+      list("Okafor", "Harbor", "Fjord", "Lumen");
+      altClick(row("Fjord"));
+      altClick(row("Lumen"));
+      expect(pinned()).toHaveLength(2);
+      // A filter leaves one row: both selections are gone, and neither takes it.
+      list("Harbor");
+      o!.layer.position();
+      expect(o!.pins.filter((el) => el.isConnected)).toHaveLength(0);
+      expect(o!.pins).toHaveLength(2);
+      // Draws leave no outline behind: one per selection, hidden while gone.
+      for (let i = 0; i < 5; i++) o!.layer.draw();
+      expect(pinned()).toHaveLength(2);
+      expect(pinned().every((b) => b.hidden)).toBe(true);
+      // The chips stay.
+      expect($$("[data-quick] .chip")).toHaveLength(2);
+      // The list is back: each selection finds its own row.
+      list("Okafor", "Harbor", "Fjord", "Lumen");
+      o!.layer.position();
+      expect(o!.pins).toEqual([row("Fjord"), row("Lumen")]);
+      expect(pinned()).toHaveLength(2);
+      // Left out, they leave nothing behind. The chip was drawn before the rows came back: it still names its selection.
+      $('[data-quick] [aria-label="Leave out element 2"]')!.click();
+      expect(o!.pins).toEqual([row("Fjord")]);
+      expect(pinned()).toHaveLength(1);
+      o!.togglePin(row("Fjord"));
+      expect(pinned()).toHaveLength(0);
+    });
+
+    it("does not jump to another row when its row leaves, and follows its row when the list moves", () => {
+      mount();
+      list("Okafor", "Harbor", "Fjord", "Lumen");
+      altClick(row("Fjord"));
+      // A sort moves the row: React keeps the element. Its place follows.
+      const fjord = row("Fjord");
+      document.querySelector("ul")!.prepend(fjord);
+      o!.layer.position();
+      expect(o!.pins).toEqual([fjord]);
+      // A filter that keeps as many rows but not this one: it stays gone.
+      list("Quarry", "Tide", "Brightside", "Copperleaf");
+      o!.layer.position();
+      expect(o!.pins[0]!.isConnected).toBe(false);
+      // The same rows in the same order: it is back on its own row, at the top.
+      list("Fjord", "Okafor", "Harbor", "Lumen");
+      o!.layer.position();
+      expect(o!.pins).toEqual([row("Fjord")]);
+    });
+
+    it("follows the selection that still has an element; a new selection shows it with the focus (D2-5)", async () => {
+      mount();
+      list("Okafor", "Harbor", "Fjord");
+      altClick(row("Harbor"));
+      o!.textarea.value = "Make this bold";
+      o!.textarea.dispatchEvent(new Event("input"));
+      expect($("[data-quick]")!.style.visibility).toBe("");
+      // The filter matches nothing: the quick chat hides, and its text keeps the focus for later.
+      list();
+      o!.layer.position();
+      expect($("[data-quick]")!.style.visibility).toBe("hidden");
+      // A new selection: the quick chat shows beside it, with the text and the focus.
+      altClick(document.querySelector("h1")!);
+      await sleep(0);
+      expect($("[data-quick]")!.style.visibility).toBe("");
+      expect(o!.shadow.activeElement).toBe(o!.textarea);
+      expect(o!.textarea.value).toBe("Make this bold");
+      expect(o!.pins).toHaveLength(2);
+    });
   });
 
   it("opens beside the element on an Alt-click with the panel closed, not the panel", async () => {
