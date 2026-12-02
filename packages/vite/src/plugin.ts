@@ -44,6 +44,8 @@ export interface Internal {
   overlayEntry?: string;
   /** How long a batched HMR round waits for Vite's hotUpdate hook, in milliseconds. Default 1000. */
   batchWait?: number;
+  /** How long a module's next update waits for the page to start to fetch its last one, in milliseconds. Default 500. */
+  fetchStart?: number;
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -156,6 +158,72 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
   };
 
   /**
+   * The last update of each module that the plugin sent: when it went out,
+   * and whether a fetch of the module started since (T-036).
+   */
+  const lastUpdate = new WeakMap<EnvironmentModuleNode, { at: number; fetching: boolean }>();
+
+  /**
+   * Marks modules as changed, as Vite does for a file that changed on disk,
+   * right before their update goes out. `reloadModule`, and the modules that
+   * the hotUpdate hook adds, get only an HMR invalidation. Vite then still
+   * caches a transform that read the old code before the change and ends
+   * after it, and serves it for the update (T-036).
+   */
+  const changing = (mods: Iterable<EnvironmentModuleNode>) => {
+    if (!server) return;
+    const graph = server.environments.client.moduleGraph;
+    const seen = new Set<EnvironmentModuleNode>();
+    for (const m of mods) {
+      graph.invalidateModule(m, seen);
+      lastUpdate.set(m, { at: Date.now(), fetching: false });
+    }
+  };
+
+  /**
+   * Waits until the page has fetched the last update of each module, before
+   * the next one goes out (T-036). The React plugin's code imports the module
+   * itself, and Vite gives that import the URL of the newest update when it
+   * transforms the module. So a page that fetches an update after the next
+   * one went out gets the newer code too, runs it first and its own older
+   * code last, and the older code stays. A fetch must start within
+   * `fetchStart` (500 ms), since the page may not use the module, and end
+   * within 2 s; then the update goes out anyway.
+   */
+  const fetched = async (mods: EnvironmentModuleNode[]) => {
+    if (!server) return;
+    const env = server.environments.client;
+    const start = internal.fetchStart ?? 500;
+    const pause = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
+    await Promise.all(
+      mods.map(async (m) => {
+        const s = lastUpdate.get(m);
+        if (!s) return;
+        while (!s.fetching && !m.transformResult && Date.now() < s.at + start) await pause(5);
+        if (lastUpdate.get(m) === s) lastUpdate.delete(m);
+        if (!s.fetching || m.transformResult) return;
+        // The fetch runs now, and Vite gives back its transform. When it
+        // ended and Vite dropped its result since, Vite transforms anew.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          env.transformRequest(m.url).catch(() => undefined),
+          new Promise<void>((ok) => {
+            timer = setTimeout(ok, 2000);
+          }),
+        ]);
+        clearTimeout(timer);
+      }),
+    );
+  };
+
+  /** Sends the update of one module on its own. */
+  const reload = async (m: EnvironmentModuleNode) => {
+    if (!server) return;
+    changing([m]);
+    await server.environments.client.reloadModule(m);
+  };
+
+  /**
    * Vite handles a real change of `anchor` now: its hotUpdate hook carries
    * the modules of every file too, so they go out in that one update.
    * Nothing waits for it; when the hook does not run in time, the batch drops.
@@ -180,13 +248,16 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
    * This relies on the watcher's `change` event, which Vite does not
    * document for plugins. When the hook does not run within `batchWait`
    * (1 s), each module gets its own update instead.
+   *
+   * Before the update goes out, it waits until the page has fetched the
+   * last update of each module (`fetched`).
    */
   const update = async (files: string[]) => {
     if (!server || files.length === 0) return;
-    const env = server.environments.client;
     const mods = modsOf(files);
     if (mods.length === 0) return;
-    if (mods.length === 1) return env.reloadModule(mods[0]!);
+    await fetched(mods);
+    if (mods.length === 1) return reload(mods[0]!);
     const anchor = mods[0]!.file!;
     const sent = new Promise<boolean>((ok) => {
       const timer = setTimeout(() => {
@@ -203,7 +274,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
       };
     });
     server.watcher.emit("change", anchor);
-    if (!(await sent)) for (const m of mods) await env.reloadModule(m);
+    if (!(await sent)) for (const m of mods) await reload(m);
   };
 
   // Every change to the served files goes through one queue, in order.
@@ -592,10 +663,12 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
     hotUpdate(o) {
       if (this.environment.name !== "client") return;
       // A switch's batch: the anchor file's change carries every module.
+      // Vite marked the anchor's modules as changed; the others need it too.
       if (batch && o.file === batch.anchor) {
         const b = batch;
         batch = null;
         afterSend = b.sent;
+        changing(b.mods);
         return b.mods;
       }
       // A file that a keep or an undo writes: its update waits for the
@@ -634,6 +707,13 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
     async load(id) {
       const file = cleanId(id);
       if (!inFolders(file, folders)) return null;
+      // A fetch of a module whose update went out has started: its next update waits for it.
+      if (this.environment?.name === "client") {
+        for (const m of server?.environments.client.moduleGraph.getModulesByFile(file) ?? []) {
+          const s = lastUpdate.get(m);
+          if (s) s.fetching = true;
+        }
+      }
       await settled();
       return shown.get(file) ?? null;
     },
