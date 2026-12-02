@@ -63,6 +63,8 @@ Probe results (round-2 probes, before → after):
 - `packages/overlay/src/wheel.test.ts` (new, 3 tests): the axes that let the wheel through, the check on `pointerover` and `wheel`, the list of areas.
 - `test/e2e/page-space.test.ts` (new, real Chrome, 5 tests): B2-1 (the collapse with nothing drawn: page height as without Onsite, scroll at the new end, the app in the middle of the screen, spaces 0 × 0, one tick moves 100 px), B2-3 (screencast: the bar, the card and the quick chat at the top edge stay at one place in every frame), A2-3 (screencast: the gone bar), B2-4 (screencast: the outline and the bar within 4 px of their place on a block in the stepper in every frame), B2-7 (the wheel over the quick chat's field scrolls the page). `test/e2e/scroll.test.ts` (B1, B6, B12, B7/B8) passes unchanged.
 
+The new e2e tests fail on the overlay before T-040 (5 of 5) and pass after it. The final `npm run check` after the merge of main (f54801d), twice, at a load of 40–60: 793 of 794 tests passed and 786 passed, with no failed assertion of T-040's. The other failures were hook timeouts (flow, reset-playground, frame, recovery) and one load-bound count in T-041's `lists.test.ts` D2-10 (25, limit under 25). Each passed when run alone (`lists.test.ts` twice: 9 of 9).
+
 ### Rough edges
 
 - A part held at the edge is fixed on both axes: a horizontal window scroll moves its element, not the part, for one frame.
