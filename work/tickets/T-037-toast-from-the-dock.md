@@ -1,7 +1,7 @@
 ---
 id: T-037
 title: The dock morphs into the toast and folds back when it goes
-status: next
+status: doing
 owner: agent
 adr:
 ---
