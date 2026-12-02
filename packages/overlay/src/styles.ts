@@ -491,8 +491,18 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .toast.plain { padding-right: 16px; }
 .toast .btn { min-height: 30px; color: var(--os-accent-text); }
 
+/* The overlay's scroll areas keep the wheel: at their end, the page behind them does not scroll (T-034). */
+.body, .tcard .tcb, .prompt, .diff, .sbody, .pill textarea { overscroll-behavior: contain; }
+
+/* Page space (space.ts, ADR 0014): a clip box at the document's top-left corner, the size of the document, so the
+   window scroll moves what is in it on the compositor. In it, an origin box the size of the viewport, at the
+   viewport's place: the drawings in it keep viewport pixels. A drawing of an element that stays put is fixed. */
+.pagespace { position: absolute; left: 0; top: 0; z-index: 0; overflow: clip; pointer-events: none; }
+.pagespace > [data-origin] { position: absolute; }
+.pagespace > [data-origin] > * { position: absolute; }
+
 /* The page layer: everything drawn over the app */
-.page { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.page { pointer-events: none; }
 /* A drawing that hides while its element is out of view or being replaced keeps its box and goes invisible.
    Shown again, it does not play its entrance again (T-031). */
 .page > [hidden] { visibility: hidden; }
@@ -504,6 +514,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .hover { background: var(--os-mark-tint); box-shadow: inset 0 0 0 2px var(--os-mark); }
 /* Moving to the next element, the hover box glides there and resizes. Only then: a scroll moves it at once. */
 .hover.glide { transition: left ${MOTION.hover}ms ${EASE}, top ${MOTION.hover}ms ${EASE}, width ${MOTION.hover}ms ${EASE}, height ${MOTION.hover}ms ${EASE}; }
+/* While the page scrolls, it jumps: a glide would trail behind the page (T-034). */
+.page.scrolling .hover.glide { transition: none; }
 .tag { position: absolute; left: 0; bottom: calc(100% + 6px); padding: 6px 8px; border-radius: 5px; background: var(--os-panel);
   border: 1px solid var(--os-mark); color: var(--os-ink); font: 500 11px/1 ${MONO}; white-space: nowrap;
   display: inline-flex; align-items: center; }
@@ -705,5 +717,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .ftag.pulse { animation: none; }
   /* The card of a take's note (T-030) */
   .tcard { animation: none; }
+  /* The hover box while the page scrolls (T-034) */
+  .page.scrolling .hover.glide { transition: none; }
 }
 `;

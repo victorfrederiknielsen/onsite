@@ -241,6 +241,9 @@ export class Overlay {
   private hoverBase: Element | null = null;
   /** The elements that ↑ left, newest last, so ↓ goes back down the same way. */
   private climbed: Element[] = [];
+  /** Where the pointer was at its last move on the page, with Alt held or not, for the hover after a scroll (T-034). */
+  private pointer: { x: number; y: number; alt: boolean; ours: boolean } | null = null;
+  private rehoverId = 0;
   alt: "off" | "held" | "pinned" = "off";
   altMarks: AltMarks | null = null;
   altMenu = "";
@@ -305,8 +308,6 @@ export class Overlay {
   private quickWas = false;
   /** Where each selected element sat among the elements with its stamp, to find it again (T-033). */
   private readonly pinPlace = new WeakMap<Element, number>();
-  /** The pointer's last place on the page, for the hover box when Alt goes down (T-033). */
-  private pointerAt: { x: number; y: number } | null = null;
   /** The quick chat hid while its text had the focus: the focus comes back with it (T-033). */
   private quickRefocus = false;
   private tipTimer = 0;
@@ -343,9 +344,11 @@ export class Overlay {
     this.updateWait = opts.updateWait ?? 1000;
     this.host = document.createElement(HOST_TAG);
     this.host.setAttribute("data-onsite-overlay", "");
-    // The host itself takes no room: everything inside it is fixed.
+    // The host itself takes no room. It sits at the document's top-left corner, so the page
+    // layer scrolls with the page (space.ts, ADR 0014); the dock, the panel and the rest are fixed.
+    // The browser's scroll anchoring never picks one of the overlay's boxes.
     this.host.style.cssText =
-      "position:fixed;top:0;left:0;width:0;height:0;margin:0;padding:0;border:0;z-index:2147483647;display:block;";
+      "position:absolute;top:0;left:0;width:0;height:0;margin:0;padding:0;border:0;z-index:2147483647;display:block;overflow-anchor:none;";
     this.shadow = this.host.attachShadow({ mode: "open" });
     this.shadow.append(h("style", null, css));
     this.layer = new PageLayer(this.host, () => this.layerState(), {
@@ -399,8 +402,10 @@ export class Overlay {
     this.menu = new SettingsMenu(this);
     this.question = new Question(this.shadow, viewport);
     this.iconTip = new IconTip(this.ui);
-    this.ui.append(this.quickBox, this.mover, this.hint, this.menu.el, this.extras, this.question.el, this.iconTip.el);
-    this.shadow.append(this.layer.root, this.ui);
+    // The quick chat sits beside its element, so it scrolls with the page too (space.ts).
+    const quickSpace = this.layer.space(this.quickBox, () => this.pins[0]);
+    this.ui.append(quickSpace, this.mover, this.hint, this.menu.el, this.extras, this.question.el, this.iconTip.el);
+    this.shadow.append(this.layer.area, this.ui);
     // An entrance plays once: its class goes when it ends, so a later change to the element cannot play it again (T-031).
     const settle = (e: Event) => {
       if (e.target instanceof Element) e.target.classList.remove(...ENTRANCE);
@@ -610,14 +615,13 @@ export class Overlay {
       this.cleanups.push(() => removeEventListener(type, fn, opts));
     };
     on("mousemove", (e) => this.onMove(e), { capture: true, passive: true });
-    on("mousemove", (e) => (this.pointerAt = { x: e.clientX, y: e.clientY }), { capture: true, passive: true });
     on("pointerdown", (e) => this.onDown(e));
     on("mousedown", (e) => this.onDown(e));
     on("click", (e) => this.onClick(e));
     on("keydown", (e) => this.onKey(e));
     on("keyup", (e) => this.onKeyUp(e));
     on("blur", () => this.altUp(), { capture: false });
-    on("scroll", () => this.layer.schedule(), { capture: true, passive: true });
+    on("scroll", () => this.onScroll(), { capture: true, passive: true });
     on("resize", () => {
       // The dock and the panel keep their anchor; the target check waits until the resize rests.
       // The page layer places at once, so the panel and the card move in the same frame (T-033).
@@ -648,8 +652,13 @@ export class Overlay {
   }
 
   private onMove(e: MouseEvent) {
-    if (this.isOurs(e)) return;
-    const base = this.picking(e) ? stamped(e.target) : null;
+    this.pointer = { x: e.clientX, y: e.clientY, alt: e.altKey, ours: this.isOurs(e) };
+    if (this.pointer.ours) return;
+    this.hoverOn(this.picking(e) ? stamped(e.target) : null);
+  }
+
+  /** Hovers the stamped element under the pointer, or nothing. */
+  private hoverOn(base: Element | null) {
     // A move inside the same element keeps a hover that ↑ or ↓ moved.
     if (base && base === this.hoverBase && this.hover) return;
     this.hoverBase = base;
@@ -658,6 +667,25 @@ export class Overlay {
       this.hover = base;
       this.layer.draw();
     }
+  }
+
+  /**
+   * The page or a scroll area in it scrolled. The drawings move with it.
+   * The page also moved under a pointer that stood still: on the next
+   * frame, the hover takes the element that is under the pointer now (B7).
+   */
+  private onScroll() {
+    this.layer.scrolled();
+    if (this.rehoverId) return;
+    this.rehoverId = requestAnimationFrame(() => {
+      this.rehoverId = 0;
+      const p = this.pointer;
+      if (!p || p.ours || (this.mode === "idle" && !p.alt) || !this.host.isConnected) return;
+      const hit = document.elementFromPoint(p.x, p.y);
+      // Over the overlay's own parts the hover stays, as on a move.
+      if (!hit || hit === this.host) return;
+      this.hoverOn(stamped(hit));
+    });
   }
 
   /**
@@ -943,15 +971,13 @@ export class Overlay {
    * overlay's own parts, nothing is hovered.
    */
   private hoverUnder() {
-    const p = this.pointerAt;
-    if (!p || this.hover || typeof document.elementFromPoint !== "function") return;
+    const p = this.pointer;
+    if (!p || p.ours || this.hover || typeof document.elementFromPoint !== "function") return;
+    // A scroll from now on picks with the pointer too, as after a move with Alt (onScroll).
+    p.alt = true;
     const hit = document.elementFromPoint(p.x, p.y);
-    const base = hit && hit !== this.host ? stamped(hit) : null;
-    if (!base) return;
-    this.hoverBase = base;
-    this.climbed = [];
-    this.hover = base;
-    this.layer.draw();
+    if (!hit || hit === this.host) return;
+    this.hoverOn(stamped(hit));
   }
 
   private onKeyUp(e: KeyboardEvent) {
@@ -990,6 +1016,8 @@ export class Overlay {
     clearTimeout(this.altTimer);
     this.altTimer = 0;
     if (this.hover && this.mode === "idle") this.hover = null;
+    // A scroll after this does not pick with the pointer.
+    if (this.pointer) this.pointer.alt = false;
     if (this.alt === "held") {
       this.alt = "off";
       this.altMarks = null;

@@ -4,7 +4,7 @@
 import type { ThreadState } from "@onsite/core";
 import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type App, chrome, context, HOST, launch, route, startApp } from "./harness.ts";
+import { type App, chrome, context, HOST, launch, route, settled, startApp } from "./harness.ts";
 
 const DASHBOARD = "src/pages/Dashboard.tsx";
 const KPI = "src/components/dashboard/KpiCard.tsx";
@@ -23,6 +23,12 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
   let page: Page;
 
   const o = (sel: string): Locator => page.locator(`${HOST} ${sel}`);
+  /** Types in the quick chat once its entrance has played: Playwright would scroll a moving part into view. */
+  const typeQuick = async (text: string) => {
+    await o("[data-quick]").waitFor();
+    await settled(o("[data-quick]"));
+    await o("[data-quick] textarea").fill(text);
+  };
   const state = () => route<ThreadState>(page, "GET", "state");
   const idle = () => expect.poll(async () => (await state()).running, { timeout: 15_000 }).toBe("");
   /** The frames and bars that show now: a drawing of the page layer that hides has `hidden`. */
@@ -98,7 +104,7 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
       reply: "Done.",
     });
     await page.click("h1", { modifiers: ["Alt"] });
-    await o("[data-quick] textarea").fill("Shorter");
+    await typeQuick("Shorter");
     await o("[data-quick] [data-send]").click();
     await page.waitForFunction(() => document.querySelector("h1")?.textContent?.startsWith("Hi there"));
     await idle();
@@ -154,7 +160,7 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
     await page.keyboard.down("Alt");
     await page.mouse.click(k.x + 6, k.y + 6);
     await page.keyboard.up("Alt");
-    await o("[data-quick] textarea").fill("About this card");
+    await typeQuick("About this card");
     app.agent.open("d2");
     await page.waitForFunction(() => document.querySelector(".kpi")?.tagName === "DIV");
     // The selection's outline and the quick chat sit on the new card.
@@ -229,7 +235,7 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
   it("hides the quick chat while its element is off screen; it comes back with its text and focus (B13)", async () => {
     await start("/invoices", STAT);
     await page.click(STAT, { modifiers: ["Alt"] });
-    await o("[data-quick] textarea").fill("Rename overdue");
+    await typeQuick("Rename overdue");
     const look = () =>
       page.evaluate((h) => {
         const root = document.querySelector(h)!.shadowRoot!;
@@ -272,7 +278,7 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
     // The stat's number: a short element beside a tall card.
     const number = `${STAT} strong`;
     await page.click(number, { modifiers: ["Alt"] });
-    await o("[data-quick] textarea").fill("Plainer label");
+    await typeQuick("Plainer label");
     await o("[data-quick] [data-send]").click();
     await idle();
     await o(".tcard").waitFor();

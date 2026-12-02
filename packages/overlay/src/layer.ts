@@ -1,5 +1,6 @@
-// The page layer: everything the overlay draws over the app. It is a fixed
-// layer in the shadow root, above the page: the hover box, the selected
+// The page layer: everything the overlay draws over the app. It is a layer
+// in the shadow root, above the page, in page space (space.ts): the window
+// scroll moves it with the page. It holds the hover box, the selected
 // elements, the comment pins, the flash of a write, the take switch, the
 // frames of runs (frames.ts) and the hold-Alt view. It reads the app's element boxes and never sets a
 // style, a class or an attribute on the app's elements. Its colours follow
@@ -40,6 +41,7 @@ import {
   renderWorkTag,
   runMarks,
 } from "./frames.ts";
+import { fit, makeSpace, pageFrame, pageRead, type Seat, type Space, seat, shrink, within } from "./space.ts";
 import { MOTION } from "./styles.ts";
 import { baseName, fileOf, stampChip, stampWhere, takeName, takeRef } from "./words.ts";
 
@@ -159,6 +161,21 @@ export function foundAgain(el: Element, place: number, host: Element | null): El
   return all[place] ?? all[0] ?? null;
 }
 
+/**
+ * In the viewport or less than one viewport away from it. A box there is
+ * placed: the window scroll can bring it in before the layer places it again.
+ */
+const near = (r: DOMRect) =>
+  r.width > 0 &&
+  r.height > 0 &&
+  r.bottom > -innerHeight &&
+  r.right > -innerWidth &&
+  r.top < 2 * innerHeight &&
+  r.left < 2 * innerWidth;
+
+/** How long after the last scroll event the page counts as at rest, in ms. */
+const SCROLL_REST = 150;
+
 /** What the layer draws, read from the overlay each time it draws. */
 export interface LayerState {
   pageScheme: Scheme;
@@ -240,7 +257,13 @@ interface Drawn {
 }
 
 export class PageLayer {
+  /** The layer's origin box: the drawings go in it, in viewport pixels (space.ts). */
   readonly root: HTMLElement;
+  /** The clip box of the layer's page space: the overlay puts it in the shadow root. */
+  readonly area: HTMLElement;
+  /** The page spaces that each placement fits to the page: the layer's, and the quick chat's (overlay.ts). */
+  private readonly spaces: Space[] = [];
+  private scrollTimer = 0;
   private drawn: Drawn[] = [];
   private temp: Drawn[] = [];
   /**
@@ -348,6 +371,19 @@ export class PageLayer {
       addEventListener("pointerup", free, true);
       addEventListener("pointercancel", free, true);
     });
+    this.area = this.space(this.root);
+  }
+
+  /**
+   * Puts one of the overlay's boxes in page space (space.ts) and returns the
+   * clip box to put in the shadow root. What goes in the box keeps viewport
+   * pixels. With an anchor, the whole box is fixed while the anchor's
+   * element stays put as the window scrolls.
+   */
+  space(origin: HTMLElement, anchor?: () => Element | undefined): HTMLElement {
+    const s = makeSpace(origin, anchor);
+    this.spaces.push(s);
+    return s.clip;
   }
 
   /**
@@ -878,7 +914,13 @@ export class PageLayer {
     );
   }
 
-  /** Moves every drawing onto its element. Cheap: it only reads boxes. */
+  /**
+   * Moves every drawing onto its element. The drawings are in page space
+   * (space.ts), in viewport pixels, so the window scroll moves them with the
+   * page before this runs again. An element's box is the part of it that its
+   * scroll areas show (B6). A drawing of an element that stays put while the
+   * window scrolls is fixed.
+   */
   position() {
     // An element that a frame outlines left the page, or a gone one is back: draw again now, in this frame (T-033).
     if (!this.redrawing && this.framesStale()) {
@@ -891,18 +933,37 @@ export class PageLayer {
       return;
     }
     this.watchSizes();
+    // The page spaces must not hold the document's size: read it without them.
+    shrink(this.spaces);
+    const frame = pageFrame(this.host);
+    const read = pageRead();
+    const seats = new Map<Element, Seat>();
+    const seatOf = (el: Element): Seat => {
+      let s = seats.get(el);
+      if (!s) {
+        s = el.isConnected ? seat(el, read) : { clip: null, fixed: false };
+        seats.set(el, s);
+      }
+      return s;
+    };
     const rects = new Map<Element, DOMRect>();
+    // The part of the element that its scroll areas show. Hidden by them, it has no size.
     const rect = (el: Element) => {
       let r = rects.get(el);
       if (!r) {
         r = el.isConnected ? el.getBoundingClientRect() : new DOMRect();
+        const clip = seatOf(el).clip;
+        if (clip) {
+          const v = within(r, clip);
+          r = v ? new DOMRect(v.left, v.top, v.width, v.height) : new DOMRect(r.left, r.top, 0, 0);
+        }
         rects.set(el, r);
       }
       return r;
     };
     for (const d of [...this.drawn, ...this.temp]) {
       const r = rect(d.el);
-      const visible = d.el.isConnected && (shows(r) || (d.at !== undefined && r.width + r.height > 0));
+      const visible = d.el.isConnected && (near(r) || (d.at !== undefined && r.width + r.height > 0));
       d.box.hidden = !visible;
       if (!visible) continue;
       if (d.at) {
@@ -914,8 +975,18 @@ export class PageLayer {
         d.box.style.left = `${Math.max(2, Math.min(p.left, innerWidth - 28))}px`;
         d.box.style.top = `${Math.max(2, p.top)}px`;
       } else {
-        place(d.box, r, d.pad);
-        fitTag(d, r, d.pad);
+        // The outline around the element, cut where its scroll areas end.
+        const clip = seatOf(d.el).clip;
+        const out = {
+          left: r.left - d.pad,
+          top: r.top - d.pad,
+          width: r.width + d.pad * 2,
+          height: r.height + d.pad * 2,
+        };
+        const b = (clip && within(out, clip)) || out;
+        const box = new DOMRect(b.left, b.top, b.width, b.height);
+        place(d.box, box);
+        fitTag(d, box, 0);
       }
     }
     this.positionAlt(rect);
@@ -931,7 +1002,30 @@ export class PageLayer {
       this.card.box.style.left = `${left}px`;
       this.card.box.style.top = `${Math.max(8, Math.min(below, innerHeight - h0 - 8))}px`;
     }
+    this.stayPut((el) => (el ? seatOf(el).fixed : false));
+    for (const s of this.spaces) {
+      const el = s.anchor?.();
+      fit(s, frame, el ? seatOf(el).fixed : false);
+    }
     this.act.positioned?.();
+  }
+
+  /**
+   * Fixes each drawing of an element that stays put while the window
+   * scrolls, as in a fixed container or a stuck sticky one (space.ts). The
+   * other drawings scroll with the page. Both keep the same viewport pixels.
+   */
+  private stayPut(fixedAt: (el: Element | undefined) => boolean) {
+    const stay = (node: HTMLElement, el: Element | undefined) => {
+      node.style.position = fixedAt(el) ? "fixed" : "";
+    };
+    for (const d of [...this.drawn, ...this.temp]) stay(d.box, d.el);
+    for (const f of this.frames) stay(f.ctl, f.main ?? undefined);
+    const c = this.takeCard;
+    if (c) stay(c.el, this.frames.find((f) => f.run === c.run)?.main ?? undefined);
+    for (const g of this.altGroups) stay(g.label, g.els[0]);
+    if (this.menu) stay(this.menu, this.menuTargets()[0]);
+    if (this.card) stay(this.card.box, this.card.el);
   }
 
   /**
@@ -1246,6 +1340,18 @@ export class PageLayer {
       if (performance.now() < this.followUntil) this.followId = requestAnimationFrame(tick);
     };
     this.followId = requestAnimationFrame(tick);
+  }
+
+  /**
+   * The page or a scroll area in it scrolled: the drawings move on the next
+   * frame. Until the scroll rests, the hover box jumps to its next element
+   * and does not glide (B8, styles.ts).
+   */
+  scrolled() {
+    this.root.classList.add("scrolling");
+    clearTimeout(this.scrollTimer);
+    this.scrollTimer = window.setTimeout(() => this.root.classList.remove("scrolling"), SCROLL_REST);
+    this.schedule();
   }
 
   /** The elements of the group whose version menu is open, or none. */
