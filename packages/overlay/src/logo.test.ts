@@ -180,7 +180,9 @@ describe("the logo motion on the page", () => {
     return root;
   };
   const offsets = (root: Element) =>
-    [...root.querySelectorAll("svg[data-logo] path")].map((p) => (p as SVGElement).style.getPropertyValue("stroke-dashoffset"));
+    [...root.querySelectorAll("svg[data-logo] path")].map((p) =>
+      (p as SVGElement).style.getPropertyValue("stroke-dashoffset"),
+    );
 
   afterEach(() => {
     document.body.replaceChildren();

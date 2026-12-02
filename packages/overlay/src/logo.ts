@@ -191,6 +191,8 @@ export class LogoMotion {
   private raf = 0;
   private last = 0;
   private logos: Element[] = [];
+  /** The places that the last draw set on the page. */
+  private drawn = "";
 
   constructor(
     private readonly root: ParentNode,
@@ -237,7 +239,7 @@ export class LogoMotion {
   /** Finds the logos on the page again and puts their dashes in place. The overlay calls it after each render. */
   paint() {
     this.logos = [...this.root.querySelectorAll("svg[data-logo]")];
-    this.draw();
+    this.draw(true);
   }
 
   /** Stops the loop and puts the brackets back on the corners. */
@@ -270,8 +272,12 @@ export class LogoMotion {
     if (this.travel) this.raf = this.clock.request(this.tick);
   };
 
-  private draw() {
+  private draw(force = false) {
     const s = this.travel;
+    // While the brackets rest between two moves, the frame changes nothing on the page.
+    const now = s ? s.p.join(" ") : "";
+    if (now === this.drawn && !force) return;
+    this.drawn = now;
     for (const logo of this.logos) {
       logo.querySelectorAll<SVGElement>("path").forEach((el, i) => {
         if (s) el.style.setProperty("stroke-dashoffset", String(dashOffset(s.p[i] ?? 0, i)));

@@ -80,7 +80,7 @@ The panel shows the thread: your asks, the agent's replies, and the take bar ove
 - **⋯**: the Onsite menu, with **Changes** and **Export**. It opens over the panel; the panel stays open.
 - **Close** (the arrow down).
 
-The panel keeps one height, so its header stays in place while the thread grows and when you switch views. Point at an icon, or move to it with <kbd>Tab</kbd>, to see its name and keys. Drag the empty part of the header to move the panel. **Changes** and **Export** from the menu open over the thread; the back arrow or <kbd>Esc</kbd> goes back to it. The menu's **Changes** item shows how many files and comments there are. The scheme (Auto, Light or Dark) is in the menu, under **Settings**.
+The panel keeps one height, so its header stays in place while the thread grows and when you switch views. Point at an icon, or move to it with <kbd>Tab</kbd>, to see its name and keys. Drag the empty part of the header to move the panel. **Changes** and **Export** from the menu open over the thread; the back arrow or <kbd>Esc</kbd> goes back to it. The menu's **Changes** item shows how many files and comments there are. The scheme (Auto, Light or Dark), the working animation and the motion are in the menu, under **Settings** (see [While the agent works](#while-the-agent-works)).
 
 ### Messages
 
@@ -91,6 +91,20 @@ Onsite tells you what it did in a short message, such as "Kept Take 1 · 1 file"
 - A new message replaces the one that shows, in the same pill.
 - Drag the button, and the pill folds at once.
 - With the icon hidden (**Hide icon** in the menu), the message shows at the bottom of the page.
+
+### While the agent works
+
+While a run works, the four corners of the Onsite logo move round its square. Choose how in the Onsite menu, under **Settings** > **Working animation**:
+
+- **Corner hops** (the default): the four corners slide to the next corner together, then rest there.
+- **Relay**: one corner at a time runs to the next corner.
+- **Pulse**: the corners stay, and the dot pulses.
+
+When the run ends, the corners finish their move and stop in place.
+
+**Settings** > **Motion** sets how much Onsite moves. **System** (the default) follows the reduced motion setting of your computer. **Full** always moves. **Reduced** turns off the slides and glides of Onsite. With reduced motion, the logo's dot pulses and its corners stay still.
+
+Both settings are saved for your project in `.onsite/prefs.json`, with the scheme and the place of the Onsite button.
 
 ### What you can select
 

@@ -665,6 +665,7 @@ export class SettingsMenu {
             {
               type: "button",
               "aria-pressed": String(now === v),
+              "data-key": String(v),
               "data-mkey": `set:${label}:${v}`,
               on: { click: () => pick(v) },
             },
