@@ -84,7 +84,7 @@ Probe results (the glitch hunt's probes, before → after, on the merged code):
 - `test/e2e/come-back.test.ts` (new, 7 tests, real Chrome; each starts on its own page with no open take, and three copies passed at once): D9 one client and one WebSocket; D1 the frame back before the heading's first paint after Back; D2 the selection and the quick chat on the replaced card, with the text; D8 the outline on a transition, frame by frame; D11 the hover at Alt; B13 the quick chat hides off screen and comes back with its text and focus; B3 the card and bar stay while most of the card is on screen and hide after. All 7 fail on the old code.
 - `packages/overlay/src/refind.test.ts` (new, 7 tests): `foundAgain`, `stampPlace`, `mostlyOnScreen`.
 - `packages/overlay/dev/overlay.test.ts`: the selection is found again after React replaces it, kept while gone, and found when back. "Keeps one bar" now checks D10: the open bar stays at its place, hides on another address, and the frame comes back when its element does.
-- `npm run check`: 656 tests pass, 1 skipped.
+- `npm run check`, on the branch with T-031, T-032 and T-035 merged: 664 tests pass, 1 skipped. Under a load average of about 60, some runs failed on `beforeAll` and `afterAll` timeouts and on a Chrome that would not start (an update was staged). Those files passed when run again. A hook that times out leaves its app copy in `test/e2e/.tmp-app-*`; the next lint then fails on its Vite cache until the copy is removed.
 
 ### Rough edges
 
