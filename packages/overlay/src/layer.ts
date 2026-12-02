@@ -7,15 +7,24 @@
 
 import type { AltMarks, CommentView, Marks, RunId, Scheme, TakeId, TakeView } from "@onsite/core";
 import { COMP_ATTR, SRC_ATTR } from "@onsite/core";
-import { CARD_W, type CardActions, cardKey, cardSpot, type DrawnCard, renderTakeCard } from "./card.ts";
+import {
+  CARD_W,
+  type CardActions,
+  type CardRoom,
+  type CardSpot,
+  cardKey,
+  cardSpot,
+  type DrawnCard,
+  renderTakeCard,
+} from "./card.ts";
 import type { Box } from "./dock.ts";
 import { h, patch, place, reducedMotion } from "./dom.ts";
 import {
   actTake,
   addMarks,
   anyReady,
+  BAR_EXPAND_W,
   type BarSide,
-  barSpot,
   cardTake,
   chosenTake,
   clearOf,
@@ -23,6 +32,7 @@ import {
   type FrameRun,
   type LabelAsk,
   labelSpots,
+  placeBar,
   readyTakes,
   renderFoldTag,
   renderFrameBar,
@@ -168,8 +178,8 @@ export interface LayerState {
   altMarks: AltMarks | null;
   /** The group of takes whose version menu is open: its takes joined with spaces, or "". */
   altMenu: string;
-  /** The panel's box, which cards keep clear of, or null when it is closed. */
-  avoid: DOMRect | null;
+  /** The panel's box at the place where it ends up, which cards keep clear of, or null when it is closed. */
+  avoid: Box | null;
   /** The runs that show a frame, oldest first. */
   frames: FrameRun[];
   /** The run whose bar is open, or "". */
@@ -202,6 +212,9 @@ export interface LayerActions extends FrameActions, CardActions {
   /** The layer moved its drawings onto their elements: on a draw, a scroll or a change of the page. */
   positioned?(): void;
 }
+
+/** The kinds of a frame's control, in the order they are placed: the open bar first (T-032). */
+const CTL_KINDS = ["framebar", "frametag", "framefold", "framequeue"];
 
 /** A run's frame as drawn: its elements, the main element, and its tag or bar. */
 interface DrawnFrame {
@@ -254,8 +267,14 @@ export class PageLayer {
   /** The ready takes of each run at its last draw, and when each newly ready take became ready (T-028). */
   private readonly ready = new Map<RunId, Set<TakeId>>();
   private readonly readyAt = new Map<TakeId, number>();
-  /** The side of each run's bar or tag at its last place, so a bar whose status line goes keeps its side (T-028). */
-  private readonly sides = new Map<RunId, BarSide>();
+  /**
+   * The side, above or below, that each run's bar or tag opened on, with its
+   * kind. It keeps that side while it fits, so a scroll or the status line
+   * does not move it to the other side for good (T-028, T-032).
+   */
+  private readonly sides = new Map<RunId, { kind: string; side: BarSide }>();
+  /** Where the card of a take's note opened: it keeps that spot, else that side, while it has room (T-032). */
+  private cardAt: { run: RunId; at: CardSpot } | null = null;
   /** The elements each run's frame has outlined, so only new ones fade in. */
   private readonly seen = new Map<RunId, WeakSet<Element>>();
   /** A draw runs because the frames no longer matched the page (T-033): its own placing does not check again. */
@@ -270,7 +289,7 @@ export class PageLayer {
    * and the card's size then (T-033). Off screen, the card keeps that place,
    * so it scrolls away with the page.
    */
-  private cardAt: { run: RunId; dx: number; dy: number; w: number; h: number } | null = null;
+  private cardOff: { run: RunId; dx: number; dy: number; w: number; h: number } | null = null;
   /** A press in the card of a take's note holds the card in place until the pointer lets go (T-033). */
   private cardHeld = false;
   /** Places the drawings again when an element they outline, or the card, changes size (T-033). */
@@ -541,6 +560,7 @@ export class PageLayer {
   private dropCard() {
     this.takeCard?.el.remove();
     this.takeCard = null;
+    this.cardAt = null;
   }
 
   /**
@@ -965,9 +985,16 @@ export class PageLayer {
 
   /**
    * Puts each frame's bar or tag beside its main element (frames.ts,
-   * barSpot), or beside the first element that shows when the main one
-   * does not. When React has put new elements in place of a frame's
-   * elements, the layer finds them again by stamp on the next frame.
+   * placeBar), or beside the first element that shows when the main one
+   * does not. The open bar goes first, then the tags of runs that work,
+   * the folded bars and the queued asks; the newest first in each. So a
+   * tag that appears never moves an open bar (T-032). Each one keeps off
+   * the elements of the other asks and the ones placed before it when it
+   * has room, and keeps the side it opened on, above or below, while that
+   * side fits. When React has put new elements in place of a frame's
+   * elements, position() finds them again by stamp first, in the same
+   * frame (T-033). A frame whose elements are gone keeps its open bar at
+   * its last place (placeGone).
    */
   private positionFrames(rect: (el: Element) => DOMRect) {
     const v = {
@@ -977,8 +1004,27 @@ export class PageLayer {
     const placed: Box[] = [];
     /** The bar or tag of each run, as placed. */
     const bars = new Map<RunId, Box>();
-    // The newest run first: it gets the best place, and an older run's tag moves aside.
-    for (const f of [...this.frames].reverse()) {
+    const pad = 4;
+    const outline = (r: DOMRect): Box => ({
+      left: r.left - pad,
+      top: r.top - pad,
+      width: r.width + pad * 2,
+      height: r.height + pad * 2,
+    });
+    /** The outline of each run's elements on screen. */
+    const outlines = new Map<RunId, Box[]>(
+      this.frames.map((f) => [
+        f.run,
+        f.els.filter((x) => x.isConnected && shows(rect(x))).map((x) => outline(rect(x))),
+      ]),
+    );
+    const others = (run: RunId) => [...outlines].flatMap(([r, boxes]) => (r === run ? [] : boxes));
+    const rank = (f: DrawnFrame) => {
+      const k = CTL_KINDS.findIndex((c) => f.ctl.classList.contains(c));
+      return k < 0 ? CTL_KINDS.length : k;
+    };
+    // Array sort is stable: within a kind, the newest run stays first.
+    for (const f of [...this.frames].reverse().sort((a, b) => rank(a) - rank(b))) {
       if (!f.main) {
         this.placeGone(f, placed, bars);
         continue;
@@ -988,28 +1034,44 @@ export class PageLayer {
       const el = on ?? (f.main.isConnected && hasBox(rect(f.main)) ? f.main : undefined);
       f.ctl.hidden = !el;
       if (!el) continue;
-      const r = rect(el);
-      const pad = 4;
-      const size = { w: f.ctl.offsetWidth || 120, h: f.ctl.offsetHeight || 32 };
-      const spot = barSpot(
-        { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 },
-        size,
+      // Measure the status line as shown: a draw may have hidden it.
+      const stat = f.ctl.querySelector<HTMLElement>(":scope > .fstat");
+      if (stat) stat.hidden = false;
+      const bar = f.ctl.classList.contains("framebar");
+      const kind = CTL_KINDS[rank(f)] ?? "";
+      const kept = this.sides.get(f.run);
+      const prefer = kept?.kind === kind ? kept.side : undefined;
+      const at = placeBar(
+        {
+          el: outline(rect(el)),
+          w: f.ctl.offsetWidth || 120,
+          h: f.ctl.offsetHeight || 32,
+          stat: stat?.offsetHeight ?? 0,
+          // Expand shows only while the chat is closed: its slot counts always, so the tags stay put.
+          slot: bar && !f.ctl.querySelector("[data-frame-expand]") ? BAR_EXPAND_W : 0,
+        },
         v,
-        this.sides.get(f.run),
+        prefer,
+        [...others(f.run), ...placed],
       );
-      const at = clearOf({ left: spot.left, top: spot.top, width: size.w, height: size.h }, placed, v);
-      placed.push(at);
-      bars.set(f.run, at);
+      if (stat) stat.hidden = !at.stat;
+      const box = clearOf(at.box, placed, v);
+      placed.push(box);
+      bars.set(f.run, box);
       // The bar's status line sits on the side away from the element (styles.ts), so the row of tags stays put.
-      f.ctl.dataset.side = spot.side;
-      this.sides.set(f.run, spot.side);
-      f.ctl.style.left = `${at.left}px`;
-      f.ctl.style.top = `${at.top}px`;
+      f.ctl.dataset.side = at.side;
+      // The side it opened on, above or below, stays while it fits (T-032).
+      if (kept?.kind !== kind) {
+        if (at.side === "above" || at.side === "below") this.sides.set(f.run, { kind, side: at.side });
+        else this.sides.delete(f.run);
+      }
+      f.ctl.style.left = `${box.left}px`;
+      f.ctl.style.top = `${box.top}px`;
       // The card may keep a bar that is mostly off screen (positionCard).
-      if (!on) f.ctl.hidden = !mostlyOnScreen(at, v);
-      if (!f.ctl.hidden) this.lastAt.set(f.run, { left: at.left, top: at.top, url: location.href });
+      if (!on) f.ctl.hidden = !mostlyOnScreen(box, v);
+      if (!f.ctl.hidden) this.lastAt.set(f.run, { left: box.left, top: box.top, url: location.href });
     }
-    this.positionCard(rect, placed, bars, v);
+    this.positionCard(rect, placed, bars, v, others);
   }
 
   /**
@@ -1062,15 +1124,18 @@ export class PageLayer {
 
   /**
    * Puts the card of a take's note outside its frame (card.ts, cardSpot):
-   * right of the frame, else left, below or above it, else beside the bar.
-   * It keeps clear of every bar and tag in `placed` and of the panel. The
-   * frame is the selected elements' box, 4 px around them, as drawn.
+   * right of the frame and its bar, else left, below or above them, else
+   * where it covers the least. It keeps clear of every bar and tag in
+   * `placed`, of the frames of the other asks and of the panel, and keeps
+   * the side it opened on while that side has room (T-032). The frame is
+   * the selected elements' box, 4 px around them, as drawn.
    */
   private positionCard(
     rect: (el: Element) => DOMRect,
     placed: Box[],
     bars: ReadonlyMap<RunId, Box>,
     v: { w: number; h: number },
+    others: (run: RunId) => Box[],
   ) {
     const c = this.takeCard;
     if (!c || this.cardHeld) return;
@@ -1088,23 +1153,29 @@ export class PageLayer {
       width: Math.max(...rs.map((r) => r.right)) + pad - left,
       height: Math.max(...rs.map((r) => r.bottom)) + pad - top,
     };
-    const panel = this.read().avoid;
-    const avoid = panel
-      ? [...placed, { left: panel.left, top: panel.top, width: panel.width, height: panel.height }]
-      : placed;
-    // Measure the card at its own width: a card that narrowed into a strip last time is taller.
+    const room: CardRoom = { bars: placed, frames: others(c.run), panel: this.read().avoid };
+    // Measure the card at its own width and layout: a card that narrowed into a strip last time is taller.
     c.el.style.width = "";
+    c.el.classList.remove("narrow");
     const size = { w: c.el.offsetWidth || CARD_W, h: c.el.offsetHeight || 240 };
-    const at = cardSpot(frameBox, bars.get(c.run) ?? null, size, v, avoid);
-    if (at.width) c.el.style.width = `${at.width}px`;
+    // In a strip, measure the card at the strip's width, so it is placed once at its real height.
+    const heightAt = (width: number) => {
+      c.el.style.width = `${width}px`;
+      c.el.classList.add("narrow");
+      return c.el.offsetHeight || size.h;
+    };
+    const prefer = this.cardAt?.run === c.run ? this.cardAt.at : undefined;
+    const at = cardSpot(frameBox, bars.get(c.run) ?? null, size, v, room, { ...(prefer ? { prefer } : {}), heightAt });
+    c.el.style.width = at.width ? `${at.width}px` : "";
     c.el.classList.toggle("narrow", Boolean(at.width));
     c.el.style.left = `${at.left}px`;
     c.el.style.top = `${at.top}px`;
     c.el.dataset.side = at.side;
+    if (!prefer && at.side !== "least") this.cardAt = { run: c.run, at };
     // Off screen, the card keeps this place beside the frame (cardOffScreen, T-033).
     const w = at.width ?? Math.min(size.w, v.w);
     const h = c.el.offsetHeight || size.h;
-    this.cardAt = { run: c.run, dx: at.left - frameBox.left, dy: at.top - frameBox.top, w, h };
+    this.cardOff = { run: c.run, dx: at.left - frameBox.left, dy: at.top - frameBox.top, w, h };
   }
 
   /**
@@ -1119,7 +1190,7 @@ export class PageLayer {
     rect: (el: Element) => DOMRect,
     v: { w: number; h: number },
   ) {
-    const at = this.cardAt;
+    const at = this.cardOff;
     const els = f && at?.run === c.run ? f.els.filter((x) => x.isConnected) : [];
     const rs = els.map(rect).filter(hasBox);
     if (!f || !at || rs.length === 0) {

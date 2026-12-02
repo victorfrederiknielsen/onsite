@@ -113,7 +113,8 @@ The agent writes the takes of an ask one after the other. You do not have to wai
 - A take is **ready** when the agent leaves its note. When a take becomes ready, its tag pulses once. When the run ends, every take with a change is ready.
 - Take 1 shows on the page from its first change. Later takes never take over the page: you switch when you want.
 - **✕ Skip** and **✓ Keep** act on the take that the page shows, once it is ready. Until then, they are dim. While the agent works, ✓ keeps that take and stops the rest of the run. ✕ skips only that take: the run goes on, and the page shows the next ready take, or the original. The agent cannot write into a take that you skipped.
-- Until the first take is ready, the bar shows the agent's step, such as "Reading ProjectCard.tsx", on a line of its own while the chat is open. The line sits on the side away from the element, so the tags do not move when it goes.
+- Until the first take is ready, the bar shows the agent's step, such as "Reading ProjectCard.tsx", on a line of its own while the chat is open. The line sits on the side away from the element, so the tags do not move when it goes. When there is no room for it there, such as above a heading at the top of the window, the line hides: the chat shows the step.
+- The bar sits above its element, else below it, else beside it. It keeps the side it opened on while that side has room, so a scroll or the chat does not move it to the other side for good. It keeps off the elements of your other asks when it can, and a new tag never pushes an open bar aside.
 - With the chat closed, as after a quick chat, the bar has no step line: point at the spinning tag to read the step. The expand icon at the end opens the full chat on that ask: `[O] | [1] [2]  ✕ ✓ | note expand`.
 - The **note** icon opens and closes the take's card (see below). It is orange while the card shows.
 - Press Escape on the bar to fold it into a small tag. Click the tag to open the bar again.
@@ -128,7 +129,7 @@ The agent leaves a note on each take. It shows as a card outside the frame, next
 - **Refine** from the line at the bottom. It shows a chip for each option you moved. Type what else to change, or only send the chips: the ask reads "Refine take 2. Speed: 320 ms." and then your words. It builds on that take, shows in the chat like any ask, and waits in the queue while a run works.
 - **Close** the card with ✕ in its corner, or press Escape in it. It stays closed for every bar, also after a reload in this tab, until you open a card again with the note icon on the bar.
 - While **[O]** shows your code on disk, the card stays, but its options are off.
-- The card sits right of the frame, else left of it, below it or above it. It keeps clear of the bars and the chat. When only a narrow strip is left beside the frame, such as over a sidebar, the card narrows into it. Only when none of those has room does it sit beside the bar. A tall card scrolls inside.
+- The card sits right of the frame and its bar, else left of them, below them or above them. It keeps clear of the bars, the frames of your other asks and the chat. When only a narrow strip is left beside the frame, such as over a sidebar, the card narrows into it. It stays where it opened while there is room there, so an option that widens the element, [O] or the chat that opens does not move it. When nothing has room, it sits where it covers the least, off the chat and the bars, and never over its own frame while another place exists. A tall card scrolls inside.
 
 ### Compare, keep or skip
 
