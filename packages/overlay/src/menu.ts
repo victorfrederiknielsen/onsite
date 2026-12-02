@@ -199,9 +199,9 @@ export class SettingsMenu {
         // The count that the panel's Changes tab showed before T-029.
         item("changes", ICONS.alt, "Changes", {
           hint: changeCount(this.o) ? String(changeCount(this.o)) : "",
-          click: () => this.openTab("changes"),
+          click: () => void this.openTab("changes"),
         }),
-        item("export", ICONS.export, "Export", { click: () => this.openTab("export") }),
+        item("export", ICONS.export, "Export", { click: () => void this.openTab("export") }),
         // One press shows the original for every ask; the next press shows their takes again (T-023).
         everywhere
           ? item(
@@ -249,10 +249,16 @@ export class SettingsMenu {
     this.draw();
   }
 
-  private openTab(tab: "changes" | "export") {
+  /**
+   * Opens the panel on Changes or Export, with the panel's entrance and at
+   * the view's final height (T-031): the view is set before the panel
+   * opens, and the export's prompt loads first.
+   */
+  private async openTab(tab: "changes" | "export") {
     this.close();
-    this.o.setOpen(true);
+    if (tab === "export") await this.o.prepareExport();
     this.o.setTab(tab);
+    this.o.setOpen(true);
   }
 
   private section(view: Exclude<MenuView, "root">): HTMLElement[] {

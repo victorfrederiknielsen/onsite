@@ -1610,14 +1610,43 @@ describe("the frame of a run", () => {
     expect($("[data-framefold]")?.getAttribute("data-framefold")).toBe("r2");
   });
 
-  it("gives way to the Alt view", async () => {
+  it("keeps its outline when React puts a new element in place of the framed one (T-031)", async () => {
+    mount(done(1));
+    await until(() => framed() === 1);
+    const box = frames()[0]!;
+    // The outline of a new frame fades in once.
+    expect(box.classList.contains("fresh")).toBe(true);
+    const budget = document.querySelector(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
+    budget.replaceWith(budget.cloneNode(true));
+    o!.layer.draw();
+    expect(frames()).toEqual([box]);
+    // For a moment the element is gone: the outline stays, hidden, and comes back without a fade.
+    const parent = document.querySelector(`[data-onsite-src="${PAGE_STAMPS.card}"]`)!;
+    const again = parent.firstElementChild!;
+    again.remove();
+    o!.layer.draw();
+    expect(box.isConnected).toBe(true);
+    expect(box.hidden).toBe(true);
+    parent.append(again);
+    o!.layer.draw();
+    expect(frames()).toEqual([box]);
+  });
+
+  it("gives way to the Alt view, and comes back without its entrance (T-031)", async () => {
+    // A box on screen, so the layer shows the bar (happy-dom has no layout).
+    const el = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
+    el.getBoundingClientRect = () => new DOMRect(100, 200, 180, 40);
     mount(done(1));
     await until(() => $(".framebar") !== null);
+    const bar = $(".framebar")!;
+    expect(bar.hidden).toBe(false);
     o!.toggleAltView();
-    expect($(".framebar")).toBeNull();
+    // The bar stays, hidden, so it does not fade in again after the Alt view.
+    expect(bar.hidden).toBe(true);
     expect(framed()).toBe(0);
     o!.toggleAltView();
-    expect($(".framebar")).not.toBeNull();
+    expect($(".framebar")).toBe(bar);
+    expect(bar.hidden).toBe(false);
   });
 
   it("is a target that the panel keeps off", async () => {
@@ -2076,5 +2105,88 @@ describe("the queue", () => {
     o!.textarea.dispatchEvent(new Event("input"));
     expect(off("[data-send]")).toBe(true);
     expect(more("[data-send]")).toBe("3 asks wait already. Send again when one starts.");
+  });
+});
+
+describe("updates in place (T-031)", () => {
+  const at = "2026-12-02T10:00:00Z";
+  const parts = () =>
+    [".panel", ".panel .body", ".panel .composer", ".panel .status .spin", ".panel .turn .ask"].map($);
+
+  it("keeps the panel, the thread, the composer, the spinner and the ask's text through a run step", async () => {
+    const s = emptyState();
+    s.entries = [
+      {
+        id: "r1",
+        at,
+        who: "person",
+        kind: "ask",
+        text: "Read the card",
+        steps: [{ tool: "src_read", path: "src/components/ProjectCard.tsx" }],
+      },
+    ];
+    s.running = "r1";
+    mount(s);
+    o!.setOpen(true);
+    await until(() => $(".panel .status .spin") !== null);
+    const kept = parts();
+    const text = $(".panel .turn .ask")!.firstChild;
+    const field = o!.textarea.parentNode;
+    const next = structuredClone(s);
+    next.entries[0]!.steps!.push({ tool: "src_read", path: "src/data.ts" });
+    next.seq = 5;
+    hot.emit("onsite:state", next);
+    await until(() => $$(".panel .step").length === 2);
+    expect(parts()).toEqual(kept);
+    // A selection in the ask's text holds: its text node stays.
+    expect($(".panel .turn .ask")!.firstChild).toBe(text);
+    // The textarea never moves, so its focus, its caret and its height hold.
+    expect(o!.textarea.parentNode).toBe(field);
+    // A render never takes the fade-in off a line before it ends, and never puts it on a line again.
+    o!.render();
+    expect($$(".panel .step").map((li) => li.classList.contains("in"))).toEqual([true, true]);
+  });
+
+  it("slides a toast in once: a render keeps it, and a new toast is a new element", () => {
+    mount();
+    o!.showToast("Kept take 1");
+    const toast = $(".toast");
+    o!.render();
+    expect($(".toast")).toBe(toast);
+    o!.showToast("Take 2 skipped");
+    expect($(".toast")).not.toBe(toast);
+    expect($(".toast")?.textContent).toContain("Take 2 skipped");
+  });
+
+  it("keeps the selection's outline when the hover moves", () => {
+    mount();
+    o!.togglePin(document.querySelector("h1")!);
+    const box = $(".box.pinned");
+    expect(box).not.toBeNull();
+    o!.hover = document.querySelector(`[data-onsite-src="${PAGE_STAMPS.budget}"]`);
+    o!.layer.draw();
+    o!.hover = null;
+    o!.layer.draw();
+    expect($$(".box.pinned")).toEqual([box]);
+  });
+
+  it("keeps the Alt view's outlines and labels through a draw", () => {
+    mount();
+    o!.alt = "pinned";
+    o!.altMarks = { shown: "", groups: [{ takes: ["r1-1"], stamps: [PAGE_STAMPS.budget], selectors: [] }] };
+    o!.layer.draw();
+    const box = $(".box.alt");
+    const label = $(".altlabel");
+    expect(label?.textContent).toContain("2 versions");
+    o!.hover = document.querySelector("h1");
+    o!.layer.draw();
+    expect($$(".box.alt")).toEqual([box]);
+    expect($$(".altlabel")).toEqual([label]);
+    // Another set of takes is another group, with a label of its own.
+    o!.altMarks = { shown: "", groups: [{ takes: ["r1-1", "r1-2"], stamps: [PAGE_STAMPS.budget], selectors: [] }] };
+    o!.layer.draw();
+    expect($$(".altlabel")).toHaveLength(1);
+    expect($(".altlabel")).not.toBe(label);
+    expect($(".altlabel")?.textContent).toContain("3 versions");
   });
 });

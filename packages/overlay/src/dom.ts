@@ -1,5 +1,7 @@
 // Small DOM helpers. The overlay builds its UI with plain DOM calls. Text
-// always goes in as text nodes, never as HTML.
+// always goes in as text nodes, never as HTML. A render builds a new tree,
+// and morph() makes the tree on the page look like it, so the nodes that
+// stay keep their focus, selection, scroll and animations (T-031).
 
 export type Child = Node | string | number | null | undefined | false | Child[];
 
@@ -21,6 +23,18 @@ function append(el: Node, kids: Child[]) {
   }
 }
 
+/**
+ * The handlers that h() gave each element, by event name. An element that
+ * a render keeps takes the handlers of its newer version (morph).
+ */
+const handlers = new WeakMap<EventTarget, Record<string, Handler>>();
+
+/** The one listener that h() adds for each event name: it calls the element's handler of now. */
+function dispatch(e: Event) {
+  const t = e.currentTarget;
+  if (t) handlers.get(t)?.[e.type]?.(e);
+}
+
 /** Makes an HTML element with attributes, handlers and children. */
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -30,12 +44,131 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props ?? {})) {
     if (k === "on") {
-      for (const [ev, fn] of Object.entries(v as Record<string, Handler>)) el.addEventListener(ev, fn);
+      const on = v as Record<string, Handler>;
+      handlers.set(el, on);
+      for (const ev of Object.keys(on)) el.addEventListener(ev, dispatch);
     } else if (v === true) el.setAttribute(k, "");
     else if (v !== false && v !== null && v !== undefined) el.setAttribute(k, String(v));
   }
   append(el, kids);
   return el;
+}
+
+// ─── Update in place (T-031) ───────────────────────────────────────────
+
+/**
+ * The classes that play an entrance. An element that a render keeps keeps
+ * them, and a render never adds them to it: the entrance plays once, when
+ * the element is new. The overlay takes them off when the entrance ends.
+ */
+export const ENTRANCE = ["in", "opening"] as const;
+
+/**
+ * The attributes that code sets after a render: an element's place and
+ * size, its side, and whether it hides while its element is out of view.
+ * When the newer version has none, the element keeps its own.
+ */
+const OWNED = new Set(["style", "data-side", "hidden"]);
+
+/** The attribute that names an element among its siblings, so a render finds it again when the list changes. */
+export const KEY = "data-key";
+
+const firstClass = (el: Element) => (el.getAttribute("class") ?? "").trim().split(/\s+/)[0] ?? "";
+
+/**
+ * True when a render can keep `old` and make it look like `next`: two text
+ * nodes, or two elements with the same tag, the same key and the same first
+ * class. The same node is always the same.
+ */
+export function same(old: Node, next: Node): boolean {
+  if (old === next) return true;
+  if (old.nodeType !== next.nodeType) return false;
+  if (old.nodeType === Node.TEXT_NODE) return true;
+  if (!(old instanceof Element) || !(next instanceof Element)) return false;
+  return (
+    old.tagName === next.tagName &&
+    old.getAttribute(KEY) === next.getAttribute(KEY) &&
+    firstClass(old) === firstClass(next)
+  );
+}
+
+/**
+ * Makes a node on the page look like its newer version, and keeps the node.
+ * Its text, attributes, children and h() handlers follow the newer version.
+ * A node that stays keeps its focus, its text selection, its scroll and its
+ * running animations. An element with `data-slot` keeps its children: code
+ * puts them there. Call it only when `same(old, next)` is true.
+ */
+export function morph(old: Node, next: Node) {
+  if (old === next) return;
+  if (old.nodeType === Node.TEXT_NODE) {
+    if (old.nodeValue !== next.nodeValue) old.nodeValue = next.nodeValue;
+    return;
+  }
+  if (!(old instanceof Element) || !(next instanceof Element)) return;
+  for (const { name } of [...old.attributes]) {
+    if (!next.hasAttribute(name) && !OWNED.has(name) && name !== "class") old.removeAttribute(name);
+  }
+  for (const { name, value } of [...next.attributes]) {
+    if (name !== "class" && old.getAttribute(name) !== value) old.setAttribute(name, value);
+  }
+  const kept = ENTRANCE.filter((c) => old.classList.contains(c));
+  const want = [...next.classList]
+    .filter((c) => !(ENTRANCE as readonly string[]).includes(c))
+    .concat(kept)
+    .join(" ");
+  if ((old.getAttribute("class") ?? "") !== want) {
+    if (want || next.hasAttribute("class")) old.setAttribute("class", want);
+    else old.removeAttribute("class");
+  }
+  const on = handlers.get(next);
+  if (on) {
+    handlers.set(old, on);
+    for (const ev of Object.keys(on)) old.addEventListener(ev, dispatch);
+  } else handlers.delete(old);
+  if (old instanceof HTMLInputElement && next instanceof HTMLInputElement && old.checked !== next.checked) {
+    old.checked = next.checked;
+  }
+  if (old.hasAttribute("data-slot")) return;
+  morphChildren(old, [...next.childNodes]);
+}
+
+/**
+ * Makes the children of `parent` look like `kids`, in order. A child that
+ * matches (same) stays and is morphed; a new one goes in; the rest go. It
+ * never moves a child that stays: a move would drop its focus, its scroll
+ * and its animations. A child that it passes over to reach a match goes.
+ */
+export function morphChildren(parent: Node, kids: Node[]) {
+  const old = [...parent.childNodes];
+  let at = 0;
+  for (const next of kids) {
+    let j = at;
+    while (j < old.length && !same(old[j]!, next)) j++;
+    if (j === old.length) {
+      parent.insertBefore(next, old[at] ?? null);
+      continue;
+    }
+    for (let k = at; k < j; k++) old[k]!.parentNode?.removeChild(old[k]!);
+    morph(old[j]!, next);
+    at = j + 1;
+  }
+  for (let k = at; k < old.length; k++) old[k]!.parentNode?.removeChild(old[k]!);
+}
+
+/**
+ * Keeps `old` when it matches `next` (same), and morphs it; else `next`
+ * takes its place. Returns the element on the page. With no `old`, it
+ * returns `next`, and the caller puts it on the page.
+ */
+export function patch<T extends Element>(old: T | null, next: T): T {
+  if (!old) return next;
+  if (same(old, next)) {
+    morph(old, next);
+    return old;
+  }
+  old.replaceWith(next);
+  return next;
 }
 
 const svgCache = new Map<string, Element>();

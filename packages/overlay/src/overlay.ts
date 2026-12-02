@@ -47,7 +47,7 @@ import {
   TIP_W,
   type Viewport,
 } from "./dock.ts";
-import { altKey, frame, h, reducedMotion, sleep } from "./dom.ts";
+import { altKey, ENTRANCE, frame, h, morphChildren, reducedMotion, sleep } from "./dom.ts";
 import {
   addMarks,
   anyReady,
@@ -207,7 +207,8 @@ export class Overlay {
   exportComments: CommentId[] | null = null;
   exportOut: ExportResponse | null = null;
   copied = false;
-  toast: { text: string; undo?: ChangeId } | null = null;
+  /** The toast that shows. Each toast has a new id, so a new one slides in and a render keeps the one that shows. */
+  toast: { text: string; undo?: ChangeId; id?: number } | null = null;
   /** The person's anchor for the dock and the panel, kept in prefs. */
   saved: DockAnchor = anchorFrom(store.get("dock"));
   /** Where the dock shows now: the saved anchor, or for a while one that keeps the panel off the person's targets. */
@@ -277,6 +278,13 @@ export class Overlay {
   /** A state from the server arrived since the mount. */
   private stateSeen = false;
   private wasOpen = false;
+  /** The panel's view at the last render: "" when the panel was closed. */
+  private viewWas: Tab | "" = "";
+  /** Where the thread was when the person opened Changes or Export over it, so Back finds it there. */
+  private threadScroll: { top: number; stick: boolean } | null = null;
+  /** The next render keeps the thread's scroll as it is: a click in the panel never moves the thread. */
+  private holdScroll = false;
+  private toastId = 0;
   private quickWas = false;
   private tipTimer = 0;
   private resizeTimer = 0;
@@ -366,6 +374,12 @@ export class Overlay {
     this.iconTip = new IconTip(this.ui);
     this.ui.append(this.quickBox, this.mover, this.hint, this.menu.el, this.extras, this.question.el, this.iconTip.el);
     this.shadow.append(this.layer.root, this.ui);
+    // An entrance plays once: its class goes when it ends, so a later change to the element cannot play it again (T-031).
+    const settle = (e: Event) => {
+      if (e.target instanceof Element) e.target.classList.remove(...ENTRANCE);
+    };
+    this.ui.addEventListener("animationend", settle);
+    this.ui.addEventListener("animationcancel", settle);
     this.textarea = h("textarea", { rows: 1 });
     this.textarea.addEventListener("input", () => {
       this.draft = this.textarea.value;
@@ -744,13 +758,21 @@ export class Overlay {
     card.dataset.side = spot.side;
   }
 
-  /** Fits the textarea to its text: one line at first, up to TEXT_MAX, then it scrolls. */
+  /** Fits the textarea to its text: one line at first, up to TEXT_MAX, then it scrolls. It keeps the text's scroll. */
   private fitText() {
     const ta = this.textarea;
     if (!ta.isConnected) return;
+    const top = ta.scrollTop;
     ta.style.height = "auto";
     const need = ta.scrollHeight;
     ta.style.height = need > 0 ? `${Math.min(need, TEXT_MAX)}px` : "";
+    if (ta.scrollTop !== top) ta.scrollTop = top;
+  }
+
+  /** Puts the one textarea in the composer's slot (views.ts), when the panel or the quick chat is new. */
+  private slotText(root: Element | null) {
+    const slot = root?.querySelector("[data-slot]");
+    if (slot && this.textarea.parentNode !== slot) slot.append(this.textarea);
   }
 
   private activeInside(): Element | null {
@@ -1333,6 +1355,14 @@ export class Overlay {
     this.render();
   }
 
+  /** Shows or folds the steps of an ask. The thread stays where it is, also when it was at the bottom. */
+  toggleSteps(run: RunId) {
+    if (this.openSteps.has(run)) this.openSteps.delete(run);
+    else this.openSteps.add(run);
+    this.holdScroll = true;
+    this.render();
+  }
+
   /** The scheme the panel shows now. */
   panelScheme(): Scheme {
     return this.pref === "auto" ? this.pageScheme : this.pref;
@@ -1910,17 +1940,30 @@ export class Overlay {
   loadExportSoon(ms = 150) {
     clearTimeout(this.exportTimer);
     this.exportTimer = window.setTimeout(async () => {
-      try {
-        this.exportOut = await this.client.call("POST export", {
-          takes: this.exportChosen(),
-          comments: this.exportCommentsChosen(),
-        });
-      } catch (e) {
-        this.exportOut = null;
-        this.showToast((e as Error).message);
-      }
+      await this.loadExport();
       this.render();
     }, ms);
+  }
+
+  /**
+   * Builds the export's prompt before the Export view opens, so the view
+   * opens at its final height (T-031). It waits at most `ms`.
+   */
+  async prepareExport(ms = 400) {
+    clearTimeout(this.exportTimer);
+    await Promise.race([this.loadExport(), sleep(ms)]);
+  }
+
+  private async loadExport() {
+    try {
+      this.exportOut = await this.client.call("POST export", {
+        takes: this.exportChosen(),
+        comments: this.exportCommentsChosen(),
+      });
+    } catch (e) {
+      this.exportOut = null;
+      this.showToast((e as Error).message);
+    }
   }
 
   async copyExport() {
@@ -1971,7 +2014,8 @@ export class Overlay {
   /** One toast at a time, bottom centre, for 4 s. */
   showToast(text: string, undo?: ChangeId) {
     clearTimeout(this.toastTimer);
-    this.toast = undo ? { text, undo } : { text };
+    const id = ++this.toastId;
+    this.toast = undo ? { text, undo, id } : { text, id };
     this.toastTimer = window.setTimeout(() => {
       this.toast = null;
       this.render();
@@ -2022,21 +2066,34 @@ export class Overlay {
     this.renderQuick();
     this.iconTip.refresh();
     const toast = renderToast(this);
-    this.extras.replaceChildren(...(toast ? [toast] : []));
+    morphChildren(this.extras, toast ? [toast] : []);
     this.place();
     this.layer.draw();
     this.goBack();
   }
 
+  /**
+   * Draws the dock and the panel. The parts that stay stay on the page and
+   * only change where they differ (dom.ts, morph), so the spinner turns on,
+   * a selection in the thread holds and the thread keeps its scroll
+   * (T-031). The thread follows new lines while it is at the bottom.
+   */
   private renderMover() {
     this.stale = false;
-    const body = this.ui.querySelector<HTMLElement>(".body");
-    const stick = body ? body.scrollHeight - body.scrollTop - body.clientHeight < 24 : true;
-    const scroll = body?.scrollTop ?? 0;
+    const before = this.mover.querySelector<HTMLElement>(".panel");
+    const body = before?.querySelector<HTMLElement>(".body") ?? null;
+    const stick = !this.holdScroll && (!body || body.scrollHeight - body.scrollTop - body.clientHeight < 24);
+    this.holdScroll = false;
     const opening = this.open && !this.wasOpen;
     this.wasOpen = this.open;
-    // The textarea moves into the new panel; moving it drops its focus, so keep it.
-    // The same goes for the dock and the header's grip, so Shift and an arrow key can move them again.
+    const view = this.open ? this.tab : "";
+    const viewWas = this.viewWas;
+    this.viewWas = view;
+    // Changes and Export open over the thread: the thread keeps its place for Back.
+    if (viewWas === "thread" && view !== "thread")
+      this.threadScroll = view && body ? { top: body.scrollTop, stick } : null;
+    // A new panel or another view can put new elements in place of the focused one: the focus goes back to its like.
+    // That holds for the textarea, the dock and the header's grip, so Shift and an arrow key can move them again.
     const active = this.shadow.activeElement;
     // The composer's icon buttons keep the focus too, so Enter on Takes can step the count again.
     const handles = [".dock", ".dockmore", ".grip", "[data-menu-button]"];
@@ -2049,8 +2106,14 @@ export class Overlay {
           : (handles.find((sel) => active?.matches(sel) && this.mover.contains(active)) ?? "");
     const { selectionStart, selectionEnd } = this.textarea;
     const dock = this.hidden ? [] : renderDock(this);
-    this.mover.replaceChildren(...dock, this.open ? renderPanel(this, opening) : this.tipEl);
-    if (focused === "textarea" && this.textarea.isConnected) {
+    morphChildren(this.mover, [...dock, this.open ? renderPanel(this, opening) : this.tipEl]);
+    const panel = this.mover.querySelector<HTMLElement>(".panel");
+    this.slotText(panel);
+    // A new panel gets its place and width first: the scroll and the text's height depend on its width.
+    if (panel && panel !== before) this.place();
+    if (this.shadow.activeElement === active) {
+      // The focused element stayed.
+    } else if (focused === "textarea" && this.textarea.isConnected) {
       this.textarea.focus({ preventScroll: true });
       this.textarea.setSelectionRange(selectionStart, selectionEnd);
     } else if (focused) {
@@ -2059,14 +2122,19 @@ export class Overlay {
       this.mover.querySelector<HTMLElement>(focused)?.focus({ preventScroll: true });
       this.refocusing = false;
     }
-    const next = this.ui.querySelector<HTMLElement>(".body");
-    if (next) next.scrollTop = stick ? next.scrollHeight : scroll;
+    const next = panel?.querySelector<HTMLElement>(".body");
+    if (next && view !== viewWas) {
+      // A new panel shows the thread at its bottom. Back from Changes or Export finds the thread where it was.
+      const t = view === "thread" && viewWas ? this.threadScroll : null;
+      next.scrollTop = view !== "thread" ? 0 : !t || t.stick ? next.scrollHeight : t.top;
+    } else if (next && stick) next.scrollTop = next.scrollHeight;
     if (this.open) this.fitText();
   }
 
   /**
-   * Draws the quick chat while it is open and the panel is closed. The
-   * textarea moves into the new card; moving it drops its focus, so keep it.
+   * Draws the quick chat while it is open and the panel is closed. The card
+   * stays across renders (dom.ts, morph). The textarea moves into a new
+   * card; moving it drops its focus, so keep it.
    */
   private renderQuick() {
     if (this.quick && (this.open || this.pins.length === 0)) this.quick = false;
@@ -2079,12 +2147,15 @@ export class Overlay {
     const focused = active === this.textarea;
     const tipKey = active instanceof HTMLElement && this.quickBox.contains(active) ? active.dataset.tipKey : undefined;
     const { selectionStart, selectionEnd } = this.textarea;
-    const card = renderQuick(this, !this.quickWas);
+    morphChildren(this.quickBox, [renderQuick(this, !this.quickWas)]);
+    this.quickWas = true;
+    const card = this.quickBox.firstElementChild as HTMLElement;
     // The width first: the text fits its height to it.
     card.style.width = `${quickWidth(viewport())}px`;
-    this.quickBox.replaceChildren(card);
-    this.quickWas = true;
-    if (focused) {
+    this.slotText(card);
+    if (this.shadow.activeElement === active) {
+      // The focused element stayed.
+    } else if (focused) {
       this.textarea.focus({ preventScroll: true });
       this.textarea.setSelectionRange(selectionStart, selectionEnd);
     } else if (tipKey) {
@@ -2094,13 +2165,23 @@ export class Overlay {
     this.placeQuick();
   }
 
-  /** Puts the reply so far in place, without a whole render. */
+  /**
+   * Puts the reply so far in place, without a whole render. The text node
+   * stays, so a selection in it holds. A thread at the bottom follows it.
+   */
   private renderLive() {
     const el = this.ui.querySelector<HTMLElement>("[data-live]");
     if (!el || !this.live) return this.render();
-    el.replaceChildren(document.createTextNode(this.live.text), h("span", { class: "caret", "aria-hidden": "true" }));
     const body = this.ui.querySelector<HTMLElement>(".body");
-    if (body && body.scrollHeight - body.scrollTop - body.clientHeight < 80) body.scrollTop = body.scrollHeight;
+    // Read before the text grows: a long piece of text at once must not leave the bottom behind.
+    const stick = body ? body.scrollHeight - body.scrollTop - body.clientHeight < 24 : false;
+    const text = el.firstChild;
+    if (text instanceof Text) {
+      if (text.data !== this.live.text) text.data = this.live.text;
+    } else {
+      el.replaceChildren(document.createTextNode(this.live.text), h("span", { class: "caret", "aria-hidden": "true" }));
+    }
+    if (body && stick) body.scrollTop = body.scrollHeight;
   }
 
   /** Updates Send and Pin as comment as the person types, without a whole render. They are aria-disabled (views.ts, iconButton). */

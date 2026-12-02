@@ -102,8 +102,10 @@ describe("the menu on the Onsite button", () => {
     await openMenu();
     item("Export")!.click();
     expect(menu().hidden).toBe(true);
-    expect(o!.open).toBe(true);
+    // The prompt loads first, so the Export view opens at its final height (T-031).
+    await until(() => o!.open);
     expect(o!.tab).toBe("export");
+    expect($("[data-panel] .prompt")?.textContent).not.toBe("Building the prompt…");
     // The panel's header has a ⋯ too; the menu takes the panel's place.
     $("[data-panel] [data-menu-button]")!.click();
     expect(menu().hidden).toBe(false);
