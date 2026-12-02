@@ -115,6 +115,40 @@ export function stampedBelow(el: Element): Element | null {
 const shows = (r: DOMRect) =>
   r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
 
+/** True when an element has a box: the page lays it out, on screen or off it. */
+const hasBox = (r: DOMRect) => r.width > 0 || r.height > 0;
+
+/**
+ * True when at least half of a box is inside the viewport (T-033). A bar
+ * or a card whose element went off screen stays while this holds, so it
+ * scrolls away with the page in place of vanishing at once.
+ */
+export function mostlyOnScreen(b: Box, v: { w: number; h: number }): boolean {
+  if (b.width <= 0 || b.height <= 0) return false;
+  const w = Math.max(0, Math.min(b.left + b.width, v.w) - Math.max(b.left, 0));
+  const h = Math.max(0, Math.min(b.top + b.height, v.h) - Math.max(b.top, 0));
+  return w * h >= (b.width * b.height) / 2;
+}
+
+/** The place of an element among the page's elements with its stamp: 0 for the first. */
+export function stampPlace(el: Element, host: Element | null): number {
+  const src = el.getAttribute(SRC_ATTR);
+  return src ? Math.max(0, findMarked({ stamps: [src] }, host).indexOf(el)) : 0;
+}
+
+/**
+ * The element in the place of one that left the page (T-033): the element
+ * with its stamp at the same place among the elements with that stamp, else
+ * the first one. React puts such an element in place of the old one after a
+ * write or a route change. Null when no element on the page has the stamp.
+ */
+export function foundAgain(el: Element, place: number, host: Element | null): Element | null {
+  const src = el.getAttribute(SRC_ATTR);
+  if (!src) return null;
+  const all = findMarked({ stamps: [src] }, host);
+  return all[place] ?? all[0] ?? null;
+}
+
 /** What the layer draws, read from the overlay each time it draws. */
 export interface LayerState {
   pageScheme: Scheme;
@@ -173,8 +207,13 @@ export interface LayerActions extends FrameActions, CardActions {
 interface DrawnFrame {
   run: RunId;
   els: Element[];
-  main: Element;
+  /** The element that carries the bar; null while the frame's elements are gone (T-033). */
+  main: Element | null;
   ctl: HTMLElement;
+  /** The run's bar is the open one. */
+  open: boolean;
+  /** What finds the frame's elements while none is on the page: the layer draws again when one is back (T-033). */
+  again: Partial<Marks> | null;
 }
 
 interface Drawn {
@@ -219,7 +258,28 @@ export class PageLayer {
   private readonly sides = new Map<RunId, BarSide>();
   /** The elements each run's frame has outlined, so only new ones fade in. */
   private readonly seen = new Map<RunId, WeakSet<Element>>();
-  private redrawId = 0;
+  /** A draw runs because the frames no longer matched the page (T-033): its own placing does not check again. */
+  private redrawing = false;
+  /**
+   * Where each run's bar or tag showed last, and the page's address then
+   * (T-033). The open bar of a frame whose elements are gone stays there.
+   */
+  private readonly lastAt = new Map<RunId, { left: number; top: number; url: string }>();
+  /**
+   * The card's place beside its frame when the frame was last on screen,
+   * and the card's size then (T-033). Off screen, the card keeps that place,
+   * so it scrolls away with the page.
+   */
+  private cardAt: { run: RunId; dx: number; dy: number; w: number; h: number } | null = null;
+  /** A press in the card of a take's note holds the card in place until the pointer lets go (T-033). */
+  private cardHeld = false;
+  /** Places the drawings again when an element they outline, or the card, changes size (T-033). */
+  private readonly sizes: ResizeObserver | null =
+    typeof ResizeObserver === "function" ? new ResizeObserver(() => this.schedule()) : null;
+  private readonly sized = new Set<Element>();
+  /** Until when the layer places its drawings on every frame, while a CSS transition of the app runs (T-033). */
+  private followUntil = 0;
+  private followId = 0;
   /**
    * The card of the open bar's take (T-030). It lasts across draws while
    * its take and its content stay, so a slider that the person drags and
@@ -248,6 +308,20 @@ export class PageLayer {
     private readonly act: LayerActions,
   ) {
     this.root = h("div", { class: "page", "data-layer": "page", "aria-live": "off" });
+    // A slider that the person drags in the card stays under the pointer: the card
+    // keeps its place while the pointer is down in it, even when it grows (T-033).
+    this.root.addEventListener("pointerdown", (e) => {
+      if (!this.takeCard?.el.contains(e.target as Node)) return;
+      this.cardHeld = true;
+      const free = () => {
+        this.cardHeld = false;
+        removeEventListener("pointerup", free, true);
+        removeEventListener("pointercancel", free, true);
+        this.schedule();
+      };
+      addEventListener("pointerup", free, true);
+      addEventListener("pointercancel", free, true);
+    });
   }
 
   /**
@@ -365,24 +439,25 @@ export class PageLayer {
     for (const f of s.frames) {
       const selected = findMarked({ stamps: f.selected }, this.host);
       let els = selected;
+      let again: Partial<Marks> | null = null;
       if (els.length === 0) {
         const m = runMarks(f.run, f.takes, s.frameMarks, s.showing);
         const live = s.liveMarks.get(f.run);
         if (live) addMarks(m.all, live);
         els = findMarked(m.all, this.host).slice(0, 1);
+        // No element is on the page now: the layer looks for one on each place, and draws again when one is back (T-033).
+        if (els.length === 0) again = { stamps: [...f.selected, ...m.all.stamps], selectors: m.all.selectors };
       }
-      const main = els[0];
+      const main = els[0] ?? null;
       if (!main) {
-        // React may be putting a new element in place of the frame's one: the tag and the outlines stay, hidden, until it is back.
-        const kept = this.ctls.get(f.run);
-        if (kept) kept.hidden = true;
+        // React may be putting a new element in place of the frame's one: the outlines stay, hidden, until it is back.
+        // The bar or tag stays too; positionFrames says where it shows (T-033).
         for (const [key, d] of this.pool) {
           if (!key.startsWith(`frame:${f.run}:`)) continue;
           this.pool.delete(key);
           d.box.hidden = true;
           this.held.set(key, d);
         }
-        continue;
       }
       let seen = this.seen.get(f.run);
       if (!seen) {
@@ -434,7 +509,7 @@ export class PageLayer {
               ? renderWorkTag(f)
               : renderFoldTag(f, this.act),
       );
-      this.frames.push({ run: f.run, els, main, ctl });
+      this.frames.push({ run: f.run, els, main, ctl, open: f.run === s.barRun, again });
       if (f.run === s.barRun && s.cardOpen) {
         const c = cardTake(f, s.showing, s.picked);
         if (c) card = { run: f.run, ...c };
@@ -524,6 +599,7 @@ export class PageLayer {
       el.remove();
       this.ctls.delete(run);
       this.sides.delete(run);
+      this.lastAt.delete(run);
     }
   }
 
@@ -538,7 +614,7 @@ export class PageLayer {
     const f =
       this.frames.find((x) => x.run === s.barRun) ??
       this.frames.find((x) => s.frames.some((r) => r.run === x.run && r.running));
-    return f ? [f.main, f.ctl] : [];
+    return f ? [f.main, f.ctl].filter((x): x is Element => x !== null) : [];
   }
 
   /**
@@ -776,6 +852,17 @@ export class PageLayer {
 
   /** Moves every drawing onto its element. Cheap: it only reads boxes. */
   position() {
+    // An element that a frame outlines left the page, or a gone one is back: draw again now, in this frame (T-033).
+    if (!this.redrawing && this.framesStale()) {
+      this.redrawing = true;
+      try {
+        this.draw();
+      } finally {
+        this.redrawing = false;
+      }
+      return;
+    }
+    this.watchSizes();
     const rects = new Map<Element, DOMRect>();
     const rect = (el: Element) => {
       let r = rects.get(el);
@@ -887,14 +974,18 @@ export class PageLayer {
       w: document.documentElement.clientWidth || innerWidth,
       h: document.documentElement.clientHeight || innerHeight,
     };
-    let gone = false;
     const placed: Box[] = [];
     /** The bar or tag of each run, as placed. */
     const bars = new Map<RunId, Box>();
     // The newest run first: it gets the best place, and an older run's tag moves aside.
     for (const f of [...this.frames].reverse()) {
-      if (f.els.some((el) => !el.isConnected)) gone = true;
-      const el = [f.main, ...f.els].find((x) => x.isConnected && shows(rect(x)));
+      if (!f.main) {
+        this.placeGone(f, placed, bars);
+        continue;
+      }
+      // Off screen, the bar stays beside the main element while most of it is on screen (T-033).
+      const on = [f.main, ...f.els].find((x) => x.isConnected && shows(rect(x)));
+      const el = on ?? (f.main.isConnected && hasBox(rect(f.main)) ? f.main : undefined);
       f.ctl.hidden = !el;
       if (!el) continue;
       const r = rect(el);
@@ -914,13 +1005,58 @@ export class PageLayer {
       this.sides.set(f.run, spot.side);
       f.ctl.style.left = `${at.left}px`;
       f.ctl.style.top = `${at.top}px`;
+      // The card may keep a bar that is mostly off screen (positionCard).
+      if (!on) f.ctl.hidden = !mostlyOnScreen(at, v);
+      if (!f.ctl.hidden) this.lastAt.set(f.run, { left: at.left, top: at.top, url: location.href });
     }
     this.positionCard(rect, placed, bars, v);
-    if (gone && !this.redrawId) {
-      this.redrawId = requestAnimationFrame(() => {
-        this.redrawId = 0;
-        this.draw();
-      });
+  }
+
+  /**
+   * The bar of a frame whose elements are gone (T-033). The open bar stays
+   * at its last place while the page has the same address, so Keep, Skip
+   * and [O] stay in reach, such as when the shown take removed the element.
+   * On another page, and for a tag, it hides until an element is back.
+   */
+  private placeGone(f: DrawnFrame, placed: Box[], bars: Map<RunId, Box>) {
+    const last = this.lastAt.get(f.run);
+    const stay = f.open && last !== undefined && last.url === location.href;
+    f.ctl.hidden = !stay;
+    if (!last || !stay) return;
+    const at = { left: last.left, top: last.top, width: f.ctl.offsetWidth || 120, height: f.ctl.offsetHeight || 32 };
+    placed.push(at);
+    bars.set(f.run, at);
+    f.ctl.style.left = `${at.left}px`;
+    f.ctl.style.top = `${at.top}px`;
+  }
+
+  /**
+   * True when the frames no longer match the page (T-033): an element that
+   * a frame outlines left it, or an element of a frame whose elements were
+   * all gone is back. A draw then finds the elements again by stamp.
+   */
+  private framesStale(): boolean {
+    return this.frames.some(
+      (f) => f.els.some((el) => !el.isConnected) || (f.again !== null && findMarked(f.again, this.host, 1).length > 0),
+    );
+  }
+
+  /** Watches the size of each element that the layer outlines, and of the card (T-033). */
+  private watchSizes() {
+    if (!this.sizes) return;
+    const want = new Set<Element>();
+    for (const d of this.drawn) want.add(d.el);
+    for (const f of this.frames) for (const el of f.els) want.add(el);
+    if (this.takeCard) want.add(this.takeCard.el);
+    for (const el of this.sized) {
+      if (want.has(el)) continue;
+      this.sizes.unobserve(el);
+      this.sized.delete(el);
+    }
+    for (const el of want) {
+      if (this.sized.has(el)) continue;
+      this.sizes.observe(el);
+      this.sized.add(el);
     }
   }
 
@@ -937,11 +1073,11 @@ export class PageLayer {
     v: { w: number; h: number },
   ) {
     const c = this.takeCard;
-    if (!c) return;
+    if (!c || this.cardHeld) return;
     const f = this.frames.find((x) => x.run === c.run);
     const shown = f && !f.ctl.hidden ? f.els.filter((x) => x.isConnected && shows(rect(x))) : [];
-    c.el.hidden = shown.length === 0;
-    if (!f || shown.length === 0) return;
+    if (!f || shown.length === 0) return this.cardOffScreen(c, f, rect, v);
+    c.el.hidden = false;
     const pad = 4;
     const rs = shown.map(rect);
     const left = Math.min(...rs.map((r) => r.left)) - pad;
@@ -965,6 +1101,38 @@ export class PageLayer {
     c.el.style.left = `${at.left}px`;
     c.el.style.top = `${at.top}px`;
     c.el.dataset.side = at.side;
+    // Off screen, the card keeps this place beside the frame (cardOffScreen, T-033).
+    const w = at.width ?? Math.min(size.w, v.w);
+    const h = c.el.offsetHeight || size.h;
+    this.cardAt = { run: c.run, dx: at.left - frameBox.left, dy: at.top - frameBox.top, w, h };
+  }
+
+  /**
+   * The card of a frame whose elements are all off screen (T-033). It keeps
+   * its place beside the frame from when the frame was on screen, so it
+   * scrolls away with the page, and it shows while most of it is on screen.
+   * While it shows, its frame's bar shows too.
+   */
+  private cardOffScreen(
+    c: DrawnCard,
+    f: DrawnFrame | undefined,
+    rect: (el: Element) => DOMRect,
+    v: { w: number; h: number },
+  ) {
+    const at = this.cardAt;
+    const els = f && at?.run === c.run ? f.els.filter((x) => x.isConnected) : [];
+    const rs = els.map(rect).filter(hasBox);
+    if (!f || !at || rs.length === 0) {
+      c.el.hidden = true;
+      return;
+    }
+    const pad = 4;
+    const left = Math.min(...rs.map((r) => r.left)) - pad + at.dx;
+    const top = Math.min(...rs.map((r) => r.top)) - pad + at.dy;
+    c.el.style.left = `${left}px`;
+    c.el.style.top = `${top}px`;
+    c.el.hidden = !mostlyOnScreen({ left, top, width: at.w, height: at.h }, v);
+    if (!c.el.hidden) f.ctl.hidden = false;
   }
 
   /** Moves the drawings on the next frame. Many calls in one frame move them once. */
@@ -976,6 +1144,30 @@ export class PageLayer {
     });
   }
 
+  /**
+   * Follows a CSS transition of the app (T-033). A transition moves
+   * elements with no change to the DOM, such as a lift on :hover. While one
+   * runs, the layer places its drawings on every frame; when it ends, once
+   * more.
+   */
+  follow(e: TransitionEvent) {
+    if (!this.busy()) return;
+    if (e.type !== "transitionrun") return this.schedule();
+    const el = e.target;
+    const runs =
+      el instanceof Element && typeof el.getAnimations === "function" && typeof CSSTransition === "function"
+        ? el.getAnimations().filter((a) => a instanceof CSSTransition)
+        : [];
+    this.followUntil = Math.max(this.followUntil, performance.now() + Math.max(0, ...runs.map(timeLeft)));
+    if (this.followId) return;
+    const tick = () => {
+      this.followId = 0;
+      this.position();
+      if (performance.now() < this.followUntil) this.followId = requestAnimationFrame(tick);
+    };
+    this.followId = requestAnimationFrame(tick);
+  }
+
   /** The elements of the group whose version menu is open, or none. */
   menuTargets(): Element[] {
     const open = this.read().altMenu;
@@ -984,7 +1176,7 @@ export class PageLayer {
 
   /** True when something is drawn that must follow the page. */
   busy(): boolean {
-    return this.drawn.length > 0 || this.temp.length > 0;
+    return this.drawn.length > 0 || this.temp.length > 0 || this.frames.length > 0;
   }
 
   /**
@@ -1060,6 +1252,17 @@ export class PageLayer {
 /** The page's elements with a stamp, in page order. */
 function sameStamp(stamp: string): Element[] {
   return [...document.querySelectorAll(`[${SRC_ATTR}="${CSS.escape(stamp)}"]`)];
+}
+
+/** The longest time the layer follows one transition: a guard against a transition that never ends. */
+const FOLLOW_MAX = 3000;
+
+/** How long a CSS transition still runs, in milliseconds, with its delay. */
+function timeLeft(a: Animation): number {
+  const end = Number(a.effect?.getComputedTiming().endTime ?? 0);
+  const now = Number(a.currentTime ?? 0);
+  const left = end - now;
+  return Number.isFinite(left) ? Math.max(0, Math.min(left, FOLLOW_MAX)) : 0;
 }
 
 /** False in a DOM with no layout (tests): every box is zero there. */

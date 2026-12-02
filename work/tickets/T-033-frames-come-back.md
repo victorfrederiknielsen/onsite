@@ -1,7 +1,7 @@
 ---
 id: T-033
 title: Frames, bars and the selection come back when their element does, and follow every layout change
-status: backlog
+status: doing
 owner: agent
 adr:
 ---
