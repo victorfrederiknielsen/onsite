@@ -147,15 +147,26 @@ describe.skipIf(!chrome)("the panel while a run streams (real Chrome, fake agent
     // A click in the panel does not move the thread.
     await o("[data-panel] [data-takes]").click();
     expect(await scrollTop()).toBe(read);
-    // The run ends and its steps fold: the thread jumps neither to the top nor to the bottom.
+    // The run ends and its steps fold. The person read the steps, with the reply below them. The reply
+    // stays in view: it moves up only where the folded steps leave no room above it (T-043). The thread
+    // does not jump to the bottom.
+    const reply = () =>
+      page.evaluate((h) => {
+        const root = document.querySelector(h)!.shadowRoot!;
+        const b = root.querySelector(".panel .body") as HTMLElement;
+        const r = root.querySelector(".panel .turn:last-child .reply")!.getBoundingClientRect();
+        const top = r.top - b.getBoundingClientRect().top;
+        return { top, view: b.clientHeight, gap: b.scrollHeight - b.scrollTop - b.clientHeight };
+      }, HOST);
+    const before = await reply();
+    expect(before.top).toBeGreaterThan(0);
+    expect(before.top).toBeLessThan(before.view);
     app.agent.open("end");
     for (let i = 0; i < 100 && (await route<ThreadState>(page, "GET", "state")).running; i++) await sleep(50);
     await sleep(300);
-    const after = await page.evaluate((h) => {
-      const b = document.querySelector(h)!.shadowRoot!.querySelector(".panel .body") as HTMLElement;
-      return { top: b.scrollTop, gap: b.scrollHeight - b.scrollTop - b.clientHeight };
-    }, HOST);
-    expect(after.top).toBeGreaterThan(0);
+    const after = await reply();
+    expect(after.top).toBeGreaterThanOrEqual(0);
+    expect(after.top).toBeLessThan(after.view);
     expect(after.gap).toBeGreaterThan(1);
     expect(errors).toEqual([]);
   });

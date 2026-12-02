@@ -35,6 +35,9 @@ export const MODELS: readonly string[] = ["claude-haiku-4-5", "claude-sonnet-5-5
 /** The menu's width when the viewport has room, in pixels. */
 export const MENU_W = 340;
 
+/** Keys that are no action alone: one of them while Export waits does not drop it. */
+const MODIFIERS: readonly string[] = ["Shift", "Control", "Alt", "Meta", "CapsLock"];
+
 /** A preset that the person makes or edits. `id` is unset for a new one. */
 interface Draft {
   id?: string;
@@ -73,6 +76,8 @@ export class SettingsMenu {
   /** The project preset whose Delete button asks once more. */
   confirmDelete = "";
   private confirmTimer = 0;
+  /** While Export waits for its prompt (openTab): drops the Export, because the person moved on. */
+  private moveOn: (() => void) | null = null;
 
   constructor(private readonly o: Overlay) {
     this.el = h("div", { class: "smenu", hidden: true, "data-menu": "" });
@@ -268,11 +273,31 @@ export class SettingsMenu {
   /**
    * Opens the panel on Changes or Export, with the panel's entrance and at
    * the view's final height (T-031): the view is set before the panel
-   * opens, and the export's prompt loads first.
+   * opens, and the export's prompt loads first. A key or a click while the
+   * prompt loads means the person moved on: Export does not open (T-043).
    */
   private async openTab(tab: "changes" | "export") {
     this.close();
-    if (tab === "export") await this.o.prepareExport();
+    if (tab === "export") {
+      let moved = false;
+      const stop = () => {
+        moved = true;
+      };
+      const key = (e: KeyboardEvent) => {
+        if (!MODIFIERS.includes(e.key)) stop();
+      };
+      addEventListener("keydown", key, true);
+      addEventListener("pointerdown", stop, true);
+      this.moveOn = stop;
+      try {
+        await this.o.prepareExport();
+      } finally {
+        removeEventListener("keydown", key, true);
+        removeEventListener("pointerdown", stop, true);
+        if (this.moveOn === stop) this.moveOn = null;
+      }
+      if (moved) return;
+    }
     this.o.setTab(tab);
     this.o.setOpen(true);
   }
@@ -836,6 +861,11 @@ export class SettingsMenu {
    * closes. Returns true when it used the key.
    */
   key(e: KeyboardEvent): boolean {
+    // Escape while Export waits for its prompt drops the Export, and does nothing more (openTab).
+    if (e.key === "Escape" && this.moveOn) {
+      this.moveOn();
+      return true;
+    }
     if (!this.open) return false;
     const target = e.composedPath()[0];
     const typing = target instanceof Element && isTyping(target);

@@ -131,7 +131,11 @@ export function twins(root: Element): string[] {
 export function morph(old: Node, next: Node) {
   if (old === next) return;
   if (old.nodeType === Node.TEXT_NODE) {
-    if (old.nodeValue !== next.nodeValue) old.nodeValue = next.nodeValue;
+    const was = old.nodeValue ?? "";
+    const now = next.nodeValue ?? "";
+    // Text that only grows takes the new piece at its end: a selection in it holds (T-043).
+    if (now.length > was.length && now.startsWith(was)) (old as Text).appendData(now.slice(was.length));
+    else if (was !== now) old.nodeValue = now;
     return;
   }
   if (!(old instanceof Element) || !(next instanceof Element)) return;

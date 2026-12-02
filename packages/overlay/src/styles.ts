@@ -80,6 +80,8 @@ export const MOTION = {
   press: 80,
   /** The dock and the panel glide into a new anchor. */
   snap: 240,
+  /** The thread glides down to an ask that the person sent (T-043). */
+  glide: 240,
   /** The dock's tooltip fades and lifts in. */
   tip: 140,
   /** With reduced motion, the flash is a still outline for this long. */
@@ -314,6 +316,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .empty { display: flex; flex-direction: column; gap: 10px; padding: 18px 6px; color: var(--os-muted); font-size: 13px; line-height: 20px; }
 .empty p { margin: 0; }
 .empty .lead { color: var(--os-ink); font-weight: 600; }
+/* With no ask yet, the words sit in the middle of the body, so the tall panel does not read as blank (T-043). */
+.panel > .body > .empty { margin: auto 0; align-self: center; max-width: 300px; text-align: center; }
 .muted { color: var(--os-muted); }
 .note { margin: 0; font-size: 13px; line-height: 20px; color: var(--os-muted); }
 
@@ -384,6 +388,12 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   color: var(--os-ink); font: 11.5px/17px ${MONO}; white-space: pre-wrap; overflow-wrap: anywhere; }
 .buttons { display: flex; gap: 8px; }
 .buttons .grow { flex-grow: 1; }
+/* Export is as tall as the body, and the prompt shrinks to the room that is left, so the buttons stay in view (T-043). */
+.panel > .body > .view.export { flex: 1 1 0; min-height: 0; }
+.view.export > * { flex: 0 0 auto; }
+.view.export > .prompt { flex: 0 1 auto; min-height: 56px; max-height: none; }
+/* A panel too short for even that: the buttons stick to the bottom of the body, over the rest. */
+.view.export > .buttons { position: sticky; bottom: 0; z-index: 1; background: var(--os-panel); }
 
 /* Take bar */
 .takebar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--os-line);

@@ -22,6 +22,8 @@ const PAGE = `
 let o: Overlay | null = null;
 let fake: FakeOnsite;
 let hot: FakeHot;
+/** How long the fake server takes to answer an export, so a test can act while Export waits (T-043). */
+let exportWait = 0;
 
 async function mount(prefs?: Partial<Prefs>, initial?: ThreadState) {
   hot = new FakeHot();
@@ -31,7 +33,12 @@ async function mount(prefs?: Partial<Prefs>, initial?: ThreadState) {
     initial,
   );
   if (prefs) fake.prefs = { ...fake.prefs, ...prefs };
-  o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20 });
+  const answer = fakeFetch(fake);
+  const fetch: typeof answer = async (input, init) => {
+    if (String(input).includes("export")) await sleep(exportWait);
+    return answer(input, init);
+  };
+  o = new Overlay({ client: httpClient({ fetch }), hot, updateWait: 20 });
   // The prefs load once the hot context resolves.
   await sleep(30);
   return o;
@@ -59,6 +66,7 @@ beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   document.body.innerHTML = PAGE;
+  exportWait = 0;
 });
 afterEach(() => {
   o?.destroy();
@@ -118,6 +126,41 @@ describe("the menu on the Onsite button", () => {
     expect(o!.tab).toBe("changes");
     expect(menu().hidden).toBe(true);
     expect($("[data-panel]")).toBe(panel);
+  });
+
+  it("drops Export when the person presses Escape, a key or clicks while its prompt loads (T-043)", async () => {
+    await mount();
+    exportWait = 120;
+    o!.setOpen(true);
+    const panel = $("[data-panel]");
+    // Escape: the menu is closed already, so it only drops the Export. The panel stays on the thread.
+    $("[data-panel] [data-menu-button]")!.click();
+    item("Export")!.click();
+    expect(menu().hidden).toBe(true);
+    key("Escape", document.body);
+    await sleep(200);
+    expect(o!.tab).toBe("thread");
+    expect(o!.open).toBe(true);
+    expect($("[data-panel]")).toBe(panel);
+    // A click anywhere, and a key other than Shift, Control, Alt or Meta, do the same.
+    $("[data-panel] [data-menu-button]")!.click();
+    item("Export")!.click();
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+    await sleep(200);
+    expect(o!.tab).toBe("thread");
+    $("[data-panel] [data-menu-button]")!.click();
+    item("Export")!.click();
+    key("a", document.body);
+    await sleep(200);
+    expect(o!.tab).toBe("thread");
+    // Shift alone is no action: Export opens when its prompt is there.
+    $("[data-panel] [data-menu-button]")!.click();
+    item("Export")!.click();
+    key("Shift", document.body);
+    await until(() => o!.tab === "export");
+    expect($("[data-panel] .prompt")?.textContent).not.toBe("Building the prompt…");
+    // The Export view loads its prompt again a moment later: let that end before the overlay goes.
+    await sleep(400);
   });
 
   it("opens over the open panel; Escape closes only the menu, and closing the panel closes the menu (T-035)", async () => {
