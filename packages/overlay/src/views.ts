@@ -136,14 +136,14 @@ export function renderTip(): HTMLElement {
   );
 }
 
-/** The toast, if one shows. */
+/** The toast, if one shows. Its key is new for each toast, so a new toast slides in and a render keeps the one that shows. */
 export function renderToast(o: Overlay): HTMLElement | null {
   const t = o.toast;
   if (!t) return null;
   const undo = t.undo;
   return h(
     "div",
-    { class: `toast${undo ? "" : " plain"}`, role: "status" },
+    { class: `toast${undo ? "" : " plain"}`, role: "status", "data-key": t.id ?? null },
     h("span", null, t.text),
     undo ? h("button", { class: "btn ghost", type: "button", on: { click: () => void o.undo(undo) } }, "Undo") : null,
   );
@@ -175,6 +175,7 @@ export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
         )
       : null,
     view ? renderViewHead(o, view) : null,
+    // The body stays across renders and views, so the thread keeps its scroll (T-031).
     h(
       "div",
       { class: "body scroll", id: "os-view", role: view ? "region" : null, "aria-label": view || null },
@@ -292,7 +293,9 @@ function renderThread(o: Overlay): HTMLElement {
     if (e.who === "person") list.append(renderTurn(o, e, replies.get(`${e.id}:agent`), replies.get(`${e.id}:error`)));
     else if (asked.has(e.id)) continue;
     else if (e.who === "error")
-      list.append(h("div", { class: `system error${fresh(o, `x:${e.id}`)}` }, svg(ICONS.error), e.text));
+      list.append(
+        h("div", { class: `system error${fresh(o, `x:${e.id}`)}`, "data-key": `x:${e.id}` }, svg(ICONS.error), e.text),
+      );
     else list.append(renderChange(o, e, e.id === lastChange));
   }
   return list;
@@ -308,7 +311,7 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
   );
   const turn = h(
     "div",
-    { class: `turn${fresh(o, `t:${ask.id}`)}`, "data-run": ask.id },
+    { class: `turn${fresh(o, `t:${ask.id}`)}`, "data-run": ask.id, "data-key": `t:${ask.id}` },
     h("div", { class: "ask" }, ask.text, chips.length ? h("div", { class: "chips" }, chips) : null),
   );
   const stepList = (all: boolean) =>
@@ -386,13 +389,7 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
           class: "link",
           type: "button",
           "aria-expanded": String(opened),
-          on: {
-            click: () => {
-              if (opened) o.openSteps.delete(ask.id);
-              else o.openSteps.add(ask.id);
-              o.render();
-            },
-          },
+          on: { click: () => o.toggleSteps(ask.id) },
         },
         plural(steps.length, "step"),
       ),
@@ -415,7 +412,7 @@ function renderChange(o: Overlay, e: Entry, undoable: boolean): HTMLElement {
   const extra = e.text && !/^(Kept|Skipped|Undone)\.?$/.test(e.text) ? e.text : "";
   return h(
     "div",
-    { class: `system${fresh(o, `c:${e.id}`)}` },
+    { class: `system${fresh(o, `c:${e.id}`)}`, "data-key": `c:${e.id}` },
     svg(icon),
     h("span", null, changeLine(e)),
     e.undone ? h("span", null, "· undone") : null,
@@ -433,7 +430,7 @@ function renderChange(o: Overlay, e: Entry, undoable: boolean): HTMLElement {
 // ─── Changes ───────────────────────────────────────────────────────────
 
 function renderChanges(o: Overlay): HTMLElement {
-  const view = h("div", { class: "view" });
+  const view = h("div", { class: "view", "data-key": "changes" });
   const groups = (o.changes?.groups ?? []).filter((g) => g.files.length);
   const comments = openComments(o);
   if (!groups.length && !comments.length) {
@@ -626,7 +623,7 @@ function renderExport(o: Overlay): HTMLElement {
   const chosenComments = o.exportCommentsChosen();
   const view = h(
     "div",
-    { class: "view", style: "gap:12px" },
+    { class: "view", style: "gap:12px", "data-key": "export" },
     h(
       "p",
       { class: "note" },
@@ -929,7 +926,7 @@ interface IconButton {
  * can say why.
  */
 function iconButton(b: IconButton): HTMLButtonElement {
-  const el = h(
+  return h(
     "button",
     {
       class: `ib${b.cls ? ` ${b.cls}` : ""}`,
@@ -944,15 +941,15 @@ function iconButton(b: IconButton): HTMLButtonElement {
       "data-tip-key": b.hook,
       [b.hook]: "",
       on: {
-        click: () => {
-          if (el.getAttribute("aria-disabled") !== "true") b.click();
+        // The button on the page: a render may keep an older one, and typing updates its aria-disabled.
+        click: (e) => {
+          if ((e.currentTarget as Element).getAttribute("aria-disabled") !== "true") b.click();
         },
       },
     },
     svg(b.icon),
     b.extra,
   );
-  return el;
 }
 
 /**
@@ -1103,7 +1100,8 @@ function renderComposer(o: Overlay): HTMLElement {
   const row = h(
     "div",
     { class: "prow" },
-    h("label", { class: "field" }, ta),
+    // The overlay puts its one textarea in this slot, so a render never moves it (T-031).
+    h("label", { class: "field", "data-slot": "" }),
     h("div", { class: "tools" }, takes, pin, stop, send),
   );
   const chips = renderChips(o);
