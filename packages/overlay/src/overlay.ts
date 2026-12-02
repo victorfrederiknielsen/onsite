@@ -41,7 +41,9 @@ import {
   dockCenter,
   nearestAnchor,
   neighbour,
+  PANEL_H,
   PANEL_W,
+  panelHeight,
   rowOf,
   TIP_GAP,
   TIP_W,
@@ -99,7 +101,7 @@ const TIP_DELAY = 400;
 /** How long the window rests after a resize before the panel checks the person's targets again, in milliseconds. */
 const RESIZE_WAIT = 200;
 /** The panel's height for the target check, before the panel has a height of its own. */
-const PANEL_GUESS = 560;
+const PANEL_GUESS = PANEL_H;
 /** The composer's text grows to this height, in pixels, then it scrolls. */
 const TEXT_MAX = 120;
 
@@ -1287,7 +1289,10 @@ export class Overlay {
       el.style.bottom = b.bottom === undefined ? "" : `${b.bottom}px`;
       el.style.maxHeight = `${b.maxHeight}px`;
     };
-    beside(this.mover.querySelector<HTMLElement>(".panel"), PANEL_W);
+    const panel = this.mover.querySelector<HTMLElement>(".panel");
+    beside(panel, PANEL_W);
+    // One height for every view: the header stays in place while the thread grows or the view changes (T-035).
+    if (panel) panel.style.height = `${panelHeight(a, v)}px`;
     beside(this.tipEl, TIP_W, TIP_GAP);
     if (this.menu.open) beside(this.menu.el, MENU_W, TIP_GAP);
     this.question.place();

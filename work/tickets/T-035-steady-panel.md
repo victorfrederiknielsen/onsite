@@ -1,7 +1,7 @@
 ---
 id: T-035
 title: The open panel keeps its header in place
-status: backlog
+status: doing
 owner: agent
 adr:
 ---

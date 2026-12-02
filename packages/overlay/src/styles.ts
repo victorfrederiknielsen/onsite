@@ -268,7 +268,12 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* The grip is the header's empty space (T-029): it fills the row between the icons. */
 .grip { align-self: stretch; min-width: 24px; padding: 0; border: 0; border-radius: 6px;
   background: transparent; cursor: grab; flex: 1 1 auto; touch-action: none; }
-.body { flex: 1 1 auto; min-height: 220px; max-height: 420px; overflow-y: auto; padding: 14px; }
+/* The panel has one height (overlay.ts, place): the body takes the room that the other rows leave, and scrolls (T-035). */
+.panel > * { flex: 0 0 auto; }
+.panel > .body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 14px; }
+.panel > .body > * { flex: 0 0 auto; }
+/* A short thread sits at the bottom, by the composer. So when a run ends and its steps fold, the reply stays where it was. */
+.panel > .body > .thread { margin-top: auto; }
 .scroll { scrollbar-width: thin; scrollbar-color: var(--os-line) transparent; }
 .empty { display: flex; flex-direction: column; gap: 10px; padding: 18px 6px; color: var(--os-muted); font-size: 13px; line-height: 20px; }
 .empty p { margin: 0; }

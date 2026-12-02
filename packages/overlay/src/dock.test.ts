@@ -14,7 +14,9 @@ import {
   nearestAnchor,
   neighbour,
   overlap,
+  PANEL_H,
   PANEL_W,
+  panelHeight,
   TIP_GAP,
   TIP_W,
 } from "./dock.ts";
@@ -89,6 +91,17 @@ describe("the dock's anchors", () => {
     expect(panel("bottom-right").top + 500).toBe(v.h - EDGE - DOCK - 12);
     expect(panel("bottom-right").left + PANEL_W).toBe(v.w - EDGE);
     expect(panel("top-center").left).toBe((v.w - PANEL_W) / 2);
+  });
+
+  it("gives the panel one height, or the room the anchor leaves when that is less (T-035)", () => {
+    for (const a of ANCHORS) {
+      expect(panelHeight(a, { w: 1280, h: 860 }), a).toBe(PANEL_H);
+      // A short window: the panel fills the room beside the dock and stays inside the viewport.
+      const v = { w: 1280, h: 560 };
+      const h = panelHeight(a, v);
+      expect(h, a).toBe(v.h - EDGE - DOCK - 12 - EDGE);
+      expect(inside(besideRect(a, v, PANEL_W, h), v), a).toBe(true);
+    }
   });
 });
 
