@@ -894,6 +894,8 @@ export class PageLayer {
           type: "button",
           role: "menuitemradio",
           "aria-checked": String(id === current),
+          // By take, and Original by its group: the menu of another group never keeps this item (T-038).
+          "data-key": id ? `v-${id}` : `v-orig-${takes.join(",")}`,
           on: {
             click: (e) => {
               e.stopPropagation();

@@ -92,6 +92,33 @@ export function same(old: Node, next: Node): boolean {
   );
 }
 
+/** The elements that a person can focus or press. */
+const CONTROL = "button, input, select, textarea, a[href], [tabindex]";
+
+const named = (el: Element) => `${el.tagName.toLowerCase()}${firstClass(el) ? `.${firstClass(el)}` : ""}`;
+
+/**
+ * A check for tests (T-038): the sibling controls that a render can turn
+ * into one another. Two siblings with the same tag and first class and no
+ * key match each other (same). Then a render can keep the one that has
+ * the focus and give it the other's job, such as Send that becomes Stop.
+ * Only siblings that are a control or hold one count. Returns one line for
+ * each such sibling after the first, such as "div.tools > button.ib".
+ */
+export function twins(root: Element): string[] {
+  const out: string[] = [];
+  for (const parent of [root, ...root.querySelectorAll("*")]) {
+    const seen = new Set<string>();
+    for (const el of parent.children) {
+      if (el.hasAttribute(KEY) || !(el.matches(CONTROL) || el.querySelector(CONTROL))) continue;
+      const id = named(el);
+      if (seen.has(id)) out.push(`${named(parent)} > ${id}`);
+      seen.add(id);
+    }
+  }
+  return out;
+}
+
 /**
  * Makes a node on the page look like its newer version, and keeps the node.
  * Its text, attributes, children and h() handlers follow the newer version.
