@@ -1,11 +1,25 @@
 // The overlay's icons, as constant SVG markup from the design canvas.
 // Colours come from the --os-* tokens.
 
-const CORNERS = '<path d="M5 11V5h6"/><path d="M21 5h6v6"/><path d="M27 21v6h-6"/><path d="M11 27H5v-6"/>';
+/**
+ * The four corner brackets (T-039). Each one is a 12-unit dash of one path
+ * round the square, 96 units long from the middle of its left edge, and
+ * its offset puts it on its corner. The logo motion (logo.ts) moves a
+ * bracket with its dash offset.
+ */
+const CORNERS = [0, 1, 2, 3]
+  .map(
+    (i) => `<path d="M4 10V4H28V28H4Z" pathLength="96" stroke-dasharray="12 84" stroke-dashoffset="${-24 * i || 0}"/>`,
+  )
+  .join("");
 
-/** The Onsite mark: four selection corners around one dot. With `pulse`, the dot pulses (a run works). */
-export function mark(size: number, stroke: number, pulse = false): string {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true" style="overflow:visible"><g fill="none" stroke="var(--os-ink)" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round">${CORNERS}</g>${pulse ? '<circle class="dotpulse" cx="16" cy="16" r="4.5" fill="var(--os-mark)"/>' : ""}<circle cx="16" cy="16" r="4.5" fill="var(--os-mark)"/></svg>`;
+/**
+ * The Onsite mark: four selection corners around one dot. With `pulse`,
+ * the dot pulses (a run works). With `live`, it is a logo that the logo
+ * motion moves while a run works (logo.ts, logoMark).
+ */
+export function mark(size: number, stroke: number, pulse = false, live = false): string {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true" style="overflow:visible"${live ? ' data-logo="" data-key="logo"' : ""}><g fill="none" stroke="var(--os-ink)" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round">${CORNERS}</g>${pulse ? '<circle class="dotpulse" cx="16" cy="16" r="4.5" fill="var(--os-mark)"/>' : ""}<circle cx="16" cy="16" r="4.5" fill="var(--os-mark)"/></svg>`;
 }
 
 const icon = (body: string, size = 14, extra = "") =>

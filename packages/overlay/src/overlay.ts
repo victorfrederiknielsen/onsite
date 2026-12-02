@@ -16,6 +16,7 @@ import type {
   ExportResponse,
   FlashEvent,
   Marks,
+  MotionPref,
   OptionValue,
   Prefs,
   RunId,
@@ -24,6 +25,7 @@ import type {
   TakeId,
   TakeView,
   ThreadState,
+  WorkingLogo,
 } from "@onsite/core";
 import { MAX_QUEUE, MAX_TAKES, SRC_ATTR } from "@onsite/core";
 import { type Base, pickBase } from "./base.ts";
@@ -50,7 +52,7 @@ import {
   TIP_W,
   type Viewport,
 } from "./dock.ts";
-import { altKey, ENTRANCE, frame, h, morphChildren, reducedMotion, sleep } from "./dom.ts";
+import { altKey, ENTRANCE, frame, h, morphChildren, reducedMotion, setMotion, sleep } from "./dom.ts";
 import {
   addMarks,
   anyReady,
@@ -73,11 +75,13 @@ import {
   stampedBelow,
   stampPlace,
 } from "./layer.ts";
+import { LogoMotion, motionFrom, workingFrom } from "./logo.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
+import { DockPill } from "./pill.ts";
 import { Question } from "./question.ts";
 import { quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
-import { css, MOTION } from "./styles.ts";
+import { css, MOTION, reducedCss } from "./styles.ts";
 import { IconTip } from "./tooltip.ts";
 import { NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
 import { changeLine, plural, queuedTag, staleQuestion, staleToast, takeName } from "./words.ts";
@@ -95,7 +99,18 @@ export interface MountOptions {
   hot?: HotLike | null | Promise<HotLike | null>;
   /** How long to wait for Vite's update before a flash goes ahead anyway. */
   updateWait?: number;
+  /** How long a toast shows, in milliseconds. Default: TOAST_MS. */
+  toastMs?: number;
 }
+
+/** How long a toast shows, in milliseconds. */
+export const TOAST_MS = 4000;
+/**
+ * A toast that the pointer or the focus held past its time goes this long
+ * after they leave it, in milliseconds; a toast with a shorter time, after
+ * that time.
+ */
+const TOAST_AFTER = 1000;
 
 /** The longest press of Alt that counts as a tap, in milliseconds. */
 const TAP_MS = 250;
@@ -181,6 +196,8 @@ const local = {
 export class Overlay {
   readonly host: HTMLElement;
   readonly shadow: ShadowRoot;
+  /** The style element of reduced motion's still fallbacks: on while reducedMotion() is true (T-039). */
+  private readonly reducedStyle: HTMLStyleElement;
   readonly ui: HTMLElement;
   readonly layer: PageLayer;
   readonly client: Client;
@@ -200,6 +217,10 @@ export class Overlay {
   takes = 1;
   /** The design base for new asks (Prefs.designBase); undefined for Off (T-027). */
   designBase: DesignBase | undefined = undefined;
+  /** How the logo moves while a run works (Prefs.working, T-039). The tab keeps it too, for the first render. */
+  working: WorkingLogo = workingFrom(store.get("working"));
+  /** The Motion setting (Prefs.motion, T-039): reducedMotion() and `data-motion` follow it. The tab keeps it too. */
+  motion: MotionPref = motionFrom(store.get("motion"));
 
   // The person's state in this tab.
   open = store.get("open") === "1";
@@ -224,7 +245,11 @@ export class Overlay {
   exportComments: CommentId[] | null = null;
   exportOut: ExportResponse | null = null;
   copied = false;
-  /** The toast that shows. Each toast has a new id, so a new one slides in and a render keeps the one that shows. */
+  /**
+   * The toast that shows. Each toast has a new id. With the icon, the dock
+   * grows into a pill that holds it (T-037, pill.ts); a new toast gives the
+   * pill its words. With the icon hidden, it slides in at the bottom centre.
+   */
   toast: { text: string; undo?: ChangeId; id?: number } | null = null;
   /** The person's anchor for the dock and the panel, kept in prefs. */
   saved: DockAnchor = anchorFrom(store.get("dock"));
@@ -282,8 +307,12 @@ export class Overlay {
   readonly mover: HTMLElement;
   /** The quiet ring at the anchor that a drag will snap to. */
   readonly hint: HTMLElement;
-  /** Holds the toast and the take menu, which stay in place when the dock moves. */
+  /** Holds the toast while the icon is hidden. */
   readonly extras: HTMLElement;
+  /** The toast's pill at the dock (T-037). */
+  readonly pill: DockPill;
+  /** The logo's motion while a run works (T-039). */
+  readonly logo: LogoMotion;
   /** The dock's tooltip lives across renders. */
   readonly tipEl: HTMLElement;
   /** The menu on the Onsite button (menu.ts). */
@@ -328,6 +357,11 @@ export class Overlay {
   private altDownAt = 0;
   private lastTapAt = 0;
   private toastTimer = 0;
+  private readonly toastMs: number;
+  /** When the toast's time is over (Date.now). */
+  private toastDue = 0;
+  /** The pointer or the focus is on the toast: it stays until they leave. */
+  private readonly toastHeld = { pointer: false, focus: false };
   private copyTimer = 0;
   private changesTimer = 0;
   private exportTimer = 0;
@@ -342,6 +376,7 @@ export class Overlay {
   constructor(opts: MountOptions = {}) {
     this.client = opts.client ?? httpClient();
     this.updateWait = opts.updateWait ?? 1000;
+    this.toastMs = opts.toastMs ?? TOAST_MS;
     this.host = document.createElement(HOST_TAG);
     this.host.setAttribute("data-onsite-overlay", "");
     // The host itself takes no room. It sits at the document's top-left corner, so the page
@@ -350,7 +385,9 @@ export class Overlay {
     this.host.style.cssText =
       "position:absolute;top:0;left:0;width:0;height:0;margin:0;padding:0;border:0;z-index:2147483647;display:block;overflow-anchor:none;";
     this.shadow = this.host.attachShadow({ mode: "open" });
-    this.shadow.append(h("style", null, css));
+    // The still fallbacks follow the Motion setting: render turns them on and off (T-039).
+    this.reducedStyle = h("style", { "data-reduced": "", media: "not all" }, reducedCss);
+    this.shadow.append(h("style", null, css), this.reducedStyle);
     this.layer = new PageLayer(this.host, () => this.layerState(), {
       show: (t, run) => this.show(t, run),
       hideTakes: (takes) => void this.hideTakes(takes),
@@ -398,6 +435,30 @@ export class Overlay {
     this.quickBox = h("div", { "data-quickbox": "" });
     this.hint = h("div", { class: "snaphint", hidden: true, "aria-hidden": "true", "data-snaphint": "" });
     this.extras = h("div", null);
+    // The pointer or the focus on the toast keeps it (T-037). The pill has the same hold for the focus (pill.ts).
+    this.extras.addEventListener("pointerenter", () => this.holdToast("pointer", true));
+    this.extras.addEventListener("pointerleave", () => this.holdToast("pointer", false));
+    this.extras.addEventListener("focusin", () => this.holdToast("focus", true));
+    this.extras.addEventListener("focusout", () => this.holdToast("focus", false));
+    // The pill and the dock, its logo, are one shape: the pointer on either keeps the toast. A move between them is no leave.
+    const onPill = (t: EventTarget | null) => t instanceof Element && t.closest(".dock, .dockpill") !== null;
+    this.mover.addEventListener("pointerover", (e) => {
+      if (onPill(e.target)) this.holdToast("pointer", true);
+    });
+    this.mover.addEventListener("pointerout", (e) => {
+      if (onPill(e.target) && !onPill(e.relatedTarget)) this.holdToast("pointer", false);
+    });
+    this.pill = new DockPill(this.mover, {
+      hold: (kind, on) => this.holdToast(kind, on),
+      // The pill goes with the focus in it: the focus goes to the dock, and its tooltip stays away.
+      refocus: () => {
+        this.refocusing = true;
+        this.mover.querySelector<HTMLElement>("[data-dock]")?.focus({ preventScroll: true });
+        this.refocusing = false;
+      },
+    });
+    this.logo = new LogoMotion(this.shadow);
+    setMotion(this.motion);
     this.tipEl = renderTip();
     this.menu = new SettingsMenu(this);
     this.question = new Question(this.shadow, viewport);
@@ -473,6 +534,7 @@ export class Overlay {
       this.model = prefs.model || undefined;
       this.takes = clampTakes(prefs.takes);
       this.designBase = prefs.designBase || undefined;
+      this.keepMotion(prefs);
       // The composer starts at the default, unless the person changed it already.
       if (this.count === 1) this.count = this.takes;
       const dock = anchorFrom(prefs.dock);
@@ -645,6 +707,15 @@ export class Overlay {
       if (this.layer.busy()) this.layer.schedule();
     }, 500);
     this.cleanups.push(() => clearInterval(t));
+    // With Motion at System, a change of the system's setting applies at once (T-039).
+    try {
+      const mql = matchMedia("(prefers-reduced-motion: reduce)");
+      const change = () => this.render();
+      mql.addEventListener("change", change);
+      this.cleanups.push(() => mql.removeEventListener("change", change));
+    } catch {
+      // No matchMedia: the next render reads the setting.
+    }
   }
 
   private picking(e: MouseEvent): boolean {
@@ -1114,7 +1185,47 @@ export class Overlay {
     this.model = out.model || undefined;
     this.takes = clampTakes(out.takes);
     this.designBase = out.designBase || undefined;
+    this.keepMotion(out);
     return out;
+  }
+
+  /** Takes the working animation and the Motion setting from the prefs, and keeps them in the tab for the first render. */
+  private keepMotion(p: Prefs) {
+    this.working = workingFrom(p.working);
+    this.motion = motionFrom(p.motion);
+    setMotion(this.motion);
+    store.set("working", this.working === "hops" ? null : this.working);
+    store.set("motion", this.motion === "system" ? null : this.motion);
+  }
+
+  /** Sets how the logo moves while a run works: Corner hops, Relay or Pulse (T-039). */
+  async setWorking(next: WorkingLogo) {
+    const before = this.working;
+    this.working = next;
+    this.render();
+    try {
+      await this.savePrefs({ working: next });
+    } catch (e) {
+      this.working = before;
+      this.showToast(`Could not keep the working animation: ${(e as Error).message}`);
+    }
+    this.render();
+  }
+
+  /** Sets the overlay's motion: System, Full or Reduced (T-039). It applies at once, everywhere in the overlay. */
+  async setMotionPref(next: MotionPref) {
+    const before = this.motion;
+    this.motion = next;
+    setMotion(next);
+    this.render();
+    try {
+      await this.savePrefs({ motion: next });
+    } catch (e) {
+      this.motion = before;
+      setMotion(before);
+      this.showToast(`Could not keep the motion: ${(e as Error).message}`);
+    }
+    this.render();
   }
 
   /** Hides or shows the dock. The first hide says how to open Onsite again. */
@@ -1232,6 +1343,8 @@ export class Overlay {
       this.setTip(false);
       this.menu.close();
       this.mover.classList.add("dragging");
+      // The toast's pill folds at once (T-037). After the snap, a toast that still shows grows again at the new place.
+      this.dropPill();
     }
     e.preventDefault();
     // The dock and the panel follow the pointer directly, with no transition.
@@ -1283,6 +1396,8 @@ export class Overlay {
    * "back" do not. Under reduced motion they jump.
    */
   private snapTo(next: DockAnchor, why: "person" | "avoid" | "back") {
+    // The toast's pill does not glide with the dock: it goes at once, and grows again at the new anchor (T-037).
+    if (next !== this.anchor) this.dropPill();
     const els = [...this.mover.querySelectorAll<HTMLElement>(".dock, .panel")];
     const before = els.map((el) => el.getBoundingClientRect());
     if (why === "person" && next !== this.saved) {
@@ -1426,6 +1541,8 @@ export class Overlay {
     beside(panel, PANEL_W);
     // One height for every view: the header stays in place while the thread grows or the view changes (T-035).
     if (panel) panel.style.height = `${panelHeight(a, v)}px`;
+    // The toast's pill grows along the dock's row and stops at the open panel's edge (T-037).
+    if (this.pill.shows) this.pill.place(a, v, panel ? this.panelBox() : null);
     beside(this.tipEl, TIP_W, TIP_GAP);
     if (this.menu.open) {
       // With the panel open, the menu opens over it, under its ⋯ button, and the panel stays open (T-035).
@@ -1485,10 +1602,10 @@ export class Overlay {
     this.setTip(true);
   }
 
-  /** Shows or hides the dock's tooltip. It never shows while the panel is open or during a drag. */
+  /** Shows or hides the dock's tooltip. It never shows while the panel is open, during a drag, or over the toast's pill. */
   setTip(on: boolean) {
     clearTimeout(this.tipTimer);
-    const show = on && !this.open && !this.menu.open && !this.hidden && !this.drag?.moved;
+    const show = on && !this.open && !this.menu.open && !this.hidden && !this.drag?.moved && !this.pill.shows;
     if (this.tip === show) return;
     this.tip = show;
     this.tipEl.hidden = !show;
@@ -1942,7 +2059,7 @@ export class Overlay {
   async undo(change: ChangeId) {
     if (this.busy) return;
     this.busy = "undo";
-    this.toast = null;
+    this.endToast();
     this.render();
     try {
       const out = await this.client.call("POST undo", { change });
@@ -2175,16 +2292,60 @@ export class Overlay {
 
   // ─── Toasts ──────────────────────────────────────────────────────────
 
-  /** One toast at a time, bottom centre, for 4 s. */
+  /**
+   * One toast at a time, for 4 s (TOAST_MS). The dock grows into a pill
+   * that holds it (T-037); with the icon hidden, it shows at the bottom
+   * centre. While the pointer or the focus is on it, it stays.
+   */
   showToast(text: string, undo?: ChangeId) {
-    clearTimeout(this.toastTimer);
     const id = ++this.toastId;
     this.toast = undo ? { text, undo, id } : { text, id };
-    this.toastTimer = window.setTimeout(() => {
-      this.toast = null;
-      this.render();
-    }, 4000);
+    this.toastDue = Date.now() + this.toastMs;
+    this.armToast(this.toastMs);
     this.render();
+  }
+
+  /** Takes the toast away after `ms`, unless the pointer or the focus is on it then: it goes after they leave. */
+  private armToast(ms: number) {
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => {
+      if (this.toastHeld.pointer || this.toastHeld.focus) return;
+      this.endToast();
+      this.render();
+    }, ms);
+  }
+
+  /**
+   * The pointer or the focus came onto the toast, or left it. The pointer
+   * on the dock counts too: the pill's logo is the dock. When both have
+   * left, the toast goes at the end of its time, and not sooner than
+   * TOAST_AFTER from now.
+   */
+  holdToast(kind: "pointer" | "focus", on: boolean) {
+    this.toastHeld[kind] = on;
+    if (on || !this.toast || this.toastHeld.pointer || this.toastHeld.focus) return;
+    this.armToast(Math.max(this.toastDue - Date.now(), Math.min(TOAST_AFTER, this.toastMs)));
+  }
+
+  /**
+   * The toast goes: a render folds its pill. The pointer may still be on
+   * the pill while it folds, and a new toast takes the same pill: so the
+   * hold ends when the pill goes (pill.ts, drop). The toast at the bottom
+   * centre goes at once, and its hold with it.
+   */
+  private endToast() {
+    clearTimeout(this.toastTimer);
+    this.toast = null;
+    if (this.pill.shows) return;
+    this.toastHeld.pointer = false;
+    this.toastHeld.focus = false;
+  }
+
+  /** Takes the toast's pill away at once. A toast that still shows grows a new pill at the next render. */
+  private dropPill() {
+    if (!this.pill.shows) return;
+    this.pill.drop();
+    this.stale = true;
   }
 
   // ─── Rendering ───────────────────────────────────────────────────────
@@ -2224,15 +2385,25 @@ export class Overlay {
    */
   render() {
     this.host.dataset.scheme = this.panelScheme();
-    this.host.dataset.motion = reducedMotion() ? "reduce" : "full";
+    const reduced = reducedMotion();
+    this.host.dataset.motion = reduced ? "reduce" : "full";
+    const media = reduced ? "all" : "not all";
+    if (this.reducedStyle.media !== media) this.reducedStyle.media = media;
+    // The logo moves while a run works, and settles on its corners when the run ends (T-039).
+    this.logo.update(Boolean(this.thread.running), this.working, reduced);
+    // With the icon hidden, the toast shows at the bottom centre, as before T-037.
+    if (this.hidden && this.pill.shows) this.pill.drop();
     if (this.drag || this.snapTimer) this.stale = true;
     else this.renderMover();
     this.renderQuick();
     this.iconTip.refresh();
-    const toast = renderToast(this);
+    const toast = this.hidden ? renderToast(this) : null;
     morphChildren(this.extras, toast ? [toast] : []);
+    if (this.pill.shows) this.setTip(false);
     this.place();
     this.layer.draw();
+    // A new logo takes the brackets' place at once, not one frame later.
+    this.logo.paint();
     this.goBack();
   }
 
@@ -2266,11 +2437,15 @@ export class Overlay {
       active === this.textarea
         ? "textarea"
         : tipKey
-          ? `[data-tip-key="${tipKey}"]`
+          ? `[data-tip-key="${CSS.escape(tipKey)}"]`
           : (handles.find((sel) => active?.matches(sel) && this.mover.contains(active)) ?? "");
+    // A control of the panel that a render drops, with no like: the focus goes to the textarea (T-038).
+    const inPanel = Boolean(active && before?.contains(active));
     const { selectionStart, selectionEnd } = this.textarea;
     const dock = this.hidden ? [] : renderDock(this);
-    morphChildren(this.mover, [...dock, this.open ? renderPanel(this, opening) : this.tipEl]);
+    // The toast's pill lies under the dock (T-037). It stays one element while it grows, shows and folds.
+    const pill = this.hidden ? null : this.pill.sync(this.toast ? renderToast(this) : null);
+    morphChildren(this.mover, [...(pill ? [pill] : []), ...dock, this.open ? renderPanel(this, opening) : this.tipEl]);
     const panel = this.mover.querySelector<HTMLElement>(".panel");
     this.slotText(panel);
     // A new panel gets its place and width first: the scroll and the text's height depend on its width.
@@ -2280,10 +2455,13 @@ export class Overlay {
     } else if (focused === "textarea" && this.textarea.isConnected) {
       this.textarea.focus({ preventScroll: true });
       this.textarea.setSelectionRange(selectionStart, selectionEnd);
-    } else if (focused) {
-      // Not a new focus: the tooltip keeps the state it had.
+    } else if (focused || inPanel) {
+      // Not a new focus: the tooltip keeps the state it had. Keys keep a
+      // button that does something else from taking the focus: after Send
+      // it goes to Queue, never to Stop. It never falls out of the panel.
       this.refocusing = true;
-      this.mover.querySelector<HTMLElement>(focused)?.focus({ preventScroll: true });
+      const like = focused ? this.mover.querySelector<HTMLElement>(focused) : null;
+      (like ?? (inPanel && panel?.contains(this.textarea) ? this.textarea : null))?.focus({ preventScroll: true });
       this.refocusing = false;
     }
     const next = panel?.querySelector<HTMLElement>(".body");
@@ -2311,6 +2489,7 @@ export class Overlay {
     const active = this.shadow.activeElement;
     const focused = active === this.textarea;
     const tipKey = active instanceof HTMLElement && this.quickBox.contains(active) ? active.dataset.tipKey : undefined;
+    const inCard = Boolean(active && this.quickBox.contains(active));
     const { selectionStart, selectionEnd } = this.textarea;
     morphChildren(this.quickBox, [renderQuick(this, !this.quickWas)]);
     this.quickWas = true;
@@ -2323,8 +2502,10 @@ export class Overlay {
     } else if (focused) {
       this.textarea.focus({ preventScroll: true });
       this.textarea.setSelectionRange(selectionStart, selectionEnd);
-    } else if (tipKey) {
-      this.quickBox.querySelector<HTMLElement>(`[data-tip-key="${tipKey}"]`)?.focus({ preventScroll: true });
+    } else if (inCard) {
+      // As in the panel (renderMover): the focus goes to the button's like, else to the textarea (T-038).
+      const like = tipKey ? card.querySelector<HTMLElement>(`[data-tip-key="${CSS.escape(tipKey)}"]`) : null;
+      (like ?? (card.contains(this.textarea) ? this.textarea : null))?.focus({ preventScroll: true });
     }
     this.fitText();
     this.placeQuick();
@@ -2366,6 +2547,9 @@ export class Overlay {
     this.question.close(false);
     for (const c of this.cleanups) c();
     this.stopScheme();
+    this.pill.drop();
+    this.logo.stop();
+    setMotion("system");
     clearTimeout(this.toastTimer);
     clearTimeout(this.changesTimer);
     clearTimeout(this.exportTimer);

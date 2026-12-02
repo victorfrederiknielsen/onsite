@@ -17,7 +17,10 @@ import {
   overPanel,
   PANEL_H,
   PANEL_W,
+  type PillBox,
   panelHeight,
+  pillBox,
+  pillSide,
   TIP_GAP,
   TIP_W,
 } from "./dock.ts";
@@ -173,5 +176,86 @@ describe("the panel keeps off the person's targets", () => {
     expect(choice).not.toMatch(/left/);
     const score = (a: DockAnchor) => at(a).reduce((n, b) => n + overlap(b, big) + overlap(b, left), 0);
     for (const a of ANCHORS) expect(score(choice)).toBeLessThanOrEqual(score(a));
+  });
+});
+
+describe("the toast's pill (T-037)", () => {
+  const v = { w: 1280, h: 800 };
+  /** The dock's end that the pill keeps: the right edge for a pill that grows left, the left edge otherwise. */
+  const end = (b: PillBox) => (b.side === "left" ? b.left + b.width : b.left);
+
+  it("grows away from the nearest screen edge, and keeps the dock's end in place", () => {
+    const sides = Object.fromEntries(ANCHORS.map((a) => [a, pillSide(a)]));
+    expect(sides).toEqual({
+      "top-left": "right",
+      "top-center": "right",
+      "top-right": "left",
+      "bottom-left": "right",
+      "bottom-center": "right",
+      "bottom-right": "left",
+    });
+    for (const a of ANCHORS) {
+      const dock = dockBox(a, v);
+      const b = pillBox(a, v, 300);
+      expect(b.side, a).toBe(pillSide(a));
+      expect(end(b), a).toBe(b.side === "left" ? dock.left + DOCK : dock.left);
+      // One line: the dock's height, on the dock's row.
+      expect(b, a).toMatchObject({ top: dock.top, height: DOCK, width: 300 });
+    }
+    expect(pillBox("bottom-right", v, 300)).toEqual({
+      side: "left",
+      left: 1256 - 300,
+      top: 728,
+      width: 300,
+      height: 48,
+    });
+  });
+
+  it("is never narrower than the dock, and never wider than the room to the viewport's edge gap", () => {
+    for (const w of VIEWS) {
+      for (const a of ANCHORS) {
+        expect(pillBox(a, w, 10).width, a).toBe(DOCK);
+        const b = pillBox(a, w, 5000);
+        expect(inside(b, w), `${a} in ${w.w}x${w.h}`).toBe(true);
+        expect(b.left, a).toBeGreaterThanOrEqual(EDGE);
+        expect(b.left + b.width, a).toBeLessThanOrEqual(w.w - EDGE);
+        expect(b.width, a).toBeLessThanOrEqual(w.w - 2 * EDGE);
+      }
+    }
+    // At a right or left anchor the pill can take the viewport's width less the edge gaps.
+    expect(pillBox("bottom-right", v, 5000).width).toBe(v.w - 2 * EDGE);
+    expect(pillBox("top-left", v, 5000).width).toBe(v.w - 2 * EDGE);
+    // At the centre it grows to the right, up to the right edge gap.
+    expect(pillBox("bottom-center", v, 5000)).toMatchObject({ left: dockBox("bottom-center", v).left, width: 640 });
+  });
+
+  it("grows taller for two lines, centred on the dock, and stays inside the viewport", () => {
+    const dock = dockBox("bottom-right", v);
+    expect(pillBox("bottom-right", v, 800, 56)).toMatchObject({ top: dock.top - 4, height: 56 });
+    // An odd height rounds up to an even one, so the pill's edges stay on whole pixels.
+    expect(pillBox("bottom-right", v, 800, 55).height).toBe(56);
+    for (const w of VIEWS) for (const a of ANCHORS) expect(inside(pillBox(a, w, 5000, 5000), w), a).toBe(true);
+  });
+
+  it("never covers the open panel: it stops at the panel's edge", () => {
+    for (const w of VIEWS) {
+      for (const a of ANCHORS) {
+        // The panel above or below the dock: a tall pill grows no further than the gap to it.
+        const panel = besideRect(a, w, PANEL_W, panelHeight(a, w));
+        const b = pillBox(a, w, 5000, 200, panel);
+        expect(overlap(b, panel), `${a} in ${w.w}x${w.h}`).toBe(0);
+        expect(b.height, a).toBeGreaterThanOrEqual(DOCK);
+        // One line still grows along the dock's row.
+        expect(pillBox(a, w, 5000, DOCK, panel).width, a).toBe(pillBox(a, w, 5000).width);
+      }
+    }
+    // A panel on the dock's row: the pill stops at its edge.
+    const beside = { left: 600, top: 500, width: 400, height: 300 };
+    const b = pillBox("bottom-right", v, 5000, DOCK, beside);
+    expect(b.left).toBe(1000);
+    expect(overlap(b, beside)).toBe(0);
+    expect(pillBox("bottom-left", v, 5000, DOCK, beside)).toMatchObject({ left: EDGE, width: 600 - EDGE });
+    // A panel that reaches the dock leaves the pill the dock's size.
+    expect(pillBox("bottom-right", v, 5000, DOCK, { ...beside, width: 1240 - 600 }).width).toBe(DOCK);
   });
 });

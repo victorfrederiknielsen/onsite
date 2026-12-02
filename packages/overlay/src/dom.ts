@@ -3,6 +3,8 @@
 // and morph() makes the tree on the page look like it, so the nodes that
 // stay keep their focus, selection, scroll and animations (T-031).
 
+import type { MotionPref } from "@onsite/core";
+
 export type Child = Node | string | number | null | undefined | false | Child[];
 
 type Handler = (e: Event) => void;
@@ -90,6 +92,33 @@ export function same(old: Node, next: Node): boolean {
     old.getAttribute(KEY) === next.getAttribute(KEY) &&
     firstClass(old) === firstClass(next)
   );
+}
+
+/** The elements that a person can focus or press. */
+const CONTROL = "button, input, select, textarea, a[href], [tabindex]";
+
+const named = (el: Element) => `${el.tagName.toLowerCase()}${firstClass(el) ? `.${firstClass(el)}` : ""}`;
+
+/**
+ * A check for tests (T-038): the sibling controls that a render can turn
+ * into one another. Two siblings with the same tag and first class and no
+ * key match each other (same). Then a render can keep the one that has
+ * the focus and give it the other's job, such as Send that becomes Stop.
+ * Only siblings that are a control or hold one count. Returns one line for
+ * each such sibling after the first, such as "div.tools > button.ib".
+ */
+export function twins(root: Element): string[] {
+  const out: string[] = [];
+  for (const parent of [root, ...root.querySelectorAll("*")]) {
+    const seen = new Set<string>();
+    for (const el of parent.children) {
+      if (el.hasAttribute(KEY) || !(el.matches(CONTROL) || el.querySelector(CONTROL))) continue;
+      const id = named(el);
+      if (seen.has(id)) out.push(`${named(parent)} > ${id}`);
+      seen.add(id);
+    }
+  }
+  return out;
 }
 
 /**
@@ -201,8 +230,21 @@ export const frame = () => new Promise<void>((ok) => requestAnimationFrame(() =>
 /** Waits ms milliseconds. */
 export const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
-/** True when the person asked the system for less motion. */
+/** The person's Motion setting (T-039). The overlay sets it from the prefs. */
+let motion: MotionPref = "system";
+
+/** Sets the person's Motion setting: System, Full or Reduced (T-039). */
+export function setMotion(m: MotionPref) {
+  motion = m;
+}
+
+/**
+ * True when the overlay moves less: the person chose Reduced in Settings,
+ * or chose System (the default) and asked the system for less motion.
+ */
 export function reducedMotion(): boolean {
+  if (motion === "reduce") return true;
+  if (motion === "full") return false;
   try {
     return matchMedia("(prefers-reduced-motion: reduce)").matches;
   } catch {

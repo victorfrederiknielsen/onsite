@@ -10,6 +10,7 @@ import { baseWords } from "./base.ts";
 import { altKey, h, isMac, svg } from "./dom.ts";
 import { actTake, anyReady, chosenTake, showingOf, showsOriginal, type TakeTag, takeTags } from "./frames.ts";
 import { BAR_ICONS, ICONS, mark } from "./icons.ts";
+import { logoMark } from "./logo.ts";
 import type { Overlay } from "./overlay.ts";
 import { renderReply } from "./text.ts";
 import {
@@ -74,7 +75,8 @@ export function renderDock(o: Overlay): HTMLElement[] {
         blur: () => o.setTip(false),
       },
     },
-    svg(mark(26, 2.8, running)),
+    // While a run works, the logo's brackets move round it, or its dot pulses (T-039, logo.ts).
+    logoMark(26, 2.8, o.logo.pulse),
     // While a run works, the badge counts the runs that work and wait; after it, the takes to keep or skip.
     running && queued
       ? h("span", { class: "badge", "aria-hidden": "true", title: `1 working, ${queued} waiting` }, String(queued + 1))
@@ -96,7 +98,9 @@ function renderMenuButton(o: Overlay, cls: "dockmore" | "ib"): HTMLElement {
       "aria-haspopup": "menu",
       "aria-expanded": String(o.menu.open),
       "data-menu-button": "",
-      ...(cls === "dockmore" ? { "data-dockmore": "" } : { "data-tip": "Menu", "data-tip-key": "data-menu-button" }),
+      ...(cls === "dockmore"
+        ? { "data-dockmore": "" }
+        : { "data-tip": "Menu", "data-key": "menu", "data-tip-key": "data-menu-button" }),
       on: {
         click: (e) => {
           e.stopPropagation();
@@ -136,7 +140,13 @@ export function renderTip(): HTMLElement {
   );
 }
 
-/** The toast, if one shows. Its key is new for each toast, so a new toast slides in and a render keeps the one that shows. */
+/**
+ * The toast, if one shows: its words and Undo. They go in the dock's pill
+ * (T-037, pill.ts), or at the bottom centre while the icon is hidden. Its
+ * key is new for each toast, so a render keeps the one that shows and new
+ * words fade in. The whole text stays in it for screen readers, also when
+ * the pill shows only two lines.
+ */
 export function renderToast(o: Overlay): HTMLElement | null {
   const t = o.toast;
   if (!t) return null;
@@ -207,6 +217,7 @@ function renderHead(o: Overlay): HTMLElement {
       icon: ICONS.select,
       pressed: o.mode === "select",
       hook: "data-select",
+      key: "select",
       click: () => o.setMode(o.mode === "select" ? "idle" : "select"),
     }),
     iconButton({
@@ -216,6 +227,7 @@ function renderHead(o: Overlay): HTMLElement {
       icon: ICONS.alt,
       pressed: o.alt !== "off",
       hook: "data-changes",
+      key: "changes",
       click: () => o.toggleAltView(),
     }),
     h("button", {
@@ -230,6 +242,7 @@ function renderHead(o: Overlay): HTMLElement {
       tip: "Close",
       icon: ICONS.close,
       hook: "data-close",
+      key: "close",
       click: () => o.setOpen(false),
     }),
   );
@@ -245,6 +258,7 @@ function renderViewHead(o: Overlay, title: string): HTMLElement {
       keys: ["Esc"],
       icon: ICONS.back,
       hook: "data-back",
+      key: "back",
       click: () => {
         o.setTab("thread");
         o.textarea.focus();
@@ -359,6 +373,8 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
         {
           class: "link",
           type: "button",
+          // Cancel and "N steps" share a place: the keys keep them two nodes.
+          "data-key": "cancel",
           "data-cancel": ask.id,
           on: { click: () => void o.cancel(ask.id) },
         },
@@ -389,6 +405,7 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
           class: "link",
           type: "button",
           "aria-expanded": String(opened),
+          "data-key": "steps",
           on: { click: () => o.toggleSteps(ask.id) },
         },
         plural(steps.length, "step"),
@@ -443,11 +460,12 @@ function renderChanges(o: Overlay): HTMLElement {
     );
     return view;
   }
+  // Each group, file and comment has a key: when one goes, the next does not take its place and its focus (T-038).
   for (const g of groups) {
     view.append(
       h(
         "section",
-        { class: "group" },
+        { class: "group", "data-key": `g-${g.kind}` },
         h("h3", null, KIND_TITLE[g.kind]),
         g.files.map((f) => renderFile(o, f)),
       ),
@@ -457,7 +475,7 @@ function renderChanges(o: Overlay): HTMLElement {
     view.append(
       h(
         "section",
-        { class: "group" },
+        { class: "group", "data-key": "g-comments" },
         h("h3", null, "Comments"),
         comments.map((c) => {
           const no = commentNo(o, c.id);
@@ -465,7 +483,7 @@ function renderChanges(o: Overlay): HTMLElement {
           const on = c.take ? ` · on ${nameIn(o, c.take)}` : "";
           return h(
             "div",
-            { class: "card" },
+            { class: "card", "data-key": `m-${c.id}` },
             h(
               "div",
               { class: "comment" },
@@ -480,12 +498,17 @@ function renderChanges(o: Overlay): HTMLElement {
                   { class: "actions" },
                   h(
                     "button",
-                    { class: "link", type: "button", on: { click: () => o.chooseComment(c.id) } },
+                    { class: "link", type: "button", "data-key": "choose", on: { click: () => o.chooseComment(c.id) } },
                     chosen ? "Leave out of the ask" : "Add to the ask",
                   ),
                   h(
                     "button",
-                    { class: "link", type: "button", on: { click: () => void o.resolve(c.id, true) } },
+                    {
+                      class: "link",
+                      type: "button",
+                      "data-key": "resolve",
+                      on: { click: () => void o.resolve(c.id, true) },
+                    },
                     "Resolve",
                   ),
                 ),
@@ -505,7 +528,7 @@ function renderFile(o: Overlay, f: ChangedFile): HTMLElement {
   const removed = f.takes.reduce((n, t) => Math.max(n, t.removed), 0);
   const card = h(
     "div",
-    { class: "card" },
+    { class: "card", "data-key": `f-${f.path}` },
     h(
       "button",
       {
@@ -546,7 +569,7 @@ function renderFile(o: Overlay, f: ChangedFile): HTMLElement {
   if (open) {
     const takes = h(
       "div",
-      { class: "actions" },
+      { class: "actions", "data-key": "takes" },
       f.takes.map((t) => {
         const shown = o.diff?.path === f.path && o.diff.take === t.take;
         return h(
@@ -555,6 +578,7 @@ function renderFile(o: Overlay, f: ChangedFile): HTMLElement {
             class: "btn",
             type: "button",
             "aria-pressed": String(shown),
+            "data-key": `d-${t.take}`,
             on: { click: () => void o.openDiff(f.path, t.take) },
           },
           `${nameIn(o, t.take)} `,
@@ -584,7 +608,7 @@ function renderFile(o: Overlay, f: ChangedFile): HTMLElement {
         card.append(
           h(
             "div",
-            { class: "actions" },
+            { class: "actions", "data-key": "show" },
             h(
               "button",
               {
@@ -641,6 +665,7 @@ function renderExport(o: Overlay): HTMLElement {
             {
               type: "button",
               "aria-pressed": String(chosen.includes(t.id)),
+              "data-key": `x-${t.id}`,
               title: [t.label, t.state === "kept" ? "kept" : ""].filter(Boolean).join(" · ") || null,
               on: { click: () => o.toggleExportTake(t.id) },
             },
@@ -658,7 +683,7 @@ function renderExport(o: Overlay): HTMLElement {
         comments.map((c) =>
           h(
             "label",
-            { class: "check" },
+            { class: "check", "data-key": `x-${c.id}` },
             h("input", {
               type: "checkbox",
               checked: chosenComments.includes(c.id),
@@ -678,7 +703,13 @@ function renderExport(o: Overlay): HTMLElement {
       { class: "buttons" },
       h(
         "button",
-        { class: "btn primary grow", type: "button", disabled: !md, on: { click: () => void o.copyExport() } },
+        {
+          class: "btn primary grow",
+          type: "button",
+          disabled: !md,
+          "data-key": "copy",
+          on: { click: () => void o.copyExport() },
+        },
         o.copied ? "Copied" : "Copy prompt",
       ),
       h(
@@ -687,6 +718,7 @@ function renderExport(o: Overlay): HTMLElement {
           class: "btn",
           type: "button",
           disabled: !md,
+          "data-key": "download",
           title: "Download the prompt as a Markdown file",
           on: { click: () => o.downloadExport() },
         },
@@ -697,6 +729,7 @@ function renderExport(o: Overlay): HTMLElement {
         {
           class: "btn ghost",
           type: "button",
+          "data-key": "save",
           title: "Save the prompt in the project, under .onsite/exports/",
           on: { click: () => void o.saveExport() },
         },
@@ -719,6 +752,8 @@ function renderAskStep(o: Overlay, k: number, text: string): HTMLElement {
         type: "button",
         "aria-label": dir < 0 ? "Takes of the previous ask" : "Takes of the next ask",
         title: dir < 0 ? "Takes of the previous ask" : "Takes of the next ask",
+        // Not the ask's: the focus stays on ‹ or › while the bar moves from ask to ask.
+        "data-key": dir < 0 ? "prev" : "next",
         "data-askstep": String(dir),
         on: { click: () => o.stepAsk(dir) },
       },
@@ -796,6 +831,7 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
         "data-tip": tip,
         // The take's note, when it has one, is the tooltip's second line (T-024).
         "data-tip-more": on ? (x?.note ?? null) : null,
+        "data-key": `ptag-${run}-${t.no}`,
         "data-tip-key": `ptag-${run}-${t.no}`,
         // A gone tag has no open take; it keeps its take's id, so it stays findable in its place.
         ...(id ? { "data-take": id } : {}),
@@ -832,7 +868,8 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
           : original
             ? `Your code on disk. Press to show ${chosen ? takeName(chosen.no).toLowerCase() : "the take"} again.`
             : "Your code on disk",
-        "data-tip-key": "porig",
+        "data-key": `orig-${run}`,
+        "data-tip-key": `orig-${run}`,
         "data-original": "",
         on: { click: () => ready && o.toggleOriginal(run) },
       },
@@ -870,6 +907,8 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
       icon: BAR_ICONS.skip,
       cls: "pskip",
       hook: "data-frame-skip",
+      // ✕ and ✓ name their ask: when the bar moves to another ask, the focus does not keep or skip its take.
+      key: `skip-${run}`,
       off: !take,
       click: () => take && void o.skip(take),
     }),
@@ -885,6 +924,7 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
       icon: BAR_ICONS.keep,
       cls: "go pkeep",
       hook: "data-frame-keep",
+      key: `keep-${run}`,
       off: !take,
       click: () => take && void o.keep(take),
     }),
@@ -912,8 +952,21 @@ interface IconButton {
   cls?: string;
   /** The button cannot act now. */
   off?: boolean;
-  /** The data attribute that tests and the tooltip find the button by, such as "data-send". */
+  /** The data attribute that tests find the button by, such as "data-send". */
   hook: string;
+  /**
+   * Names what the button does, and the ask it acts on when it has one,
+   * such as "stop-r3". It is the button's data-key: a render never turns a
+   * button into one with another key, so Send never becomes Stop under the
+   * focus (T-038).
+   */
+  key: string;
+  /**
+   * The key of the buttons that take this one's focus and tooltip when a
+   * render puts one in its place (data-tip-key). By default only a button
+   * with the same key does.
+   */
+  like?: string;
   click: () => void;
   extra?: Node;
 }
@@ -938,7 +991,8 @@ function iconButton(b: IconButton): HTMLButtonElement {
       "data-tip": b.tip ?? b.label,
       "data-tip-more": b.more || null,
       "data-tip-keys": b.keys?.join(" ") || null,
-      "data-tip-key": b.hook,
+      "data-key": b.key,
+      "data-tip-key": b.like ?? b.key,
       [b.hook]: "",
       on: {
         // The button on the page: a render may keep an older one, and typing updates its aria-disabled.
@@ -959,10 +1013,11 @@ function iconButton(b: IconButton): HTMLButtonElement {
  * file and the line.
  */
 function renderChips(o: Overlay): HTMLElement[] {
-  const chip = (icon: string, text: string, where: string, leave: string, click: () => void) =>
+  // The key names the element or the comment, so a chip never takes the place of another's chip (T-038).
+  const chip = (key: string, icon: string, text: string, where: string, leave: string, click: () => void) =>
     h(
       "span",
-      { class: "chip", "data-tip": where || null },
+      { class: "chip", "data-key": key, "data-tip": where || null },
       svg(icon),
       h("span", null, text),
       h("button", { class: "x", type: "button", "aria-label": leave, "data-tip": leave, on: { click } }, svg(ICONS.x)),
@@ -972,6 +1027,7 @@ function renderChips(o: Overlay): HTMLElement[] {
       const src = el.getAttribute("data-onsite-src") ?? "";
       const comp = el.getAttribute("data-onsite-comp") ?? undefined;
       return chip(
+        `p-${src}`,
         ICONS.element,
         `${i + 1} · ${comp ?? stampChip(src)}`,
         stampWhere({ src, comp }),
@@ -982,7 +1038,9 @@ function renderChips(o: Overlay): HTMLElement[] {
     ...o.chosen.map((id) => {
       const no = commentNo(o, id);
       const text = o.thread.comments.find((c) => c.id === id)?.text ?? "";
-      return chip(ICONS.commentChip, `Comment ${no}`, text, `Leave out comment ${no}`, () => o.chooseComment(id));
+      return chip(`c-${id}`, ICONS.commentChip, `Comment ${no}`, text, `Leave out comment ${no}`, () =>
+        o.chooseComment(id),
+      );
     }),
   ];
 }
@@ -1036,6 +1094,7 @@ function renderComposer(o: Overlay): HTMLElement {
     icon: ICONS.takes,
     cls: `takes${bump ? " bump" : ""}`,
     hook: "data-takes",
+    key: "takes",
     click: () => o.setCount((o.count % MAX_TAKES) + 1),
     extra: h("b", { class: "tbadge", "aria-hidden": "true" }, `×${n}`),
   });
@@ -1052,6 +1111,7 @@ function renderComposer(o: Overlay): HTMLElement {
     shortcut: "Alt+Enter",
     icon: ICONS.pinComment,
     hook: "data-pin-comment",
+    key: "pin",
     off: !o.canPin(),
     click: () => void o.pinComment(),
   });
@@ -1059,6 +1119,8 @@ function renderComposer(o: Overlay): HTMLElement {
   const sendKeys = mac ? ["⌘", "↵"] : ["Ctrl", "↵"];
   // A run works: Stop ends it, and a new ask waits its turn in the queue.
   // A comment starts no run, so Pin as comment works as usual.
+  // Send, Queue and Stop are three nodes. Stop names its run: when a queued
+  // ask starts, its Stop is a new node, and the focus does not stay on it (T-038).
   const stop = running
     ? iconButton({
         label: "Stop",
@@ -1066,6 +1128,7 @@ function renderComposer(o: Overlay): HTMLElement {
         icon: ICONS.stop,
         cls: "stop",
         hook: "data-stop",
+        key: `stop-${o.thread.running}`,
         click: () => void o.stop(),
       })
     : null;
@@ -1082,6 +1145,9 @@ function renderComposer(o: Overlay): HTMLElement {
         icon: ICONS.queue,
         cls: "go",
         hook: "data-send",
+        key: "queue",
+        // Queue and Send both send the draft: the focus and the tooltip go from one to the other.
+        like: "send",
         off: !o.canSend(),
         click: () => void o.send(),
       })
@@ -1093,6 +1159,7 @@ function renderComposer(o: Overlay): HTMLElement {
         icon: ICONS.send,
         cls: "go",
         hook: "data-send",
+        key: "send",
         off: !o.canSend(),
         click: () => void o.send(),
       });

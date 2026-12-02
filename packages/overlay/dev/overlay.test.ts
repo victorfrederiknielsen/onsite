@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import type { ThreadState, WsEventName, WsEvents } from "@onsite/core";
+import type { ChangeId, ThreadState, WsEventName, WsEvents } from "@onsite/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../src/client.ts";
 import { PANEL_H } from "../src/dock.ts";
-import { altKey } from "../src/dom.ts";
+import { altKey, twins } from "../src/dom.ts";
 import { Overlay } from "../src/overlay.ts";
-import { css, MOTION } from "../src/styles.ts";
+import { css, MOTION, reducedCss } from "../src/styles.ts";
 import { emptyState, FAKE_NOTES, FakeHot, FakeOnsite, fakeFetch, PAGE_STAMPS } from "./fake-server.ts";
 
 const until = async (f: () => boolean, ms = 3000) => {
@@ -31,14 +31,14 @@ let fake: FakeOnsite;
 let hot: FakeHot;
 
 /** Mounts the overlay on the fake server. `pace` is the time of each scripted step of a run, in milliseconds. */
-function mount(initial?: ThreadState, pace = 2) {
+function mount(initial?: ThreadState, pace = 2, opts: { toastMs?: number } = {}) {
   hot = new FakeHot();
   fake = new FakeOnsite(
     <E extends WsEventName>(event: E, data: WsEvents[E]) => queueMicrotask(() => hot.emit(event, data)),
     pace,
     initial,
   );
-  o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20 });
+  o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20, ...opts });
   return o;
 }
 
@@ -1748,7 +1748,7 @@ describe("the frame of a run", () => {
   });
 
   it("draws a still frame and tag under reduced motion", () => {
-    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion"));
+    const reduced = reducedCss;
     expect(css).toMatch(/\.frame\.working \{[^}]*animation: os-ants/);
     expect(reduced).toMatch(/\.frame\.working, \.frametag, \.framefold, \.framebar,[^{]*\{ animation: none; \}/);
   });
@@ -2260,13 +2260,16 @@ describe("updates in place (T-031)", () => {
     expect($$(".panel .step").map((li) => li.classList.contains("in"))).toEqual([true, true]);
   });
 
-  it("slides a toast in once: a render keeps it, and a new toast is a new element", () => {
+  it("keeps a toast's pill and words through a render; a new toast gives the same pill new words (T-037)", () => {
     mount();
     o!.showToast("Kept take 1");
+    const pill = $("[data-dockpill]");
     const toast = $(".toast");
     o!.render();
+    expect($("[data-dockpill]")).toBe(pill);
     expect($(".toast")).toBe(toast);
     o!.showToast("Take 2 skipped");
+    expect($("[data-dockpill]")).toBe(pill);
     expect($(".toast")).not.toBe(toast);
     expect($(".toast")?.textContent).toContain("Take 2 skipped");
   });
@@ -2301,5 +2304,293 @@ describe("updates in place (T-031)", () => {
     expect($$(".altlabel")).toHaveLength(1);
     expect($(".altlabel")).not.toBe(label);
     expect($(".altlabel")?.textContent).toContain("3 versions");
+  });
+});
+
+describe("a render never turns one button into another (T-038)", () => {
+  const at = "2026-12-02T10:00:00Z";
+  const type = (text: string) => {
+    o!.textarea.value = text;
+    o!.textarea.dispatchEvent(new Event("input"));
+  };
+  const focused = () => o!.shadow.activeElement;
+  const stopped = () => fake.state.entries.some((e) => e.who === "agent" && e.stopped);
+
+  it("makes Stop and Queue new nodes after Send, and gives the focus to Queue, never to Stop", async () => {
+    mount();
+    fake.hold("after-read");
+    o!.setOpen(true);
+    // The open panel puts the focus on the textarea a moment later.
+    await until(() => focused() === o!.textarea);
+    type("Bigger heading");
+    const send = $("[data-panel] [data-send]")!;
+    send.focus();
+    send.click();
+    await until(() => fake.waitsAt("after-read") && named("[data-panel] [data-send]") === "Queue" && !o!.busy);
+    const stop = $("[data-panel] [data-stop]");
+    const queue = $("[data-panel] [data-send]");
+    expect(send.isConnected).toBe(false);
+    expect(stop).not.toBeNull();
+    expect(stop).not.toBe(send);
+    expect(queue).not.toBe(send);
+    expect(queue?.dataset.key).toBe("queue");
+    expect(focused()).toBe(queue);
+    // One more Enter or Space presses Queue: with no draft it cannot act, and the run goes on.
+    (focused() as HTMLElement).click();
+    await sleep(30);
+    expect(o!.thread.running).not.toBe("");
+    expect(stopped()).toBe(false);
+  });
+
+  it("keeps the focus on Queue when a queued ask starts, and gives a Stop with the focus to the textarea", async () => {
+    mount();
+    fake.hold("after-read");
+    o!.setOpen(true);
+    type("one");
+    await o!.send();
+    await until(() => fake.waitsAt("after-read"));
+    const first = o!.thread.running;
+    type("two");
+    const queue = $("[data-panel] [data-send]")!;
+    queue.focus();
+    queue.click();
+    await until(() => (o!.thread.queue?.length ?? 0) === 1 && !o!.busy);
+    expect(focused()).toBe(queue);
+    // The run ends and the queued ask starts: Queue stays, with the focus.
+    fake.release("after-read");
+    fake.hold("after-read");
+    await until(() => fake.waitsAt("after-read") && o!.thread.running !== first);
+    expect(focused()?.getAttribute("aria-label")).toBe("Queue");
+    // Stop has the focus when that run ends and the next queued ask starts: the next Stop is a new node.
+    type("three");
+    await o!.send();
+    await until(() => (o!.thread.queue?.length ?? 0) === 1 && !o!.busy);
+    const second = o!.thread.running;
+    const stop = $("[data-panel] [data-stop]")!;
+    stop.focus();
+    fake.release("after-read");
+    fake.hold("after-read");
+    await until(() => fake.waitsAt("after-read") && o!.thread.running !== second);
+    expect($("[data-panel] [data-stop]")).not.toBe(stop);
+    expect(focused()).toBe(o!.textarea);
+    expect(stopped()).toBe(false);
+  });
+
+  it("gives the focus on ✓ to the textarea when the take bar moves to another ask", async () => {
+    const s = emptyState();
+    s.entries = [
+      { id: "r1", at, who: "person", kind: "ask", text: "Bigger heading" },
+      { id: "r1", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
+      { id: "r2", at, who: "person", kind: "ask", text: "Calmer card" },
+      { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
+    ];
+    s.takes = [
+      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
+      { id: "r2-1", no: 1, of: "r2", state: "open", files: [] },
+    ];
+    s.shown = "r1-1";
+    mount(s);
+    o!.setOpen(true);
+    await until(() => $("[data-takebar]")?.getAttribute("data-takebar") === "r1");
+    const keep = $("[data-takebar] [data-frame-keep]")!;
+    keep.focus();
+    o!.stepAsk(1);
+    expect($("[data-takebar]")?.getAttribute("data-takebar")).toBe("r2");
+    expect($("[data-takebar] [data-frame-keep]")).not.toBe(keep);
+    expect(focused()).toBe(o!.textarea);
+  });
+
+  it("has no sibling controls without a key that share a tag and a first class, in any view", async () => {
+    const s = emptyState();
+    const comment = (id: string, text: string) => ({
+      id,
+      at,
+      text,
+      stamp: { src: PAGE_STAMPS.budget },
+      file: "src/components/ProjectCard.tsx",
+      line: 21,
+      take: "r1-1",
+      takeNo: 1,
+      resolved: false,
+    });
+    s.entries = [
+      {
+        id: "r1",
+        at,
+        who: "person",
+        kind: "takes",
+        text: "Two ideas",
+        steps: [{ tool: "src_read", path: "src/components/ProjectCard.tsx" }],
+      },
+      { id: "r1", at, who: "agent", kind: "takes", text: "Done.", takes: [1, 2] },
+      { id: "r2", at, who: "person", kind: "ask", text: "Bigger heading" },
+      { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
+      { id: "r3", at, who: "person", kind: "ask", text: "Works now" },
+      { id: "r4", at, who: "person", kind: "ask", text: "Waits" },
+    ];
+    s.takes = [
+      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
+      { id: "r1-2", no: 2, of: "r1", state: "open", files: [] },
+      { id: "r2-1", no: 1, of: "r2", state: "open", files: [] },
+    ];
+    s.shown = "r1-2";
+    s.running = "r3";
+    s.queue = ["r4"];
+    s.comments = [comment("m1", "Too tight"), comment("m2", "Too loud")];
+    mount(s);
+    o!.setOpen(true);
+    o!.togglePin(document.querySelector("h1")!);
+    o!.togglePin(document.querySelector(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!);
+    o!.chooseComment("m1");
+    o!.toggleSteps("r1");
+    await until(() => $("[data-takebar] .takeof") !== null && $$(".panel .chip").length === 3);
+    expect(twins($(".panel")!)).toEqual([]);
+    o!.setTab("changes");
+    await until(() => $$(".panel .group").length > 1 && $(".panel .comment") !== null);
+    o!.toggleFile("src/components/ProjectCard.tsx");
+    await o!.openDiff("src/components/ProjectCard.tsx", "r1-1");
+    await until(() => $(".panel pre.diff") !== null);
+    expect(twins($(".panel")!)).toEqual([]);
+    o!.setTab("export");
+    await until(() => $$('[aria-label="Takes to export"] button').length === 3 && $(".panel .check") !== null);
+    expect(twins($(".panel")!)).toEqual([]);
+    // The quick chat, while a run works: the heading goes out of the selection, and the chat opens on the budget.
+    o!.setOpen(false);
+    o!.togglePin(document.querySelector("h1")!);
+    await until(() => $("[data-quick] [data-stop]") !== null);
+    expect(twins($("[data-quick]")!)).toEqual([]);
+    // The versions menu of the Alt view.
+    o!.alt = "pinned";
+    o!.altMarks = { shown: "", groups: [{ takes: ["r1-1", "r1-2"], stamps: [PAGE_STAMPS.budget], selectors: [] }] };
+    o!.layer.draw();
+    $(".altlabel")!.click();
+    const versions = $('[role=menu][aria-label="Versions"]');
+    expect(versions?.querySelectorAll("[role=menuitemradio]")).toHaveLength(3);
+    expect(twins(versions!)).toEqual([]);
+  });
+});
+
+describe("the toast grows out of the dock (T-037)", () => {
+  const pill = () => $("[data-dockpill]");
+  const dock = () => $("[data-dock]")!;
+  const marked = () => o!.mover.hasAttribute("data-pill");
+  const pointer = (el: Element, type: string, x = 0, y = 0) =>
+    el.dispatchEvent(
+      new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId: 7, pointerType: "mouse", bubbles: true }),
+    );
+
+  it("lies under the dock as a pill that holds the words, and the dock drops its circle", () => {
+    mount();
+    o!.showToast("Kept take 1", "c1" as ChangeId);
+    const p = pill()!;
+    // Under the dock: the dock comes after it, so the logo is on top, at the pill's end.
+    expect(p.nextElementSibling).toBe(dock());
+    expect(p.dataset.side).toBe("left");
+    expect(marked()).toBe(true);
+    const words = p.querySelector(".toast")!;
+    expect(words.getAttribute("role")).toBe("status");
+    expect(words.textContent).toBe("Kept take 1Undo");
+    // Not at the bottom centre: that is the toast while the icon is hidden.
+    expect($("[data-toast] > .toast")).toBeNull();
+    // The badge and the ⋯ hide by the mover's mark; the dock keeps no circle of its own.
+    expect(css).toContain(".mover[data-pill] > .dock .badge { visibility: hidden; }");
+    expect(css).toContain(".mover[data-pill] > .dockmore { opacity: 0; visibility: hidden;");
+    expect(css).toContain(".mover[data-pill] > .dock { background-color: transparent; border-color: transparent;");
+  });
+
+  it("grows to the right at a left or centre anchor", async () => {
+    sessionStorage.setItem("onsite:dock", "bottom-center");
+    mount();
+    o!.showToast("Saved");
+    expect(pill()!.dataset.side).toBe("right");
+    expect(pill()!.style.left).toBe(dock().style.left);
+  });
+
+  it("does the dock's click on a click of its logo, and Undo on the pill undoes the change", () => {
+    mount();
+    const undo = vi.spyOn(o!, "undo").mockResolvedValue();
+    o!.showToast("Kept take 1", "c1" as ChangeId);
+    // The logo at the pill's end is the dock itself.
+    dock().click();
+    expect(o!.open).toBe(true);
+    expect(pill()).not.toBeNull();
+    pill()!.querySelector<HTMLElement>(".toast button")!.click();
+    expect(undo).toHaveBeenCalledWith("c1");
+  });
+
+  it("folds back and goes when its time is over, and the dock is round again", async () => {
+    mount(undefined, 2, { toastMs: 60 });
+    o!.showToast("Saved");
+    await until(() => o!.toast === null);
+    // It folds first: the pill stays until the fold ends.
+    expect(pill()).not.toBeNull();
+    await until(() => pill() === null);
+    expect(marked()).toBe(false);
+  });
+
+  it("stays while the pointer is on it or on the logo, and goes after the pointer leaves", async () => {
+    mount(undefined, 2, { toastMs: 60 });
+    o!.showToast("Saved");
+    const move = (from: Element | null, to: Element) => {
+      from?.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: to }));
+      to.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, relatedTarget: from }));
+    };
+    move(document.body, pill()!.querySelector(".toast")!);
+    await sleep(150);
+    expect(o!.toast?.text).toBe("Saved");
+    // From the pill to the logo: the dock holds it too.
+    move(pill()!.querySelector(".toast"), dock());
+    await sleep(150);
+    expect(o!.toast?.text).toBe("Saved");
+    move(dock(), document.body);
+    await until(() => o!.toast === null);
+  });
+
+  it("stays while the focus is in it, and goes after the focus leaves", async () => {
+    mount(undefined, 2, { toastMs: 60 });
+    o!.showToast("Kept take 1", "c1" as ChangeId);
+    const undo = pill()!.querySelector<HTMLElement>(".toast button")!;
+    undo.focus();
+    await sleep(150);
+    expect(o!.toast?.text).toBe("Kept take 1");
+    undo.blur();
+    await until(() => o!.toast === null);
+  });
+
+  it("never shows the dock's tooltip over the pill", () => {
+    mount();
+    o!.showToast("Saved");
+    dock().focus();
+    expect($("[data-tip]")!.hidden).toBe(true);
+    o!.setTip(true);
+    expect($("[data-tip]")!.hidden).toBe(true);
+  });
+
+  it("goes at once when a drag of the dock starts, and grows again at the new anchor after the snap", async () => {
+    mount();
+    await sleep(20);
+    o!.showToast("Saved");
+    expect(pill()!.dataset.side).toBe("left");
+    pointer(dock(), "pointerdown", 970, 720);
+    pointer(dock(), "pointermove", 600, 700);
+    expect(pill()).toBeNull();
+    expect(marked()).toBe(false);
+    pointer(dock(), "pointermove", 40, innerHeight - 40);
+    pointer(dock(), "pointerup", 40, innerHeight - 40);
+    expect(o!.anchor).toBe("bottom-left");
+    await until(() => pill() !== null);
+    expect(pill()!.dataset.side).toBe("right");
+    expect(pill()!.querySelector(".toast")?.textContent).toBe("Saved");
+  });
+
+  it("shows as before at the bottom centre while the icon is hidden", () => {
+    mount();
+    o!.showToast("Saved");
+    expect(pill()).not.toBeNull();
+    o!.hidden = true;
+    o!.render();
+    expect(pill()).toBeNull();
+    expect(marked()).toBe(false);
+    expect($("[data-toast] > .toast")?.textContent).toBe("Saved");
   });
 });
