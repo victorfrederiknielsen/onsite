@@ -1,21 +1,19 @@
 import type { Entry, TakeView, ThreadState } from "@onsite/core";
 import { describe, expect, it } from "vitest";
+import { cardSpot } from "./card.ts";
 import {
   actTake,
   anyReady,
   BAR_GAP,
   barRun,
   barSpot,
+  cardTake,
   chosenTake,
   clearOf,
   type FrameRun,
   frameRuns,
   LABEL_GAP,
   labelSpots,
-  NOTE_PIN,
-  noteCardSpot,
-  noteSpot,
-  noteTake,
   readyTakes,
   runMarks,
   showingOf,
@@ -420,54 +418,66 @@ describe("where the hold-Alt labels sit", () => {
   });
 });
 
-describe("the note of a take (T-024)", () => {
-  const v = { w: 1000, h: 800 };
-  const el = { left: 100, top: 300, width: 200, height: 50 };
+describe("the card of a take's note (T-030)", () => {
+  const v = { w: 1280, h: 800 };
+  const size = { w: 320, h: 300 };
   const hit = (a: { left: number; top: number; width: number; height: number }, b: typeof a) =>
     a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
+  const box = (at: { left: number; top: number }) => ({ ...at, width: size.w, height: size.h });
 
-  it("shows the note of the run's chosen take, and none for a take without one or an ask that waits", () => {
-    const f = frameRuns(thread({ entries: [ask("r1")], takes: [take("r1", 1, 1), take("r1", 2, 2)] }))[0]!;
-    f.takes[1]!.note = "The ring idea.";
-    expect(noteTake(f, ["r1-2"], new Map())?.id).toBe("r1-2");
-    expect(noteTake(f, ["r1-1"], new Map())).toBeUndefined();
-    // The run shows the original: the take the person picked last is the chosen one.
-    expect(noteTake(f, [], new Map([["r1", "r1-2"]]))?.id).toBe("r1-2");
-    expect(noteTake({ ...f, queued: 1 }, ["r1-2"], new Map())).toBeUndefined();
+  it("shows the shown take's card once it is ready; with [O] on, the chosen take's card with its options off", () => {
+    const card = { title: "A ring", why: "The ring puts the amount left first.", points: ["A", "B"] };
+    const f = frameRuns(
+      thread({ entries: [ask("r1")], takes: [take("r1", 1, 1), { ...take("r1", 2, 2), card, note: card.why }] }),
+    )[0]!;
+    expect(cardTake(f, ["r1-2"], new Map())).toEqual({ take: f.takes[1], off: false });
+    // Take 1 has no note: no card.
+    expect(cardTake(f, ["r1-1"], new Map())).toBeUndefined();
+    // The run shows the original: the card stays for the chosen take, with its options off.
+    expect(cardTake(f, [], new Map([["r1", "r1-2"]]))).toEqual({ take: f.takes[1], off: true });
+    expect(cardTake({ ...f, queued: 1 }, ["r1-2"], new Map())).toBeUndefined();
+    // A take of a run that works shows its card once the agent noted it.
+    const working = frameRuns(
+      thread({ entries: [ask("r1")], takes: [take("r1", 1, 1)], running: "r1", showing: ["r1-1"] }),
+    )[0]!;
+    expect(cardTake(working, ["r1-1"], new Map())).toBeUndefined();
   });
 
-  it("puts the pin on the top left corner, half outside, clear of the bar and the comment pins", () => {
-    expect(noteSpot(el, [], v)).toEqual({ left: 88, top: 288, width: NOTE_PIN, height: NOTE_PIN });
-    // A bar over the top left corner: the pin goes to the bottom left corner.
-    const bar = { left: 92, top: 260, width: 300, height: 40 };
-    expect(noteSpot(el, [bar], v)).toEqual({ left: 88, top: 338, width: NOTE_PIN, height: NOTE_PIN });
-    // A bar on top, and comment pins along the bottom: the pin goes to the top right corner.
-    const avoid = [
-      { ...bar, width: 150 },
-      { left: 80, top: 330, width: 240, height: 40 },
-    ];
-    const last = noteSpot(el, avoid, v);
-    expect(last).toEqual({ left: 288, top: 288, width: NOTE_PIN, height: NOTE_PIN });
-    for (const a of avoid) expect(hit(last, a)).toBe(false);
+  it("goes right of the frame, else left, else below, else above, else beside the bar", () => {
+    const bar = { left: 300, top: 252, width: 220, height: 40 };
+    // Room on the right: lined up with the bar's top.
+    const right = cardSpot({ left: 300, top: 300, width: 400, height: 200 }, bar, size, v, [bar]);
+    expect(right).toEqual({ left: 712, top: 252, side: "right" });
+    // No room on the right: left of the frame.
+    const wide = { left: 400, top: 300, width: 600, height: 200 };
+    expect(cardSpot(wide, { ...bar, left: 400 }, size, v, []).side).toBe("left");
+    expect(cardSpot(wide, { ...bar, left: 400 }, size, v, []).left).toBe(400 - 12 - 320);
+    // No room on either side: below the frame, then above it.
+    const full = { left: 100, top: 80, width: 1080, height: 300 };
+    expect(cardSpot(full, null, size, v, [])).toEqual({ left: 100, top: 392, side: "below" });
+    const low = { left: 100, top: 420, width: 1080, height: 300 };
+    expect(cardSpot(low, null, size, v, [])).toEqual({ left: 100, top: 108, side: "above" });
+    // The whole page: beside the bar.
+    const page = { left: 0, top: 0, width: 1280, height: 800 };
+    const pageBar = { left: 8, top: 8, width: 200, height: 40 };
+    expect(cardSpot(page, pageBar, size, v, [pageBar])).toEqual({ left: 220, top: 8, side: "bar" });
   });
 
-  it("stays inside the viewport, and moves off the boxes when no corner is free", () => {
-    expect(noteSpot({ left: 0, top: 0, width: 1000, height: 800 }, [], v)).toEqual({
-      left: 4,
-      top: 4,
-      width: NOTE_PIN,
-      height: NOTE_PIN,
-    });
-    const all = { left: 0, top: 0, width: 400, height: 400 };
-    expect(hit(noteSpot(el, [all], v), all)).toBe(false);
-  });
-
-  it("puts the card below the pin, else above it, clear of the panel", () => {
-    const pin = { left: 88, top: 288, width: 24, height: 24 };
-    expect(noteCardSpot(pin, { w: 260, h: 120 }, v, null)).toEqual({ left: 88, top: 316 });
-    expect(noteCardSpot({ ...pin, top: 700 }, { w: 260, h: 120 }, v, null)).toEqual({ left: 88, top: 576 });
-    const panel = { left: 50, top: 0, width: 400, height: 800 };
-    expect(noteCardSpot({ ...pin, left: 500 }, { w: 260, h: 120 }, v, panel).left).toBe(500);
-    expect(noteCardSpot({ ...pin, left: 300 }, { w: 260, h: 120 }, v, panel).left).toBe(8);
+  it("keeps clear of the bars and the panel, and stays inside the viewport", () => {
+    const frame = { left: 300, top: 300, width: 400, height: 200 };
+    const panel = { left: 860, top: 0, width: 420, height: 800 };
+    const bar = { left: 300, top: 252, width: 220, height: 40 };
+    // The panel takes the right side: the card goes left of the frame.
+    const moved = { ...frame, left: 400 };
+    const at = cardSpot(moved, { ...bar, left: 400 }, size, v, [{ ...bar, left: 400 }, panel]);
+    expect(at).toEqual({ left: 68, top: 252, side: "left" });
+    expect(hit(box(at), panel)).toBe(false);
+    // An older run's bar right of the frame: the card goes below the bar's line, by the frame's top.
+    const other = { left: 712, top: 252, width: 200, height: 40 };
+    const below = cardSpot(frame, bar, size, v, [bar, other]);
+    expect(below).toEqual({ left: 712, top: 300, side: "right" });
+    // A tall card scrolls inside: it is never taller than the viewport allows.
+    const tall = cardSpot(frame, bar, { w: 320, h: 2000 }, v, []);
+    expect(tall.top).toBe(8);
   });
 });

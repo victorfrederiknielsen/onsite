@@ -1,18 +1,40 @@
-// The note of a take (T-024) in a real Chrome, with the fake agent: the
-// agent writes a take and leaves a note with take_note; the frame shows a
-// speech-bubble pin, and a click opens a card with the note as text. The
-// pin never moves the app's elements and sets nothing on them.
+// The card of a take's note (T-030) in a real Chrome, with the fake agent.
+// The agent writes a take with two options, a choice and a range, each a
+// value with a marker comment, and notes it with take_note. The card opens
+// on its own outside the frame. The test moves both options and sees the
+// page change by HMR, sends a refine from the card, keeps the refined take,
+// and reads the kept file: the chosen values, and no marker.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ThreadState } from "@onsite/core";
 import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type App, chrome, HOST, launch, route, startApp, watchPage } from "./harness.ts";
 
 const FILE = "src/pages/Customers.tsx";
-const NOTE = "A friendlier heading in src/pages/Customers.tsx, so people know at once what this page is for.";
-const SHOWN = "A friendlier heading in Customers.tsx, so people know at once what this page is for.";
+const H1 =
+  '<h1 style={{ fontSize: "28px" /* onsite:size */, textTransform: "none" /* onsite:case */ }}>Add a customer</h1>';
+const NOTE = {
+  title: "A louder heading",
+  why: "A bigger heading in src/pages/Customers.tsx, so people know at once what this page is for.",
+  points: ["**Bigger** heading", "Letter case to try"],
+};
+const OPTIONS = [
+  {
+    id: "case",
+    label: "Letter case",
+    kind: "choice",
+    values: [
+      { value: "none", label: "As written" },
+      { value: "uppercase", label: "Capitals" },
+    ],
+    default: "none",
+  },
+  { id: "size", label: "Size", kind: "range", min: 20, max: 48, step: 2, unit: "px", default: 28 },
+];
 
-describe.skipIf(!chrome)("the note of a take (real Chrome, fake agent)", () => {
+describe.skipIf(!chrome)("the card of a take's note (real Chrome, fake agent)", () => {
   let app: App;
   let browser: Browser;
   let page: Page;
@@ -20,6 +42,11 @@ describe.skipIf(!chrome)("the note of a take (real Chrome, fake agent)", () => {
   const o = (sel: string): Locator => page.locator(`${HOST} ${sel}`);
   const state = () => route<ThreadState>(page, "GET", "state");
   const changed = () => page.evaluate(() => (window as unknown as { __changed: string[] }).__changed);
+  const h1Style = () =>
+    page.evaluate(() => {
+      const s = getComputedStyle(document.querySelector("h1")!);
+      return [s.fontSize, s.textTransform];
+    });
 
   beforeAll(async () => {
     app = await startApp();
@@ -35,60 +62,148 @@ describe.skipIf(!chrome)("the note of a take (real Chrome, fake agent)", () => {
     await app?.close();
   });
 
-  it("shows the take's note as a bubble on its frame, and its card as text", async () => {
+  it("opens the card outside the frame, moves both options in the page, refines, and keeps without markers", async () => {
     app.script({
       steps: [
-        { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Add a customer</h1>" } },
-        { tool: "take_note", input: { title: "Friendlier heading", why: NOTE, points: ["New heading", "Same form"] } },
+        { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: H1 } },
+        { tool: "take_note", input: { ...NOTE, options: OPTIONS } },
       ],
-      reply: "Made the heading friendlier.",
+      reply: "Made the heading louder.",
     });
     await page.click("h1", { modifiers: ["Alt"] });
-    await o("[data-quick] textarea").fill("A friendlier heading");
+    await o("[data-quick] textarea").fill("A louder heading");
     await o("[data-quick] [data-send]").click();
     await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
-    expect((await state()).takes.map((t) => t.note)).toEqual([SHOWN]);
+    const take = (await state()).takes[0]!;
+    expect(take.card?.why).toBe("A bigger heading in Customers.tsx, so people know at once what this page is for.");
+    expect(take.options?.map((x) => [x.id, x.path, x.value])).toEqual([
+      ["case", FILE, "none"],
+      ["size", FILE, 28],
+    ]);
     await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Add a customer");
-    await o(".framebar").waitFor();
+    expect(await h1Style()).toEqual(["28px", "none"]);
     // React set attributes on the new heading that the update rendered: from here on, only Onsite acts.
     await page.waitForTimeout(300);
     await page.evaluate(() => {
       (window as unknown as { __changed: string[] }).__changed = [];
     });
 
-    const pin = o(".notepin");
-    await pin.waitFor();
-    expect(await pin.getAttribute("aria-label")).toBe("Note on Take 1");
-    // The pin sits on the heading's frame, inside the viewport, and off the bar.
-    const box = (await pin.boundingBox())!;
+    // The card opens on its own, outside the frame, clear of the bar, inside the viewport.
+    const card = o(".tcard");
+    await card.waitFor();
+    expect(await card.locator("h3").textContent()).toBe("A louder heading");
+    expect(await card.locator("li strong").textContent()).toBe("Bigger");
+    const box = (await card.boundingBox())!;
     const bar = (await o(".framebar").boundingBox())!;
     const h1 = (await page.locator("h1").boundingBox())!;
-    expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280 && box.y + box.height <= 860).toBe(true);
+    const frame = { x: h1.x - 4, y: h1.y - 4, width: h1.width + 8, height: h1.height + 8 };
     const overlap = (a: typeof box, b: typeof box) =>
       a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+    expect(Math.round(box.width)).toBe(320);
+    expect(overlap(box, frame)).toBe(false);
     expect(overlap(box, bar)).toBe(false);
-    // Its centre is on a corner of the frame, which is the heading's box with 4 px around it.
-    const cx = box.x + box.width / 2;
-    const cy = box.y + box.height / 2;
-    const xs = [h1.x - 4, h1.x + h1.width + 4];
-    const ys = [h1.y - 4, h1.y + h1.height + 4];
-    expect(xs.some((x) => Math.abs(cx - x) <= 1) && ys.some((y) => Math.abs(cy - y) <= 1)).toBe(true);
-
-    await pin.click();
-    await o(".notecard").waitFor();
-    expect(await o(".notecard .notehead").textContent()).toBe("Take 1");
-    expect(await o(".notecard .text").textContent()).toBe(SHOWN);
-    // The card is the overlay's own: the app's elements got no attribute.
+    expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280 && box.y + box.height <= 860).toBe(true);
+    expect(await card.getAttribute("data-side")).toBe("right");
     expect(await changed()).toEqual([]);
-    await pin.click();
-    await expect.poll(() => o(".notecard").count()).toBe(0);
+
+    // The choice: the page changes by HMR, with no agent call.
+    const calls = app.agent.calls.length;
+    await card.locator('[data-value="uppercase"]').click();
+    await expect.poll(h1Style).toEqual(["28px", "uppercase"]);
+    // The range: the value shows at once, and the page follows when the person lets go.
+    await card.locator('input[data-option="size"]').fill("40");
+    await expect.poll(h1Style).toEqual(["40px", "uppercase"]);
+    expect(await card.locator('[data-op="size"] output').textContent()).toBe("40 px");
+    expect(app.agent.calls.length).toBe(calls);
+    expect(await card.locator(".tchip").allTextContents()).toEqual(["Letter case: Capitals", "Size: 40 px"]);
+    // The take's file holds the values, with the markers, and the disk does not.
+    const served = app.core.take(take.id)!.files[0]!.after!;
+    expect(served).toContain('fontSize: "40px" /* onsite:size */, textTransform: "uppercase" /* onsite:case */');
+    expect(readFileSync(join(app.root, FILE), "utf8")).toContain("<h1>New customer</h1>");
+
+    // A refine from the card: the ask names the moved options, and builds on the take.
+    app.script({
+      steps: [
+        { tool: "src_read", input: { path: FILE } },
+        {
+          tool: "src_edit",
+          input: {
+            path: FILE,
+            old: 'textTransform: "uppercase" /* onsite:case */ }}',
+            new: 'textTransform: "uppercase" /* onsite:case */, fontWeight: 800 }}',
+          },
+        },
+        {
+          tool: "take_note",
+          input: {
+            ...NOTE,
+            title: "A bolder heading",
+            options: [
+              { ...OPTIONS[0], default: "uppercase" },
+              { ...OPTIONS[1], default: 40 },
+            ],
+          },
+        },
+      ],
+      reply: "Made it bolder.",
+    });
+    await card.locator("[data-card-refine]").fill("Make it bolder");
+    await card.locator("[data-card-send]").click();
+    const message = "Refine take 1. Letter case: Capitals, Size: 40 px. Make it bolder";
+    await expect
+      .poll(async () => (await state()).entries.some((e) => e.who === "person" && e.text === message))
+      .toBe(true);
+    await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+    const refine = app.agent.calls.at(-1)!;
+    expect(refine.ask.baseOptions?.map((x) => x.value)).toEqual(["uppercase", 40]);
+    // The refine read the take's current values in the file.
+    expect(refine.results[0]!.result.text).toContain('fontSize: "40px" /* onsite:size */');
+    await expect.poll(() => o(".tcard h3").textContent()).toBe("A bolder heading");
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.querySelector("h1")!).fontWeight))
+      .toBe("800");
+
+    // Keep the refined take: the disk gets the chosen values without the markers.
+    await o(".framebar [data-frame-keep]").click();
+    await expect.poll(() => readFileSync(join(app.root, FILE), "utf8")).toContain("fontWeight: 800");
+    const kept = readFileSync(join(app.root, FILE), "utf8");
+    expect(kept).toContain(
+      '<h1 style={{ fontSize: "40px", textTransform: "uppercase", fontWeight: 800 }}>Add a customer</h1>',
+    );
+    expect(kept).not.toContain("onsite:");
+    await expect.poll(h1Style).toEqual(["40px", "uppercase"]);
   });
 
-  it("keeps the note after a reload", async () => {
+  it("closes the card with ✕, and the note icon opens it again", async () => {
+    // The kept take's frame is gone; a new take brings its own card.
+    app.script({
+      steps: [
+        { tool: "src_edit", input: { path: FILE, old: "You can change", new: "You can still change" } },
+        {
+          tool: "take_note",
+          input: {
+            title: "A softer hint",
+            why: "A softer hint, so the form feels less final.",
+            points: ["Softer words", "Same place"],
+          },
+        },
+      ],
+      reply: "Softer.",
+    });
+    await page.click("p.lead", { modifiers: ["Alt"] });
+    await o("[data-quick] textarea").fill("A softer hint");
+    await o("[data-quick] [data-send]").click();
+    await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+    await o(".tcard").waitFor();
+    await o(".tcard [data-card-close]").click();
+    await expect.poll(() => o(".tcard").count()).toBe(0);
+    expect(await o(".framebar [data-frame-note]").getAttribute("aria-pressed")).toBe("false");
+    // A reload keeps it closed in this tab.
     await page.reload();
-    await o("[data-dock]").waitFor();
-    await o(".notepin").waitFor();
-    await o(".notepin").click();
-    expect(await o(".notecard .text").textContent()).toBe(SHOWN);
+    await o(".framebar").waitFor();
+    expect(await o(".tcard").count()).toBe(0);
+    await o(".framebar [data-frame-note]").click();
+    await o(".tcard").waitFor();
+    expect(await o(".tcard h3").textContent()).toBe("A softer hint");
   });
 });

@@ -324,6 +324,7 @@ export class FakeOnsite {
   readonly routes: { [K in RouteKey]: Handler<K> } = {
     "GET state": () => structuredClone(this.state),
     "POST ask": (req: AskRequest) => {
+      this.asks.push({ message: req.message, count: req.count, base: req.base });
       // While a run works, the ask waits its turn, as in the core (T-016).
       const queued = Boolean(this.state.running) || (this.state.queue?.length ?? 0) > 0;
       if (queued && (this.state.queue?.length ?? 0) >= MAX_QUEUE)
@@ -589,6 +590,8 @@ export class FakeOnsite {
 
   /** Each option move that the overlay sent, in order (T-030). */
   readonly moves: OptionRequest[] = [];
+  /** Each ask that the overlay sent: its message, count and base, in order. */
+  readonly asks: Array<Pick<AskRequest, "message" | "count" | "base">> = [];
 
   /** True when a take is ready, by the core's rule (takeReady): noted, or its run no longer works (T-028). */
   private ready(t: TakeView) {

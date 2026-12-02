@@ -116,6 +116,12 @@ export function skipTip(no: number, on: boolean, running: boolean, original: boo
   return running ? `Skip take ${no}. The run goes on.` : `Skip take ${no}. No file changes.`;
 }
 
+/** What the note icon on the bar says (T-030): it opens or closes the card of the take's note. */
+export function noteTip(has: boolean, open: boolean): string {
+  if (!has) return "No note yet. The card opens when the take is ready.";
+  return open ? "Close the note" : "Open the note: the idea, its options and a line to refine it";
+}
+
 /** The question before the overlay shows a stale take: "Take 2 was made on an older version of styles.css. Showing it may break the page." */
 export function staleQuestion(t: TakeView): string {
   return `${takeName(t.no)} was made on an older version of ${fileNames(t.stale ?? [])}. Showing it may break the page.`;

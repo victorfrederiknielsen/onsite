@@ -8,6 +8,7 @@
 // finds the elements and draws the frames.
 
 import type { AltMarks, Entry, Marks, RunId, StepView, TakeId, TakeView, ThreadState } from "@onsite/core";
+import { hasNote } from "./card.ts";
 import type { Box, Viewport } from "./dock.ts";
 import { altKey, h, svg } from "./dom.ts";
 import { BAR_ICONS, ICONS } from "./icons.ts";
@@ -16,11 +17,11 @@ import {
   coverNote,
   fileNames,
   keepTip,
+  noteTip,
   originalTip,
   queuedTag,
   skipTip,
   tagTip,
-  takeLabel,
   takeName,
   takesName,
 } from "./words.ts";
@@ -379,6 +380,8 @@ export interface FrameActions {
   cancel(run: RunId): void;
   /** Asks again, on the code on disk, for a stale take (T-014). */
   again(take: TakeView): void;
+  /** Opens or closes the cards of the takes' notes, for every bar (T-030). */
+  toggleCard(): void;
 }
 
 /**
@@ -412,6 +415,8 @@ export interface SwitchView {
   asks: readonly RunId[];
   /** The chat (the panel) is open. While it is closed, the bar has no status line and has an expand icon. */
   chatOpen?: boolean;
+  /** The person has not closed the cards of the takes' notes (T-030): the note icon is pressed while a card shows. */
+  cardOpen?: boolean;
 }
 
 /** The tag on the main element while the run works. */
@@ -492,7 +497,8 @@ const originalKey = () => (altKey() === "⌥" ? "⌥O" : "Alt+O");
 /**
  * The bar of a run (T-028), the same from the ask to the end: [O] for the
  * original, a thin divider, one tag per take, then ✕ Skip and ✓ Keep as
- * plain icons, and the hide icon. Nothing in it comes or goes while the
+ * plain icons, a divider, the note icon (T-030), and expand while the chat
+ * is closed: `[O] | [1] [2]  ✕ ✓ | note expand`. Nothing in it comes or goes while the
  * run works; only the states change. Until the first take is ready, the
  * agent's step shows on its own line, which never changes the bar's
  * width: the layer puts the line on the side away from the element, so
@@ -520,6 +526,7 @@ export function renderFrameBar(
   const no = shown?.no ?? chosen?.no ?? 0;
   const cover = !original && chosen ? coverNote(chosen, view.all, view.asks) : null;
   const key = originalKey();
+  const note = cardTake(f, view.showing, view.picked);
   const tag = (t: TakeTag) => {
     const take = t.take;
     const on = t.state === "ready" && take !== undefined;
@@ -637,8 +644,24 @@ export function renderFrameBar(
         : null,
       icon("skip"),
       icon("keep"),
+      h("span", { class: "fsep", "aria-hidden": "true" }),
+      // The note icon opens and closes the card of the take's note (T-030). It is pressed while the card shows.
+      h(
+        "button",
+        {
+          class: "fib note",
+          type: "button",
+          "aria-pressed": String(Boolean(note && view.cardOpen)),
+          "aria-disabled": note ? null : "true",
+          "aria-label": note && view.cardOpen ? "Close the note" : "Open the note",
+          title: noteTip(Boolean(note), Boolean(view.cardOpen)),
+          "data-fkey": `note:${f.run}`,
+          "data-frame-note": "",
+          on: { click: () => note && act.toggleCard() },
+        },
+        svg(ICONS.note),
+      ),
       // With the chat closed, expand opens it on this ask.
-      view.chatOpen ? null : h("span", { class: "fsep", "aria-hidden": "true" }),
       view.chatOpen
         ? null
         : h(
@@ -658,112 +681,25 @@ export function renderFrameBar(
   );
 }
 
-// ─── The note of a take (T-024) ─────────────────────────────────────────
-
-/** The size of a take's note pin, in pixels: the size of a comment pin. */
-export const NOTE_PIN = 24;
+// ─── The card of a take's note (T-030) ──────────────────────────────────
 
 /**
- * The take whose note the frame shows: the run's chosen take, when it has
- * a note. A run that waits in the queue has no take yet.
+ * The take whose card the open bar shows, and whether its options are
+ * off. It is the take that the run shows once it is ready. While the run
+ * shows the original, the card stays for the chosen take, if it is ready,
+ * with its options off. Undefined when that take has no note, or the ask
+ * waits in the queue.
  */
-export function noteTake(
+export function cardTake(
   f: FrameRun,
   showing: readonly TakeId[],
   picked: ReadonlyMap<RunId, TakeId>,
-): TakeView | undefined {
+): { take: TakeView; off: boolean } | undefined {
   if (f.queued) return undefined;
-  const take = chosenTake(f.run, f.takes, showing, picked);
-  return take?.note ? take : undefined;
-}
-
-/**
- * The pin of a take's note: a speech bubble in the mark colour, the shape
- * of a comment pin and with no number. A click opens or closes the card.
- */
-export function renderNotePin(f: FrameRun, take: TakeView, open: boolean, toggle: () => void): HTMLElement {
-  const name = takeName(take.no);
-  return h(
-    "button",
-    {
-      class: `notepin${open ? " on" : ""}`,
-      type: "button",
-      "aria-label": `Note on ${name}`,
-      "aria-expanded": String(open),
-      title: open ? `Close the note on ${name}` : `Read the idea of ${name}`,
-      "data-notepin": f.run,
-      "data-fkey": `note:${f.run}`,
-      on: {
-        click: (e) => {
-          e.stopPropagation();
-          toggle();
-        },
-      },
-    },
-    svg(ICONS.comment),
-  );
-}
-
-/**
- * The card of a take's note: "Take 2 · <label>", then the note. The note
- * is the agent's text, so it goes in as text only.
- */
-export function renderNoteCard(f: FrameRun, take: TakeView): HTMLElement {
-  return h(
-    "div",
-    { class: "popover notecard", role: "dialog", "aria-label": `Note on ${takeName(take.no)}`, "data-notecard": f.run },
-    h("div", { class: "notehead" }, takeLabel(take, true)),
-    h("div", { class: "text" }, take.note ?? ""),
-  );
-}
-
-/**
- * Where a note pin sits on its element's outline. It sits on a corner,
- * half outside, like a comment pin: the top left corner first, as comment
- * pins take the top right one. Then the bottom left, the bottom right and
- * the top right corners. It takes the first corner that is free of the
- * boxes to avoid (the bars, the tags and the comment pins), inside the
- * viewport. When no corner is free, it moves off the boxes from the top
- * left corner (clearOf).
- */
-export function noteSpot(el: Box, avoid: Box[], v: Viewport, size = NOTE_PIN): Box {
-  const half = size / 2;
-  const box = (left: number, top: number): Box => ({
-    left: Math.max(BAR_GAP / 2, Math.min(left, v.w - size - BAR_GAP / 2)),
-    top: Math.max(BAR_GAP / 2, Math.min(top, v.h - size - BAR_GAP / 2)),
-    width: size,
-    height: size,
-  });
-  const right = el.left + el.width;
-  const bottom = el.top + el.height;
-  const corners = [
-    box(el.left - half, el.top - half),
-    box(el.left - half, bottom - half),
-    box(right - half, bottom - half),
-    box(right - half, el.top - half),
-  ];
-  const free = corners.find((c) => !avoid.some((a) => overlaps(c, a)));
-  return free ?? clearOf(corners[0]!, avoid, v);
-}
-
-/**
- * Where a note's card sits for its pin: below the pin, lined up with its
- * left edge, else above it. It stays inside the viewport and keeps clear
- * of the panel when it can.
- */
-export function noteCardSpot(
-  pin: Box,
-  size: { w: number; h: number },
-  v: Viewport,
-  panel: Box | null,
-): { left: number; top: number } {
-  const g = BAR_GAP;
-  let left = Math.max(g, Math.min(pin.left, v.w - size.w - g));
-  if (panel && left + size.w > panel.left && left < panel.left + panel.width) {
-    left = Math.max(g, panel.left - size.w - g);
-  }
-  const below = pin.top + pin.height + g / 2;
-  const above = pin.top - g / 2 - size.h;
-  const top = below + size.h <= v.h - g || above < g ? below : above;
-  return { left, top: Math.max(g, Math.min(top, v.h - size.h - g)) };
+  const shown = actTake(f, showing);
+  if (shown) return hasNote(shown) ? { take: shown, off: false } : undefined;
+  if (!showsOriginal(f.takes, showing)) return undefined;
+  const chosen = chosenTake(f.run, f.takes, showing, picked);
+  if (!chosen || !readyTakes(f).some((t) => t.id === chosen.id) || !hasNote(chosen)) return undefined;
+  return { take: chosen, off: true };
 }

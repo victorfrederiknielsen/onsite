@@ -193,9 +193,9 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
       ]),
     );
     const first = await stage("1-read", ["writing", "wait", "wait"], "h1");
-    // The chat is closed after a quick chat: no status line, and expand after a divider.
+    // The chat is closed after a quick chat: no status line, and the note icon and expand after a divider (T-030).
     expect(first.status).toBe("");
-    expect(first.row).toHaveLength(9);
+    expect(first.row).toHaveLength(10);
     expect(await tag(1).getAttribute("aria-label")).toContain("Reading Customers.tsx");
     expect(await o("[data-original]").getAttribute("aria-disabled")).toBe("true");
     expect(await o("[data-frame-keep]").getAttribute("aria-disabled")).toBe("true");
