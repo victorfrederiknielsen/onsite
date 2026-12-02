@@ -82,6 +82,16 @@ The panel shows the thread: your asks, the agent's replies, and the take bar ove
 
 The panel keeps one height, so its header stays in place while the thread grows and when you switch views. Point at an icon, or move to it with <kbd>Tab</kbd>, to see its name and keys. Drag the empty part of the header to move the panel. **Changes** and **Export** from the menu open over the thread; the back arrow or <kbd>Esc</kbd> goes back to it. The menu's **Changes** item shows how many files and comments there are. The scheme (Auto, Light or Dark) is in the menu, under **Settings**.
 
+### Messages
+
+Onsite tells you what it did in a short message, such as "Kept Take 1 · 1 file" with **Undo**. The Onsite button stretches into a pill that holds the message, with the logo at its end, and the pill folds back into the button after 4 seconds. The button stays where it is.
+
+- Point at the message, or move the focus into it, and it stays until you leave it.
+- A long message takes two lines at most and then ends with "…". A screen reader reads all of it.
+- A new message replaces the one that shows, in the same pill.
+- Drag the button, and the pill folds at once.
+- With the icon hidden (**Hide icon** in the menu), the message shows at the bottom of the page.
+
 ### What you can select
 
 A click selects the nearest element that carries a source stamp. In dev, Onsite adds a stamp (`data-onsite-src`, the file, line and column) to these JSX elements in your source folders:

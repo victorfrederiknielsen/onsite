@@ -138,7 +138,13 @@ export function renderTip(): HTMLElement {
   );
 }
 
-/** The toast, if one shows. Its key is new for each toast, so a new toast slides in and a render keeps the one that shows. */
+/**
+ * The toast, if one shows: its words and Undo. They go in the dock's pill
+ * (T-037, pill.ts), or at the bottom centre while the icon is hidden. Its
+ * key is new for each toast, so a render keeps the one that shows and new
+ * words fade in. The whole text stays in it for screen readers, also when
+ * the pill shows only two lines.
+ */
 export function renderToast(o: Overlay): HTMLElement | null {
   const t = o.toast;
   if (!t) return null;
