@@ -12,6 +12,10 @@ While T-032 ran its e2e tests under the load of the full test run, three option 
 
 The option route (`POST option`, T-030, ADR 0012) writes the value into the take's code. Each write makes the plugin send a hot update. A later write that lands while the earlier update is still in flight may be served the old overlay, or the update may be skipped.
 
+The round-2 glitch hunt (finding A2-1) reproduced it and traced the cause. ArrowRight 4 times on the slider with no gap lost the last update in 5 of 16 tries (12 ms gap: 2 of 12; 33 ms: 0 of 12; choice clicks: 0 of 10). Vite's cached module held the stale value too, so the page stayed wrong until the next write.
+
+Cause (from a trace): `packages/vite/src/plugin.ts` `update()` (~189) calls `env.reloadModule()` with no plain invalidation first. In Vite 8.4.0 a reload invalidates only as HMR (`node_modules/vite/dist/node/chunks/node.js` ~37508-37516): it sets `lastHMRTimestamp` and leaves `lastInvalidationTimestamp` alone. Vite's guard against caching an old transform checks only `lastInvalidationTimestamp` (~19341, and the reuse of a pending request at ~19188). A real file change calls `moduleGraph.onFileChange` first (~26236). So the transform of the third write, still running when the fourth write's reload comes, is cached with the old value. Likely fix: `env.moduleGraph.invalidateModule(m)` before each `reloadModule`; the other modules of a batch (~205) carry the same risk. The probe: `scratchpad/qa2/a/probes/q36*.probe.ts`.
+
 ## Owns
 
 `packages/core/src/options.ts`, the option route and take serving in `packages/vite/src/`, their tests, and `test/e2e/` for a new check.
