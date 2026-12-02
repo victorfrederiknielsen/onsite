@@ -77,10 +77,10 @@ The panel shows the thread: your asks, the agent's replies, and the take bar ove
 
 - **Select** (the cursor): click elements to mention them, as <kbd>⌥</kbd>-click does.
 - **Changes** (the dashed square): outline what the takes changed, as holding <kbd>⌥</kbd> does.
-- **⋯**: the Onsite menu, with **Changes** and **Export**.
+- **⋯**: the Onsite menu, with **Changes** and **Export**. It opens over the panel; the panel stays open.
 - **Close** (the arrow down).
 
-Point at an icon, or move to it with <kbd>Tab</kbd>, to see its name and keys. Drag the empty part of the header to move the panel. **Changes** and **Export** from the menu open over the thread; the back arrow or <kbd>Esc</kbd> goes back to it. The menu's **Changes** item shows how many files and comments there are. The scheme (Auto, Light or Dark) is in the menu, under **Settings**.
+The panel keeps one height, so its header stays in place while the thread grows and when you switch views. Point at an icon, or move to it with <kbd>Tab</kbd>, to see its name and keys. Drag the empty part of the header to move the panel. **Changes** and **Export** from the menu open over the thread; the back arrow or <kbd>Esc</kbd> goes back to it. The menu's **Changes** item shows how many files and comments there are. The scheme (Auto, Light or Dark) is in the menu, under **Settings**.
 
 ### What you can select
 
