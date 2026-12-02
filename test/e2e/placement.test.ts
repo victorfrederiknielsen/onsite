@@ -179,10 +179,8 @@ describe.skipIf(!chrome)("placement that holds (real Chrome, fake agent)", () =>
     await o(".tcard").waitFor();
     await page.evaluate(record, HOST);
     const before = (await box(save)).width;
-    // Three steps of 1 px letter spacing: the button grows, by less than the bar sticks out past it.
-    const range = o('.tcard input[data-option="space"]');
-    await range.focus();
-    for (let i = 0; i < 3; i++) await range.press("ArrowRight");
+    // 3 px letter spacing in one move: the button grows, by less than the bar sticks out past it.
+    await o('.tcard input[data-option="space"]').fill("3");
     const space = async () => (await route<ThreadState>(page, "GET", "state")).takes[0]?.options?.[0]?.value;
     await expect.poll(space, { timeout: 10_000 }).toBe(3);
     await expect.poll(async () => (await box(save)).width, { timeout: 10_000 }).toBeGreaterThan(before + 30);
