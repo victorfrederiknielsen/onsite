@@ -1,7 +1,7 @@
 ---
 id: T-039
 title: The logo's corners move while a run works, with a setting for the motion and for reduced motion
-status: next
+status: doing
 owner: agent
 adr:
 ---
