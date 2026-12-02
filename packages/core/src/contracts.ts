@@ -680,7 +680,21 @@ export interface Prefs {
   skills?: Record<string, boolean>;
   /** The design base for new runs (T-027). Unset: Off, no base. */
   designBase?: DesignBase;
+  /** How the logo moves while a run works (T-039). Missing means hops. */
+  working?: WorkingLogo;
+  /** The overlay's motion (T-039). Missing means system. */
+  motion?: MotionPref;
 }
+
+/**
+ * How the logo moves while a run works (T-039). "hops": the four corner
+ * brackets slide to the next corner together. "relay": one bracket at a
+ * time runs to the next corner. "pulse": the brackets stay and the dot pulses.
+ */
+export type WorkingLogo = "hops" | "relay" | "pulse";
+
+/** The overlay's motion (T-039). "system" follows prefers-reduced-motion. */
+export type MotionPref = "system" | "full" | "reduce";
 
 // ─── Design bases (T-027, ADR 0010) ─────────────────────────────────────
 

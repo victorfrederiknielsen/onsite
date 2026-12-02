@@ -5,7 +5,7 @@ import { httpClient } from "../src/client.ts";
 import { PANEL_H } from "../src/dock.ts";
 import { altKey, twins } from "../src/dom.ts";
 import { Overlay } from "../src/overlay.ts";
-import { css, MOTION } from "../src/styles.ts";
+import { css, MOTION, reducedCss } from "../src/styles.ts";
 import { emptyState, FAKE_NOTES, FakeHot, FakeOnsite, fakeFetch, PAGE_STAMPS } from "./fake-server.ts";
 
 const until = async (f: () => boolean, ms = 3000) => {
@@ -1748,7 +1748,7 @@ describe("the frame of a run", () => {
   });
 
   it("draws a still frame and tag under reduced motion", () => {
-    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion"));
+    const reduced = reducedCss;
     expect(css).toMatch(/\.frame\.working \{[^}]*animation: os-ants/);
     expect(reduced).toMatch(/\.frame\.working, \.frametag, \.framefold, \.framebar,[^{]*\{ animation: none; \}/);
   });

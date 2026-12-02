@@ -16,6 +16,7 @@ import type {
   ExportResponse,
   FlashEvent,
   Marks,
+  MotionPref,
   OptionValue,
   Prefs,
   RunId,
@@ -24,6 +25,7 @@ import type {
   TakeId,
   TakeView,
   ThreadState,
+  WorkingLogo,
 } from "@onsite/core";
 import { MAX_QUEUE, MAX_TAKES, SRC_ATTR } from "@onsite/core";
 import { type Base, pickBase } from "./base.ts";
@@ -50,7 +52,7 @@ import {
   TIP_W,
   type Viewport,
 } from "./dock.ts";
-import { altKey, ENTRANCE, frame, h, morphChildren, reducedMotion, sleep } from "./dom.ts";
+import { altKey, ENTRANCE, frame, h, morphChildren, reducedMotion, setMotion, sleep } from "./dom.ts";
 import {
   addMarks,
   anyReady,
@@ -73,12 +75,13 @@ import {
   stampedBelow,
   stampPlace,
 } from "./layer.ts";
+import { LogoMotion, motionFrom, workingFrom } from "./logo.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
 import { DockPill } from "./pill.ts";
 import { Question } from "./question.ts";
 import { quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
-import { css, MOTION } from "./styles.ts";
+import { css, MOTION, reducedCss } from "./styles.ts";
 import { IconTip } from "./tooltip.ts";
 import { NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
 import { changeLine, plural, queuedTag, staleQuestion, staleToast, takeName } from "./words.ts";
@@ -193,6 +196,8 @@ const local = {
 export class Overlay {
   readonly host: HTMLElement;
   readonly shadow: ShadowRoot;
+  /** The style element of reduced motion's still fallbacks: on while reducedMotion() is true (T-039). */
+  private readonly reducedStyle: HTMLStyleElement;
   readonly ui: HTMLElement;
   readonly layer: PageLayer;
   readonly client: Client;
@@ -212,6 +217,10 @@ export class Overlay {
   takes = 1;
   /** The design base for new asks (Prefs.designBase); undefined for Off (T-027). */
   designBase: DesignBase | undefined = undefined;
+  /** How the logo moves while a run works (Prefs.working, T-039). The tab keeps it too, for the first render. */
+  working: WorkingLogo = workingFrom(store.get("working"));
+  /** The Motion setting (Prefs.motion, T-039): reducedMotion() and `data-motion` follow it. The tab keeps it too. */
+  motion: MotionPref = motionFrom(store.get("motion"));
 
   // The person's state in this tab.
   open = store.get("open") === "1";
@@ -302,6 +311,8 @@ export class Overlay {
   readonly extras: HTMLElement;
   /** The toast's pill at the dock (T-037). */
   readonly pill: DockPill;
+  /** The logo's motion while a run works (T-039). */
+  readonly logo: LogoMotion;
   /** The dock's tooltip lives across renders. */
   readonly tipEl: HTMLElement;
   /** The menu on the Onsite button (menu.ts). */
@@ -374,7 +385,9 @@ export class Overlay {
     this.host.style.cssText =
       "position:absolute;top:0;left:0;width:0;height:0;margin:0;padding:0;border:0;z-index:2147483647;display:block;overflow-anchor:none;";
     this.shadow = this.host.attachShadow({ mode: "open" });
-    this.shadow.append(h("style", null, css));
+    // The still fallbacks follow the Motion setting: render turns them on and off (T-039).
+    this.reducedStyle = h("style", { "data-reduced": "", media: "not all" }, reducedCss);
+    this.shadow.append(h("style", null, css), this.reducedStyle);
     this.layer = new PageLayer(this.host, () => this.layerState(), {
       show: (t, run) => this.show(t, run),
       hideTakes: (takes) => void this.hideTakes(takes),
@@ -444,6 +457,8 @@ export class Overlay {
         this.refocusing = false;
       },
     });
+    this.logo = new LogoMotion(this.shadow);
+    setMotion(this.motion);
     this.tipEl = renderTip();
     this.menu = new SettingsMenu(this);
     this.question = new Question(this.shadow, viewport);
@@ -519,6 +534,7 @@ export class Overlay {
       this.model = prefs.model || undefined;
       this.takes = clampTakes(prefs.takes);
       this.designBase = prefs.designBase || undefined;
+      this.keepMotion(prefs);
       // The composer starts at the default, unless the person changed it already.
       if (this.count === 1) this.count = this.takes;
       const dock = anchorFrom(prefs.dock);
@@ -691,6 +707,15 @@ export class Overlay {
       if (this.layer.busy()) this.layer.schedule();
     }, 500);
     this.cleanups.push(() => clearInterval(t));
+    // With Motion at System, a change of the system's setting applies at once (T-039).
+    try {
+      const mql = matchMedia("(prefers-reduced-motion: reduce)");
+      const change = () => this.render();
+      mql.addEventListener("change", change);
+      this.cleanups.push(() => mql.removeEventListener("change", change));
+    } catch {
+      // No matchMedia: the next render reads the setting.
+    }
   }
 
   private picking(e: MouseEvent): boolean {
@@ -1160,7 +1185,47 @@ export class Overlay {
     this.model = out.model || undefined;
     this.takes = clampTakes(out.takes);
     this.designBase = out.designBase || undefined;
+    this.keepMotion(out);
     return out;
+  }
+
+  /** Takes the working animation and the Motion setting from the prefs, and keeps them in the tab for the first render. */
+  private keepMotion(p: Prefs) {
+    this.working = workingFrom(p.working);
+    this.motion = motionFrom(p.motion);
+    setMotion(this.motion);
+    store.set("working", this.working === "hops" ? null : this.working);
+    store.set("motion", this.motion === "system" ? null : this.motion);
+  }
+
+  /** Sets how the logo moves while a run works: Corner hops, Relay or Pulse (T-039). */
+  async setWorking(next: WorkingLogo) {
+    const before = this.working;
+    this.working = next;
+    this.render();
+    try {
+      await this.savePrefs({ working: next });
+    } catch (e) {
+      this.working = before;
+      this.showToast(`Could not keep the working animation: ${(e as Error).message}`);
+    }
+    this.render();
+  }
+
+  /** Sets the overlay's motion: System, Full or Reduced (T-039). It applies at once, everywhere in the overlay. */
+  async setMotionPref(next: MotionPref) {
+    const before = this.motion;
+    this.motion = next;
+    setMotion(next);
+    this.render();
+    try {
+      await this.savePrefs({ motion: next });
+    } catch (e) {
+      this.motion = before;
+      setMotion(before);
+      this.showToast(`Could not keep the motion: ${(e as Error).message}`);
+    }
+    this.render();
   }
 
   /** Hides or shows the dock. The first hide says how to open Onsite again. */
@@ -2320,7 +2385,12 @@ export class Overlay {
    */
   render() {
     this.host.dataset.scheme = this.panelScheme();
-    this.host.dataset.motion = reducedMotion() ? "reduce" : "full";
+    const reduced = reducedMotion();
+    this.host.dataset.motion = reduced ? "reduce" : "full";
+    const media = reduced ? "all" : "not all";
+    if (this.reducedStyle.media !== media) this.reducedStyle.media = media;
+    // The logo moves while a run works, and settles on its corners when the run ends (T-039).
+    this.logo.update(Boolean(this.thread.running), this.working, reduced);
     // With the icon hidden, the toast shows at the bottom centre, as before T-037.
     if (this.hidden && this.pill.shows) this.pill.drop();
     if (this.drag || this.snapTimer) this.stale = true;
@@ -2332,6 +2402,8 @@ export class Overlay {
     if (this.pill.shows) this.setTip(false);
     this.place();
     this.layer.draw();
+    // A new logo takes the brackets' place at once, not one frame later.
+    this.logo.paint();
     this.goBack();
   }
 
@@ -2476,6 +2548,8 @@ export class Overlay {
     for (const c of this.cleanups) c();
     this.stopScheme();
     this.pill.drop();
+    this.logo.stop();
+    setMotion("system");
     clearTimeout(this.toastTimer);
     clearTimeout(this.changesTimer);
     clearTimeout(this.exportTimer);

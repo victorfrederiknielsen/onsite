@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The menu on the Onsite button (T-013), against the fake server.
 import type { Prefs, ThreadState, WsEventName, WsEvents } from "@onsite/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../src/client.ts";
 import { MODELS } from "../src/menu.ts";
 import { Overlay } from "../src/overlay.ts";
@@ -416,6 +416,130 @@ describe("the menu on the Onsite button", () => {
     item("Hide icon")!.click();
     await until(() => fake.prefs.hidden === true);
     expect($(".toast")).toBeNull();
+  });
+});
+
+describe("Working animation and Motion (T-039)", () => {
+  /** A state with one run that works. */
+  const working = (): ThreadState => {
+    const s = emptyState();
+    s.entries = [{ id: "r1", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Hi", steps: [] }];
+    s.running = "r1";
+    s.seq = 1;
+    return s;
+  };
+  const logo = () => $("[data-dock] svg[data-logo]");
+  const pulses = () => Boolean(logo()?.querySelector(".dotpulse"));
+  const reducedStyle = () => o!.shadow.querySelector<HTMLStyleElement>("style[data-reduced]")!;
+  const pressed = (label: string) =>
+    $$(`[data-menu] [aria-label="${label}"] button`).find((b) => b.getAttribute("aria-pressed") === "true")
+      ?.textContent;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("moves the brackets while a run works, by Corner hops at first, and settles when the run ends", async () => {
+    await mount(undefined, working());
+    await until(() => o!.thread.running === "r1");
+    expect(o!.working).toBe("hops");
+    expect(o!.logo.moving).toBe(true);
+    expect(pulses()).toBe(false);
+    // The brackets leave their corners: the code sets their dash offsets.
+    await until(() => [...logo()!.querySelectorAll("path")].some((p) => p.style.getPropertyValue("stroke-dashoffset")));
+    hot.emit("onsite:state", { ...emptyState(), entries: working().entries, seq: 2 });
+    await until(() => !o!.logo.moving, 3000);
+    expect([...logo()!.querySelectorAll("path")].map((p) => p.style.getPropertyValue("stroke-dashoffset"))).toEqual([
+      "",
+      "",
+      "",
+      "",
+    ]);
+  });
+
+  it("saves the working animation, and Pulse pulses the dot with no travel", async () => {
+    await mount(undefined, working());
+    await until(() => o!.thread.running === "r1");
+    await openMenu();
+    await section("Settings");
+    expect(pressed("Working animation")).toBe("Corner hops");
+    expect($$('[data-menu] [aria-label="Working animation"] button').map((b) => b.textContent)).toEqual([
+      "Corner hops",
+      "Relay",
+      "Pulse",
+    ]);
+    $('[data-menu] [data-mkey="set:Working animation:relay"]')!.click();
+    await until(() => fake.prefs.working === "relay" && o!.working === "relay");
+    expect(pressed("Working animation")).toBe("Relay");
+    expect(o!.logo.moving).toBe(true);
+    $('[data-menu] [data-mkey="set:Working animation:pulse"]')!.click();
+    await until(() => fake.prefs.working === "pulse");
+    expect(pulses()).toBe(true);
+    // The relay finishes its move and stops: the dot pulses with CSS, and no frame is scheduled.
+    await until(() => !o!.logo.moving, 3000);
+    // The other prefs stay.
+    expect(fake.prefs.scheme).toBe("auto");
+    expect(sessionStorage.getItem("onsite:working")).toBe("pulse");
+  });
+
+  it("saves the Motion setting and applies it everywhere: reducedMotion(), data-motion and the still fallbacks", async () => {
+    // The system asks for less motion.
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (q: string) =>
+        ({ matches: q.includes("reduced-motion"), addEventListener() {}, removeEventListener() {} }) as never,
+    );
+    await mount(undefined, working());
+    await until(() => o!.thread.running === "r1");
+    // System follows it: no travel, the dot pulses.
+    expect(o!.motion).toBe("system");
+    expect(o!.host.dataset.motion).toBe("reduce");
+    expect(reducedStyle().media).toBe("all");
+    expect(o!.logo.moving).toBe(false);
+    expect(pulses()).toBe(true);
+    await openMenu();
+    await section("Settings");
+    expect(pressed("Motion")).toBe("System");
+    $('[data-menu] [data-mkey="set:Motion:full"]')!.click();
+    await until(() => fake.prefs.motion === "full");
+    expect(o!.host.dataset.motion).toBe("full");
+    expect(reducedStyle().media).toBe("not all");
+    expect(o!.logo.moving).toBe(true);
+    expect(pulses()).toBe(false);
+    $('[data-menu] [data-mkey="set:Motion:reduce"]')!.click();
+    await until(() => fake.prefs.motion === "reduce");
+    expect(pressed("Motion")).toBe("Reduced");
+    expect(o!.host.dataset.motion).toBe("reduce");
+    expect(reducedStyle().media).toBe("all");
+    expect(pulses()).toBe(true);
+    // The dock's glide to a new anchor jumps too: the snap reads reducedMotion().
+    $('[data-menu] [data-mkey="set:dock:top-left"]')!.click();
+    expect($("[data-dock]")!.classList.contains("snapping")).toBe(false);
+  });
+
+  it("starts with the saved choices", async () => {
+    await mount({ working: "relay", motion: "reduce" });
+    expect(o!.working).toBe("relay");
+    expect(o!.motion).toBe("reduce");
+    expect(o!.host.dataset.motion).toBe("reduce");
+    await openMenu();
+    await section("Settings");
+    expect(pressed("Working animation")).toBe("Relay");
+    expect(pressed("Motion")).toBe("Reduced");
+  });
+
+  it("goes back to the choice it had when the save fails", async () => {
+    await mount();
+    await openMenu();
+    await section("Settings");
+    const save = fake.routes["POST prefs"];
+    fake.routes["POST prefs"] = () => {
+      throw new Error("disk full");
+    };
+    $('[data-menu] [data-mkey="set:Motion:reduce"]')!.click();
+    await until(() => $(".toast")?.textContent?.includes("Could not keep the motion") === true);
+    expect(o!.motion).toBe("system");
+    expect(o!.host.dataset.motion).toBe("full");
+    fake.routes["POST prefs"] = save;
   });
 });
 

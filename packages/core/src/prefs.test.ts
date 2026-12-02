@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DESIGN_BASES, type Prefs } from "./contracts.ts";
-import { DOCK_ANCHORS, dockAnchor, readPrefs, writePrefs } from "./prefs.ts";
+import { DOCK_ANCHORS, dockAnchor, MOTION_PREFS, readPrefs, WORKING_LOGOS, writePrefs } from "./prefs.ts";
 
 let dir = "";
 const file = () => path.join(dir, "prefs.json");
@@ -73,6 +73,8 @@ describe("prefs: the settings menu", () => {
       takes: 3,
       skills: { "project:design": false, "user:frontend-design": true },
       designBase: "radix",
+      working: "relay",
+      motion: "reduce",
     };
     expect(await writePrefs(dir, all)).toEqual(all);
     expect(await readPrefs(dir)).toEqual(all);
@@ -135,6 +137,26 @@ describe("prefs: the settings menu", () => {
     expect(await readPrefs(dir)).toEqual({ scheme: "dark" });
   });
 
+  it("saves the working animation and the motion, keeps them across a partial save, and null gives the default (T-039)", async () => {
+    for (const w of WORKING_LOGOS) {
+      expect(await writePrefs(dir, part({ working: w }))).toEqual({ scheme: "auto", working: w });
+    }
+    for (const m of MOTION_PREFS) {
+      expect(await writePrefs(dir, part({ motion: m }))).toEqual({ scheme: "auto", working: "pulse", motion: m });
+    }
+    expect(await writePrefs(dir, part({ scheme: "dark", dock: "top-left" }))).toEqual({
+      scheme: "dark",
+      dock: "top-left",
+      working: "pulse",
+      motion: "reduce",
+    });
+    expect(await readPrefs(dir)).toEqual({ scheme: "dark", dock: "top-left", working: "pulse", motion: "reduce" });
+    expect(await writePrefs(dir, part({ working: null, motion: null }))).toEqual({ scheme: "dark", dock: "top-left" });
+    // An unknown value in the file reads as the default; the other fields stay.
+    writeFileSync(file(), JSON.stringify({ scheme: "light", working: "snake", motion: "slow" }));
+    expect(await readPrefs(dir)).toEqual({ scheme: "light" });
+  });
+
   it("merges skill toggles per skill, and null gives one its default", async () => {
     await writePrefs(dir, part({ skills: { "project:a": false } }));
     expect(await writePrefs(dir, part({ skills: { "user:b": true } }))).toEqual({
@@ -172,6 +194,10 @@ describe("prefs: the settings menu", () => {
       { skills: { "project:a": "on" } },
       { designBase: "bootstrap" },
       { designBase: true },
+      { working: "snake" },
+      { working: 1 },
+      { motion: "none" },
+      { motion: false },
     ];
     for (const b of bad) {
       await expect(writePrefs(dir, part(b)), JSON.stringify(b)).rejects.toMatchObject({ code: "bad_request" });

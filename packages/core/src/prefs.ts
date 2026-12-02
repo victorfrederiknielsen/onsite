@@ -7,10 +7,29 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { writeAtomic } from "./atomic.ts";
-import { DESIGN_BASES, type DesignBase, type DockAnchor, MAX_TAKES, type Prefs, type SchemePref } from "./contracts.ts";
+import {
+  DESIGN_BASES,
+  type DesignBase,
+  type DockAnchor,
+  MAX_TAKES,
+  type MotionPref,
+  type Prefs,
+  type SchemePref,
+  type WorkingLogo,
+} from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
 
 const SCHEMES: readonly SchemePref[] = ["auto", "dark", "light"];
+
+/** How the logo can move while a run works (T-039). */
+export const WORKING_LOGOS: readonly WorkingLogo[] = ["hops", "relay", "pulse"];
+
+/** The overlay's motion choices (T-039). */
+export const MOTION_PREFS: readonly MotionPref[] = ["system", "full", "reduce"];
+
+/** True when v is one of the strings in list. */
+const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T =>
+  typeof v === "string" && (list as readonly string[]).includes(v);
 
 /** The six places where the overlay's dock can sit. */
 export const DOCK_ANCHORS: readonly DockAnchor[] = [
@@ -84,6 +103,8 @@ const FIELDS: { [K in keyof Prefs]-?: (v: unknown) => Checked<NonNullable<Prefs[
   skills: checkSkills,
   designBase: (v) =>
     typeof v === "string" && (DESIGN_BASES as readonly string[]).includes(v) ? (v as DesignBase) : BAD,
+  working: (v) => (oneOf(WORKING_LOGOS, v) ? v : BAD),
+  motion: (v) => (oneOf(MOTION_PREFS, v) ? v : BAD),
 };
 
 /** What a request may say about a field that fails its check. */
@@ -95,6 +116,8 @@ const WHY: Record<keyof Prefs, string> = {
   takes: `takes must be a whole number from 1 to ${MAX_TAKES}`,
   skills: "skills must map skill IDs to true or false",
   designBase: `designBase must be one of ${DESIGN_BASES.join(", ")}, or null for Off`,
+  working: `working must be one of ${WORKING_LOGOS.join(", ")}`,
+  motion: `motion must be one of ${MOTION_PREFS.join(", ")}`,
 };
 
 const KEYS = Object.keys(FIELDS) as Array<keyof Prefs>;
