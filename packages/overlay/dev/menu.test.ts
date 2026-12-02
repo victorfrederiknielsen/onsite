@@ -106,12 +106,44 @@ describe("the menu on the Onsite button", () => {
     await until(() => o!.open);
     expect(o!.tab).toBe("export");
     expect($("[data-panel] .prompt")?.textContent).not.toBe("Building the prompt…");
-    // The panel's header has a ⋯ too; the menu takes the panel's place.
+    // The panel's header has a ⋯ too. The menu opens over the panel, and the panel stays open (T-035).
+    const panel = $("[data-panel]");
     $("[data-panel] [data-menu-button]")!.click();
     expect(menu().hidden).toBe(false);
-    expect(o!.open).toBe(false);
+    expect(menu().hasAttribute("data-over")).toBe(true);
+    expect(o!.open).toBe(true);
+    expect($("[data-panel]")).toBe(panel);
+    // Changes opens in the same panel, over the thread: no new panel, so no new entrance.
     item("Changes")!.click();
     expect(o!.tab).toBe("changes");
+    expect(menu().hidden).toBe(true);
+    expect($("[data-panel]")).toBe(panel);
+  });
+
+  it("opens over the open panel; Escape closes only the menu, and closing the panel closes the menu (T-035)", async () => {
+    await mount();
+    o!.setOpen(true);
+    const more = $("[data-panel] [data-menu-button]")!;
+    more.click();
+    expect(menu().hidden).toBe(false);
+    expect(menu().hasAttribute("data-over")).toBe(true);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    key("Escape");
+    expect(menu().hidden).toBe(true);
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(o!.open).toBe(true);
+    // The focus goes back to the ⋯ that opened the menu, not to the dock.
+    expect(o!.shadow.activeElement).toBe(more);
+    // A right-click on the dock opens the menu over the open panel too.
+    await openMenu();
+    expect(menu().hasAttribute("data-over")).toBe(true);
+    expect(o!.open).toBe(true);
+    o!.setOpen(false);
+    expect(menu().hidden).toBe(true);
+    // With the panel closed, the menu sits beside the dock again.
+    await openMenu();
+    expect(menu().hasAttribute("data-over")).toBe(false);
+    expect(menu().style.bottom).toBe(`${24 + 48 + 8}px`);
   });
 
   it("counts the changes on its Changes item, where the panel's tab counted them (T-029)", async () => {

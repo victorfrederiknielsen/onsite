@@ -14,6 +14,7 @@ import {
   nearestAnchor,
   neighbour,
   overlap,
+  overPanel,
   PANEL_H,
   PANEL_W,
   panelHeight,
@@ -102,6 +103,20 @@ describe("the dock's anchors", () => {
       expect(h, a).toBe(v.h - EDGE - DOCK - 12 - EDGE);
       expect(inside(besideRect(a, v, PANEL_W, h), v), a).toBe(true);
     }
+  });
+
+  it("puts the menu over the open panel, under the ⋯ button and inside the panel (T-035)", () => {
+    const panel = { left: 856, top: 216, width: 400, height: 560 };
+    // The ⋯ button sits in the header, before the close button.
+    const button = { left: 1174, top: 227, width: 32, height: 32 };
+    const menu = overPanel(panel, button, 340);
+    expect(menu).toEqual({ left: 1206 - 340, top: 263, width: 340, height: 216 + 560 - 4 - 263 });
+    // A narrow panel: the menu takes the panel's width and its left edge.
+    const narrow = { left: 24, top: 84, width: 272, height: 400 };
+    expect(overPanel(narrow, { left: 222, top: 95, width: 32, height: 32 }, 340)).toMatchObject({
+      left: 24,
+      width: 272,
+    });
   });
 });
 

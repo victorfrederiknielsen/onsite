@@ -113,6 +113,20 @@ export function panelHeight(a: DockAnchor, v: Viewport): number {
   return Math.min(PANEL_H, besideBox(a, v, PANEL_W).maxHeight);
 }
 
+/**
+ * Where the menu goes while the panel is open: over the panel, just under
+ * the ⋯ button in the panel's header, with its right edge at the button's
+ * right edge (T-035). It stays inside the panel, so it never covers the
+ * dock or the page.
+ */
+export function overPanel(panel: Box, button: Box, want: number, gap = 4): Box {
+  const width = Math.max(0, Math.min(want, panel.width));
+  const right = button.left + button.width;
+  const left = Math.max(panel.left, Math.min(right - width, panel.left + panel.width - width));
+  const top = button.top + button.height + gap;
+  return { left, top, width, height: Math.max(0, panel.top + panel.height - gap - top) };
+}
+
 /** The box beside the dock as a rect, for a content height. */
 export function besideRect(a: DockAnchor, v: Viewport, want: number, height: number, gap = GAP): Box {
   const b = besideBox(a, v, want, gap);

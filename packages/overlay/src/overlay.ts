@@ -41,6 +41,7 @@ import {
   dockCenter,
   nearestAnchor,
   neighbour,
+  overPanel,
   PANEL_H,
   PANEL_W,
   panelHeight,
@@ -1037,9 +1038,10 @@ export class Overlay {
     this.snapTo(a, "person");
   }
 
-  /** Puts the focus on the dock, or on the panel's menu button when the dock is hidden. */
+  /** Puts the focus on the dock, or on the panel's menu button while the panel is open or the dock is hidden. */
   focusDock() {
-    this.mover.querySelector<HTMLElement>("[data-dock], [data-menu-button]")?.focus({ preventScroll: true });
+    const sel = this.open ? ".panel [data-menu-button]" : "[data-dock], [data-menu-button]";
+    this.mover.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
   }
 
   // ─── Panel actions ───────────────────────────────────────────────────
@@ -1048,7 +1050,8 @@ export class Overlay {
     this.open = open;
     store.set("open", open ? "1" : null);
     if (open) this.setTip(false);
-    if (open) this.menu.close();
+    // The menu opens over the open panel (T-035): it closes when the panel opens or closes.
+    this.menu.close();
     // The panel takes over the quick chat's draft and selection.
     if (open) this.quick = false;
     if (!open) {
@@ -1294,8 +1297,44 @@ export class Overlay {
     // One height for every view: the header stays in place while the thread grows or the view changes (T-035).
     if (panel) panel.style.height = `${panelHeight(a, v)}px`;
     beside(this.tipEl, TIP_W, TIP_GAP);
-    if (this.menu.open) beside(this.menu.el, MENU_W, TIP_GAP);
+    if (this.menu.open) {
+      // With the panel open, the menu opens over it, under its ⋯ button, and the panel stays open (T-035).
+      const over = panel ? this.menuSpot(panel) : null;
+      const m = this.menu.el;
+      m.toggleAttribute("data-over", over !== null);
+      if (!over) beside(m, MENU_W, TIP_GAP);
+      else {
+        m.style.left = `${over.left}px`;
+        m.style.width = `${over.width}px`;
+        m.style.top = `${over.top}px`;
+        m.style.bottom = "";
+        m.style.maxHeight = `${over.height}px`;
+      }
+    }
     this.question.place();
+  }
+
+  /**
+   * The menu's box over the open panel, under the ⋯ button in its header.
+   * The panel's box comes from the anchor and the button's from its
+   * offsets, not from rects: a snap or the entrance moves the panel with
+   * a transform for a moment.
+   */
+  private menuSpot(panel: HTMLElement): Box | null {
+    const more = panel.querySelector<HTMLElement>(".head [data-menu-button]");
+    if (!more) return null;
+    const v = viewport();
+    const height = panelHeight(this.anchor, v);
+    const p = besideBox(this.anchor, v, PANEL_W);
+    const box = { left: p.left, top: p.top ?? v.h - (p.bottom ?? 0) - height, width: p.width, height };
+    // Offsets count from the panel's padding edge, inside its border.
+    const button = {
+      left: box.left + panel.clientLeft + more.offsetLeft,
+      top: box.top + panel.clientTop + more.offsetTop,
+      width: more.offsetWidth,
+      height: more.offsetHeight,
+    };
+    return overPanel(box, button, MENU_W);
   }
 
   // ─── The dock's tooltip ──────────────────────────────────────────────

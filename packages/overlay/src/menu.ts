@@ -69,9 +69,8 @@ export class SettingsMenu {
     this.el = h("div", { class: "smenu", hidden: true, "data-menu": "" });
   }
 
-  /** Opens the menu at its root and loads its data. The panel closes: the menu takes its place. */
+  /** Opens the menu at its root and loads its data. An open panel stays open: the menu opens over it (T-035). */
   show() {
-    if (this.o.open) this.o.setOpen(false);
     this.o.setTip(false);
     this.open = true;
     this.view = "root";
@@ -79,13 +78,14 @@ export class SettingsMenu {
     this.confirmDelete = "";
     this.el.hidden = false;
     this.el.classList.add("opening");
+    this.expanded();
     this.draw();
     this.o.place();
     this.focusFirst();
     void this.load();
   }
 
-  /** Closes the menu. With `toDock`, the focus goes back to the dock. */
+  /** Closes the menu. With `toDock`, the focus goes back to the dock, or to the open panel's ⋯ button. */
   close(toDock = false) {
     if (!this.open) return;
     this.open = false;
@@ -93,7 +93,14 @@ export class SettingsMenu {
     this.el.hidden = true;
     this.el.replaceChildren();
     clearTimeout(this.confirmTimer);
+    this.expanded();
     if (toDock) this.o.focusDock();
+  }
+
+  /** The ⋯ buttons say whether the menu is open. No render opens or closes the menu, so it sets them itself. */
+  private expanded() {
+    for (const b of this.o.shadow.querySelectorAll("[data-menu-button]"))
+      b.setAttribute("aria-expanded", String(this.open));
   }
 
   toggle() {

@@ -179,6 +179,8 @@ button { font: inherit; color: inherit; }
   box-shadow: var(--os-shadow); color: var(--os-ink); overflow: hidden; pointer-events: auto; }
 .smenu.opening { animation: os-pop ${MOTION.panel}ms ${EASE}; }
 .mover[data-row="top"] ~ .smenu.opening { animation-name: os-drop; }
+/* Over the open panel, the menu drops from the ⋯ button in the panel's header (T-035). */
+.smenu[data-over].opening { animation-name: os-drop; }
 .mbrand { display: flex; align-items: center; gap: 7px; padding: 12px 14px 6px; font: 700 13px/1 ${SANS}; letter-spacing: -.01em; }
 .mbrand .mhint { margin-left: auto; font-weight: 500; }
 .mlist { display: flex; flex-direction: column; padding: 4px 6px 6px; }
