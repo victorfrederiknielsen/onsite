@@ -144,23 +144,94 @@ export function mostlyOnScreen(b: Box, v: { w: number; h: number }): boolean {
   return w * h >= (b.width * b.height) / 2;
 }
 
-/** The place of an element among the page's elements with its stamp: 0 for the first. */
-export function stampPlace(el: Element, host: Element | null): number {
-  const src = el.getAttribute(SRC_ATTR);
-  return src ? Math.max(0, findMarked({ stamps: [src] }, host).indexOf(el)) : 0;
+/**
+ * Where a selected element sits in its list: the page's elements with its
+ * stamp, in page order (T-041). The words of the items around it tell the
+ * same list from another list with the same stamp, such as after a filter.
+ */
+export interface ListSpot {
+  stamp: string;
+  /** Its place among the elements with its stamp: 0 for the first. */
+  place: number;
+  /** How many elements have the stamp. */
+  count: number;
+  /** The words of the item before it, of its own item and of the item after it: "" past an end of the list. */
+  words: [string, string, string];
+}
+
+/** The most characters of an item's words that a selection keeps. */
+const WORDS_MAX = 120;
+
+/** The page's elements with a stamp, in page order, without the overlay's own. No cap: a selection can sit far down a long list. */
+function stampList(stamp: string, host: Element | null): Element[] {
+  return sameStamp(stamp).filter(
+    (el) => el !== document.documentElement && el !== document.body && el !== host && !host?.contains(el),
+  );
 }
 
 /**
- * The element in the place of one that left the page (T-033): the element
- * with its stamp at the same place among the elements with that stamp, else
- * the first one. React puts such an element in place of the old one after a
- * write or a route change. Null when no element on the page has the stamp.
+ * The words of the item at `i` in a list: the text of the largest box
+ * around the element that holds no other element of the list, such as its
+ * table row. So a badge's item names the row's customer, not only "Paid".
+ * A box that holds another element of the list holds a neighbour too: the
+ * list is in page order.
  */
-export function foundAgain(el: Element, place: number, host: Element | null): Element | null {
-  const src = el.getAttribute(SRC_ATTR);
-  if (!src) return null;
-  const all = findMarked({ stamps: [src] }, host);
-  return all[place] ?? all[0] ?? null;
+function itemWords(list: Element[], i: number): string {
+  const el = list[i];
+  if (!el) return "";
+  const others = [list[i - 1], list[i + 1]].filter((x): x is Element => x !== undefined);
+  let box: Element = el;
+  for (
+    let up = el.parentElement;
+    up && up !== document.body && up !== document.documentElement;
+    up = up.parentElement
+  ) {
+    const around = up;
+    if (others.some((o) => around.contains(o))) break;
+    box = around;
+  }
+  return (box.textContent ?? "")
+    .slice(0, WORDS_MAX * 4)
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, WORDS_MAX);
+}
+
+/** Where an element sits in its list now (T-041). Null for an element with no stamp or off the page. */
+export function listSpot(el: Element, host: Element | null): ListSpot | null {
+  const stamp = el.getAttribute(SRC_ATTR);
+  if (!stamp || !el.isConnected) return null;
+  const list = stampList(stamp, host);
+  const place = list.indexOf(el);
+  if (place < 0) return null;
+  // One element with the stamp needs no words: it is found again on its own.
+  const words: ListSpot["words"] =
+    list.length > 1 ? [itemWords(list, place - 1), itemWords(list, place), itemWords(list, place + 1)] : ["", "", ""];
+  return { stamp, place, count: list.length, words };
+}
+
+/**
+ * The element in the place of a selected one that left the page (T-033,
+ * T-041). React puts such an element in place of the old one after a write,
+ * a route change or a filter. It is the element at the same place among the
+ * elements with the stamp, and only in the same list: as many elements, and
+ * the same words in its own item, or in the items on both sides of it (a
+ * write may change its own words). Null when the list is another one, or
+ * when `taken` holds that element: another selection has it already.
+ */
+export function foundAgain(
+  spot: ListSpot,
+  host: Element | null,
+  taken: ReadonlySet<Element> = new Set(),
+): Element | null {
+  const list = stampList(spot.stamp, host);
+  if (list.length !== spot.count) return null;
+  const el = list[spot.place];
+  if (!el || taken.has(el)) return null;
+  if (spot.count === 1) return el;
+  const [before, own, after] = spot.words;
+  if (itemWords(list, spot.place) === own) return el;
+  return itemWords(list, spot.place - 1) === before && itemWords(list, spot.place + 1) === after ? el : null;
 }
 
 /**
@@ -182,7 +253,8 @@ const SCROLL_REST = 150;
 export interface LayerState {
   pageScheme: Scheme;
   hover: Element | null;
-  pins: Element[];
+  /** The selected elements, each with the number of its selection: the key of its outline (T-041). */
+  pins: ReadonlyArray<{ el: Element; id: number }>;
   comments: CommentView[];
   /** The comments chosen for the next ask. */
   chosen: string[];
@@ -248,6 +320,9 @@ interface DrawnFrame {
   open: boolean;
   /** What finds the frame's elements while none is on the page: the layer draws again when one is back (T-033). */
   again: Partial<Marks> | null;
+  /** The stamps of the ask's selected elements, and how many elements had them at the draw (T-041). */
+  selected: string[];
+  count: number;
 }
 
 interface Drawn {
@@ -320,6 +395,8 @@ export class PageLayer {
    * elements are gone stays there while the page has that address.
    */
   private readonly lastAt = new Map<RunId, { left: number; top: number; url: string }>();
+  /** The stamp of the part of the page around each run's main element when its bar showed last (T-041, setGround). */
+  private readonly ground = new Map<RunId, string>();
   /**
    * The page's address when the layer first saw each element that carries
    * a bar (T-033). A route change sets the new address before the app
@@ -359,9 +436,6 @@ export class PageLayer {
    * page, hidden, and the next draw takes them again, so they do not fade in.
    */
   private held = new Map<string, Drawn>();
-  /** A number for each element that the layer outlines, for the keys of its drawings. */
-  private readonly ids = new WeakMap<Element, number>();
-  private nextId = 1;
 
   constructor(
     private readonly host: Element,
@@ -412,7 +486,13 @@ export class PageLayer {
     const focusKey = active && this.root.contains(active) ? active.getAttribute("data-fkey") : null;
     this.pool = new Map(this.held);
     this.held = new Map();
-    for (const d of this.drawn) if (d.box !== this.hoverBox && d.key) this.pool.set(d.key, d);
+    for (const d of this.drawn) {
+      if (d.box === this.hoverBox || !d.key) continue;
+      // Two drawings with one key: the older one goes, so no outline stays behind (T-041).
+      const twin = this.pool.get(d.key);
+      if (twin && twin.box !== d.box) twin.box.remove();
+      this.pool.set(d.key, d);
+    }
     const labels = new Map(this.altGroups.map((g) => [g.key, g.label]));
     const menu = this.menu;
     const card = this.card?.box ?? null;
@@ -431,11 +511,12 @@ export class PageLayer {
       if (s.altMarks) this.drawAlt(s, labels, menu);
     }
 
-    s.pins.forEach((el, i) => {
+    s.pins.forEach((p, i) => {
       const box = h("div", { class: "box pinned" }, h("span", { class: "pinno" }, String(i + 1)));
-      this.keep(`pin:${this.idOf(el)}`, { el, box, pad: 4 });
+      // By selection, not by element: two selections never share one outline, and none is left behind (T-041).
+      this.keep(`pin:${p.id}`, { el: p.el, box, pad: 4 });
     });
-    if (s.hover && !s.pins.includes(s.hover)) {
+    if (s.hover && !s.pins.some((p) => p.el === s.hover)) {
       const src = s.hover.getAttribute(SRC_ATTR) ?? "";
       const comp = s.hover.getAttribute(COMP_ATTR);
       // The keys that move the hover: ↑ when a stamped element is around it, ↓ when one is inside it.
@@ -584,7 +665,16 @@ export class PageLayer {
               ? renderWorkTag(f)
               : renderFoldTag(f, this.act),
       );
-      this.frames.push({ run: f.run, els, main, ctl, open: f.run === s.barRun, again });
+      this.frames.push({
+        run: f.run,
+        els,
+        main,
+        ctl,
+        open: f.run === s.barRun,
+        again,
+        selected: f.selected,
+        count: selected.length,
+      });
       if (f.run === s.barRun && s.cardOpen) {
         const c = cardTake(f, s.showing, s.picked);
         if (c) card = { run: f.run, ...c };
@@ -677,6 +767,7 @@ export class PageLayer {
       this.ctls.delete(run);
       this.sides.delete(run);
       this.lastAt.delete(run);
+      this.ground.delete(run);
     }
   }
 
@@ -754,16 +845,6 @@ export class PageLayer {
     if (!box.isConnected) this.root.append(box);
     this.drawn.push({ ...d, key, box });
     return box;
-  }
-
-  /** A number for an element, the same at each draw while the element lasts. */
-  private idOf(el: Element): number {
-    let id = this.ids.get(el);
-    if (id === undefined) {
-      id = this.nextId++;
-      this.ids.set(el, id);
-    }
-    return id;
   }
 
   private drawCommentPins(s: LayerState, lastCard: HTMLElement | null) {
@@ -1187,20 +1268,46 @@ export class PageLayer {
       // The card may keep a bar that is mostly off screen (positionCard).
       if (!on) f.ctl.hidden = !mostlyOnScreen(box, v);
       const url = this.born.get(f.main) ?? location.href;
-      if (!f.ctl.hidden) this.lastAt.set(f.run, { left: box.left, top: box.top, url });
+      if (!f.ctl.hidden) {
+        this.lastAt.set(f.run, { left: box.left, top: box.top, url });
+        this.setGround(f.run, f.main);
+      }
     }
     this.positionCard(rect, placed, bars, v, others);
   }
 
   /**
+   * The stamp of the nearest stamped element around a bar's main element
+   * (T-041): the part of the page that the bar belongs to, such as a modal's
+   * header or the page's head. None: the bar's element has none around it.
+   */
+  private setGround(run: RunId, main: Element) {
+    const ground = stampedAbove(main)?.getAttribute(SRC_ATTR);
+    if (ground) this.ground.set(run, ground);
+    else this.ground.delete(run);
+  }
+
+  /**
+   * True while the part of the page around a gone frame's main element is
+   * still on the page, found by its stamp (T-041). A take that removes the
+   * element leaves it; a modal that closes or a new page takes it away.
+   */
+  private grounded(run: RunId): boolean {
+    const ground = this.ground.get(run);
+    return ground === undefined || findMarked({ stamps: [ground] }, this.host, 1).length > 0;
+  }
+
+  /**
    * The bar of a frame whose elements are gone (T-033). The open bar stays
-   * at its last place while the page has the same address, so Keep, Skip
-   * and [O] stay in reach, such as when the shown take removed the element.
-   * On another page, and for a tag, it hides until an element is back.
+   * at its last place while the page has the same address and the part of
+   * the page around its element is still there (T-041), so Keep, Skip and
+   * [O] stay in reach, such as when the shown take removed the element.
+   * On another page, after a modal closes, and for a tag, it hides until an
+   * element is back.
    */
   private placeGone(f: DrawnFrame, placed: Box[], bars: Map<RunId, Box>) {
     const last = this.lastAt.get(f.run);
-    const stay = f.open && last !== undefined && last.url === location.href;
+    const stay = f.open && last !== undefined && last.url === location.href && this.grounded(f.run);
     f.ctl.hidden = !stay;
     if (!last || !stay) return;
     const at = { left: last.left, top: last.top, width: f.ctl.offsetWidth || 120, height: f.ctl.offsetHeight || 32 };
@@ -1213,11 +1320,17 @@ export class PageLayer {
   /**
    * True when the frames no longer match the page (T-033): an element that
    * a frame outlines left it, or an element of a frame whose elements were
-   * all gone is back. A draw then finds the elements again by stamp.
+   * all gone is back. Also when the number of elements with the selected
+   * stamps changed (T-041): a list that a filter made shorter grows again,
+   * with new elements and the old ones in place. A draw then finds the
+   * elements again by stamp.
    */
   private framesStale(): boolean {
     return this.frames.some(
-      (f) => f.els.some((el) => !el.isConnected) || (f.again !== null && findMarked(f.again, this.host, 1).length > 0),
+      (f) =>
+        f.els.some((el) => !el.isConnected) ||
+        (f.again !== null && findMarked(f.again, this.host, 1).length > 0) ||
+        (f.selected.length > 0 && findMarked({ stamps: f.selected }, this.host).length !== f.count),
     );
   }
 
@@ -1382,20 +1495,19 @@ export class PageLayer {
   }
 
   /**
-   * Follows a CSS transition of the app (T-033). A transition moves
-   * elements with no change to the DOM, such as a lift on :hover. While one
-   * runs, the layer places its drawings on every frame; when it ends, once
-   * more.
+   * Follows a CSS transition or keyframe animation of the app (T-033,
+   * T-041). Both move elements with no change to the DOM, such as a lift
+   * on :hover or a drawer that slides in. While one runs that can move a
+   * drawing (moves), the layer places its drawings on every frame until it
+   * ends; when any one ends, once more. A motion that moves no drawing is
+   * not followed, so a looping one elsewhere on the page costs nothing.
    */
-  follow(e: TransitionEvent) {
+  follow(e: TransitionEvent | AnimationEvent) {
     if (!this.busy()) return;
-    if (e.type !== "transitionrun") return this.schedule();
+    if (e.type !== "transitionrun" && e.type !== "animationstart") return this.schedule();
     const el = e.target;
-    const runs =
-      el instanceof Element && typeof el.getAnimations === "function" && typeof CSSTransition === "function"
-        ? el.getAnimations().filter((a) => a instanceof CSSTransition)
-        : [];
-    this.followUntil = Math.max(this.followUntil, performance.now() + Math.max(0, ...runs.map(timeLeft)));
+    if (!(el instanceof Element) || !this.moves(el, e)) return;
+    this.followUntil = Math.max(this.followUntil, performance.now() + timeLeft(el, e.type === "animationstart"));
     if (this.followId) return;
     const tick = () => {
       this.followId = 0;
@@ -1403,6 +1515,30 @@ export class PageLayer {
       if (performance.now() < this.followUntil) this.followId = requestAnimationFrame(tick);
     };
     this.followId = requestAnimationFrame(tick);
+  }
+
+  /**
+   * True when the motion of an element can move a drawing (T-041): the
+   * element is one that the layer draws on, or holds one, such as a drawer
+   * that slides in. The elements that a gone frame or a gone selection
+   * looks for count too: the drawer brings them back. Any other element
+   * counts only when its motion changes the layout, such as a height that
+   * grows above a drawing.
+   */
+  private moves(el: Element, e: TransitionEvent | AnimationEvent): boolean {
+    const holds = (x: Element) => x === el || el.contains(x);
+    const back = (gone: Element) => {
+      const stamp = gone.getAttribute(SRC_ATTR);
+      const sel = stamp ? `[${SRC_ATTR}="${CSS.escape(stamp)}"]` : "";
+      return sel !== "" && (el.matches(sel) || el.querySelector(sel) !== null);
+    };
+    if ([...this.drawn, ...this.temp].some((d) => (d.el.isConnected ? holds(d.el) : back(d.el)))) return true;
+    if (this.card && holds(this.card.el)) return true;
+    for (const f of this.frames) {
+      if (f.els.some(holds)) return true;
+      if (f.again !== null && findMarked(f.again, this.host).some(holds)) return true;
+    }
+    return shiftsLayout(el, e);
   }
 
   /**
@@ -1507,15 +1643,78 @@ function sameStamp(stamp: string): Element[] {
   return [...document.querySelectorAll(`[${SRC_ATTR}="${CSS.escape(stamp)}"]`)];
 }
 
-/** The longest time the layer follows one transition: a guard against a transition that never ends. */
-const FOLLOW_MAX = 3000;
+/**
+ * How long the CSS transitions, or the CSS keyframe animations, of an
+ * element still run, in milliseconds, with their delay (T-041). The layer
+ * follows each one to its end. An endless animation counts one round: the
+ * layer does not place on every frame for good.
+ */
+function timeLeft(el: Element, animation: boolean): number {
+  if (typeof el.getAnimations !== "function") return 0;
+  const kind = animation ? globalThis.CSSAnimation : globalThis.CSSTransition;
+  if (typeof kind !== "function") return 0;
+  let most = 0;
+  for (const a of el.getAnimations()) {
+    if (!(a instanceof kind)) continue;
+    const t = a.effect?.getComputedTiming();
+    if (!t) continue;
+    const end = Number(t.endTime);
+    const stop = Number.isFinite(end) ? end : Number(t.delay ?? 0) + Number(t.duration ?? 0);
+    const left = stop - Number(a.currentTime ?? 0);
+    if (Number.isFinite(left)) most = Math.max(most, left);
+  }
+  return most;
+}
 
-/** How long a CSS transition still runs, in milliseconds, with its delay. */
-function timeLeft(a: Animation): number {
-  const end = Number(a.effect?.getComputedTiming().endTime ?? 0);
-  const now = Number(a.currentTime ?? 0);
-  const left = end - now;
-  return Number.isFinite(left) ? Math.max(0, Math.min(left, FOLLOW_MAX)) : 0;
+/**
+ * CSS properties whose motion moves no other element: it changes only how
+ * an element looks, not where the elements around it sit.
+ */
+const PAINT_ONLY = new Set([
+  "transform",
+  "translate",
+  "rotate",
+  "scale",
+  "opacity",
+  "visibility",
+  "color",
+  "background",
+  "background-color",
+  "background-position",
+  "border-color",
+  "outline",
+  "outline-color",
+  "box-shadow",
+  "text-shadow",
+  "filter",
+  "backdrop-filter",
+  "clip-path",
+  "fill",
+  "stroke",
+]);
+
+/** The keys of a keyframe that name no CSS property. */
+const NOT_PROPS = new Set(["offset", "computedOffset", "easing", "composite"]);
+
+/**
+ * True when a CSS transition or keyframe animation can move other
+ * elements (T-041): it changes a property other than the PAINT_ONLY ones,
+ * such as a height or a margin.
+ */
+function shiftsLayout(el: Element, e: TransitionEvent | AnimationEvent): boolean {
+  if ("propertyName" in e) return !PAINT_ONLY.has(e.propertyName);
+  if (typeof el.getAnimations !== "function" || typeof globalThis.CSSAnimation !== "function") return false;
+  for (const a of el.getAnimations()) {
+    if (!(a instanceof CSSAnimation) || a.animationName !== e.animationName) continue;
+    const effect = a.effect;
+    if (!effect || !("getKeyframes" in effect)) continue;
+    for (const frame of (effect as KeyframeEffect).getKeyframes())
+      for (const key of Object.keys(frame)) {
+        if (NOT_PROPS.has(key)) continue;
+        if (!PAINT_ONLY.has(key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`))) return true;
+      }
+  }
+  return false;
 }
 
 /** False in a DOM with no layout (tests): every box is zero there. */
