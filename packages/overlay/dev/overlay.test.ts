@@ -1448,7 +1448,7 @@ describe("the frame of a run", () => {
     return s;
   };
 
-  it("keeps one bar on the page while the run works: a new step changes its status line, a missing element hides it", async () => {
+  it("keeps one bar on the page while the run works: a new step changes its status line, a missing element keeps it in place", async () => {
     const s = emptyState();
     s.entries = [
       {
@@ -1480,16 +1480,26 @@ describe("the frame of a run", () => {
     await until(() => $(".framebar .fstt")?.textContent === "Reading data.ts");
     expect($(".framebar")).toBe(bar);
     expect($$(".framebar")).toHaveLength(1);
-    // React puts a new element in place of the budget: for that moment the bar stays, hidden.
+    // The budget leaves the page: the open bar stays at its last place, so its controls stay in reach (T-033).
+    const place = [bar.style.left, bar.style.top];
     const parent = budget.parentElement!;
     budget.remove();
     o!.layer.draw();
     expect(bar.isConnected).toBe(true);
+    expect(bar.hidden).toBe(false);
+    expect([bar.style.left, bar.style.top]).toEqual(place);
+    // On another page, it hides.
+    const href = location.href;
+    history.replaceState(null, "", "#/elsewhere");
+    o!.layer.position();
     expect(bar.hidden).toBe(true);
+    history.replaceState(null, "", href);
+    // The budget is back: the layer draws the frame on it again when it places.
     parent.append(budget);
-    o!.layer.draw();
+    o!.layer.position();
     expect($(".framebar")).toBe(bar);
     expect(bar.hidden).toBe(false);
+    expect(framed("r7")).toBe(1);
     // With its bar closed, the run shows its step as a tag.
     key(bar, "Escape");
     expect($(".frametag")?.textContent).toBe("Reading data.ts");
@@ -1873,6 +1883,32 @@ describe("the quick chat", () => {
   const altClick = (el: Element) =>
     el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
   const budget = () => document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
+
+  it("finds the selection again by its stamp when React replaces the element, and keeps its text (T-033)", async () => {
+    mount();
+    const old = budget();
+    altClick(old);
+    o!.textarea.value = "Make it bigger";
+    o!.textarea.dispatchEvent(new Event("input"));
+    // A write lands: React puts a new element with the same stamp in place of the selected one.
+    const next = old.cloneNode(true) as HTMLElement;
+    old.replaceWith(next);
+    o!.layer.position();
+    expect(o!.pins).toEqual([next]);
+    expect(o!.quick).toBe(true);
+    expect($("[data-quick] textarea")).toBe(o!.textarea);
+    expect(o!.textarea.value).toBe("Make it bigger");
+    // The element leaves for good: the selection keeps it, and finds it again when it comes back.
+    const parent = next.parentElement!;
+    next.remove();
+    o!.layer.position();
+    expect(o!.pins).toEqual([next]);
+    expect(o!.quick).toBe(true);
+    const back = next.cloneNode(true) as HTMLElement;
+    parent.append(back);
+    o!.layer.position();
+    expect(o!.pins).toEqual([back]);
+  });
 
   it("opens beside the element on an Alt-click with the panel closed, not the panel", async () => {
     mount();

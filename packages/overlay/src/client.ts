@@ -76,8 +76,14 @@ export interface HotLike {
  * overlay hears the server's events and Vite's `vite:afterUpdate`. The
  * import stays at run time: the bundle imports nothing else. Null when
  * the page has no Vite client.
+ *
+ * In source mode, Vite serves this file through its pipeline and gives it
+ * a hot context of the page's own client. The import below would load a
+ * second client there (Vite adds `?import` to it), with its own WebSocket,
+ * whose `vite:afterUpdate` comes before the app's update (T-033, D9).
  */
 export async function viteHot(owner: string = OVERLAY_PATH): Promise<HotLike | null> {
+  if (import.meta.hot) return import.meta.hot;
   try {
     const path = "/@vite/client";
     const mod = (await import(/* @vite-ignore */ path)) as { createHotContext?: (owner: string) => HotLike };

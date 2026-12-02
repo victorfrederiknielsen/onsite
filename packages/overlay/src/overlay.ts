@@ -63,7 +63,16 @@ import {
   showsOriginal,
   takeOf,
 } from "./frames.ts";
-import { findMarked, hasLayout, PageLayer, stamped, stampedAbove, stampedBelow } from "./layer.ts";
+import {
+  findMarked,
+  foundAgain,
+  hasLayout,
+  PageLayer,
+  stamped,
+  stampedAbove,
+  stampedBelow,
+  stampPlace,
+} from "./layer.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
 import { Question } from "./question.ts";
 import { quickSpot, quickWidth } from "./quick.ts";
@@ -110,6 +119,11 @@ const TEXT_MAX = 120;
 function viewport(): Viewport {
   const d = document.documentElement;
   return { w: d?.clientWidth || innerWidth, h: d?.clientHeight || innerHeight };
+}
+
+/** True when a box is at least partly inside the viewport. */
+function onScreen(r: DOMRect, v: Viewport): boolean {
+  return r.bottom > 0 && r.right > 0 && r.top < v.h && r.left < v.w;
 }
 
 /** A drag of the dock, or of the panel by its header. */
@@ -292,6 +306,10 @@ export class Overlay {
   private holdScroll = false;
   private toastId = 0;
   private quickWas = false;
+  /** Where each selected element sat among the elements with its stamp, to find it again (T-033). */
+  private readonly pinPlace = new WeakMap<Element, number>();
+  /** The quick chat hid while its text had the focus: the focus comes back with it (T-033). */
+  private quickRefocus = false;
   private tipTimer = 0;
   private resizeTimer = 0;
   /** The timer of a snap that runs. The dock and the panel are not drawn again until it ends. */
@@ -368,8 +386,12 @@ export class Overlay {
       refine: (take, message) => this.refine(take, message),
       // After the draw that changed them: the panel checks its targets again.
       framesChanged: () => queueMicrotask(() => this.avoid()),
-      // The quick chat follows its element as the page scrolls and changes.
-      positioned: () => this.placeQuick(),
+      // The quick chat follows its element as the page scrolls and changes. A selected
+      // element that React replaced is found again first: the draw then places again (T-033).
+      positioned: () => {
+        if (this.refindPins()) this.layer.draw();
+        else this.placeQuick();
+      },
     });
     this.ui = h("div", { class: "ui", "data-layer": "ui" });
     this.mover = h("div", { class: "mover", "data-mover": "" });
@@ -602,17 +624,23 @@ export class Overlay {
     on("scroll", () => this.onScroll(), { capture: true, passive: true });
     on("resize", () => {
       // The dock and the panel keep their anchor; the target check waits until the resize rests.
+      // The page layer places at once, so the panel and the card move in the same frame (T-033).
       this.place();
-      this.layer.schedule();
+      this.layer.position();
       this.recheckScheme();
       clearTimeout(this.resizeTimer);
       this.resizeTimer = window.setTimeout(() => this.avoid(), RESIZE_WAIT);
     });
+    // A CSS transition moves elements with no change to the DOM: the layer follows it (T-033).
+    for (const type of ["transitionrun", "transitionend", "transitioncancel"] as const)
+      on(type, (e) => this.layer.follow(e), { capture: true, passive: true });
     const mo = new MutationObserver(() => this.layer.schedule());
-    if (document.body)
-      mo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    // The whole page, with <head>, where a CSS update lands (T-033).
+    mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+    // The overlay's own parts, such as the chips that a slider adds to the card of a take's note (T-033).
+    mo.observe(this.shadow, { subtree: true, childList: true, characterData: true });
     this.cleanups.push(() => mo.disconnect());
-    // A slow safety net for layout changes that no event names, such as a CSS transition.
+    // A slow safety net for layout changes that no event or observer names.
     const t = setInterval(() => {
       if (this.layer.busy()) this.layer.schedule();
     }, 500);
@@ -735,7 +763,10 @@ export class Overlay {
   togglePin(el: Element) {
     const i = this.pins.indexOf(el);
     if (i >= 0) this.pins.splice(i, 1);
-    else this.pins.push(el);
+    else {
+      this.pins.push(el);
+      this.pinPlace.set(el, stampPlace(el, this.host));
+    }
     if (!this.open) {
       this.quick = this.pins.length > 0;
       this.setTip(false);
@@ -761,7 +792,31 @@ export class Overlay {
     this.setOpen(true);
   }
 
-  /** Puts the quick chat's card beside the first selected element (quick.ts), or hides it when that element is gone. */
+  /**
+   * Finds each selected element that left the page again by its stamp
+   * (T-033): React puts a new element in its place after a write or a
+   * route change. An element that is not back stays in the selection, so
+   * the quick chat keeps it and comes back with it. True when one changed.
+   */
+  private refindPins(): boolean {
+    let changed = false;
+    this.pins = this.pins.map((el) => {
+      if (el.isConnected) return el;
+      const place = this.pinPlace.get(el) ?? 0;
+      const next = foundAgain(el, place, this.host);
+      if (!next || this.pins.includes(next)) return el;
+      this.pinPlace.set(next, place);
+      changed = true;
+      return next;
+    });
+    return changed;
+  }
+
+  /**
+   * Puts the quick chat's card beside the first selected element (quick.ts).
+   * It hides while that element is gone or off screen, and comes back with
+   * it, with its text and its focus (T-033).
+   */
   placeQuick() {
     const card = this.quickBox.firstElementChild as HTMLElement | null;
     if (!card) return;
@@ -769,11 +824,22 @@ export class Overlay {
     const r = el?.isConnected ? el.getBoundingClientRect() : null;
     const v = viewport();
     card.style.width = `${quickWidth(v)}px`;
-    if (!r || (r.width === 0 && r.height === 0 && hasLayout())) {
+    const away = !r || (hasLayout() && (!(r.width || r.height) || !onScreen(r, v)));
+    if (away) {
+      // Typing must not go on into a card that does not show: the focus leaves, and comes back with the card.
+      if (this.shadow.activeElement === this.textarea) {
+        this.quickRefocus = true;
+        this.textarea.blur();
+      }
       card.style.visibility = "hidden";
       return;
     }
     card.style.visibility = "";
+    if (this.quickRefocus) {
+      this.quickRefocus = false;
+      const a = document.activeElement;
+      if (!a || a === document.body || a === this.host) this.textarea.focus({ preventScroll: true });
+    }
     // The frame: the selected element's outline, 4 px around its box (layer.ts).
     const pad = 4;
     const tab = card.querySelector<HTMLElement>("[data-tab]");
@@ -841,6 +907,7 @@ export class Overlay {
         // In the composer the wait is longer, so ⌥↵ (pin as comment) does not flash it.
         const wait = this.activeInside() === this.textarea ? ALT_WAIT_TYPING : ALT_WAIT;
         this.altTimer = window.setTimeout(() => this.altDown(), wait);
+        this.hoverUnder();
       }
       return;
     }
@@ -896,6 +963,21 @@ export class Overlay {
       this.render();
       return;
     }
+  }
+
+  /**
+   * Alt went down: the hover box shows at once on the stamped element under
+   * the pointer, as a move of the pointer would show it (T-033). Over the
+   * overlay's own parts, nothing is hovered.
+   */
+  private hoverUnder() {
+    const p = this.pointer;
+    if (!p || p.ours || this.hover || typeof document.elementFromPoint !== "function") return;
+    // A scroll from now on picks with the pointer too, as after a move with Alt (onScroll).
+    p.alt = true;
+    const hit = document.elementFromPoint(p.x, p.y);
+    if (!hit || hit === this.host) return;
+    this.hoverOn(stamped(hit));
   }
 
   private onKeyUp(e: KeyboardEvent) {
@@ -1502,6 +1584,8 @@ export class Overlay {
    */
   async ask(message: string, count: number, comments: CommentId[] = []): Promise<boolean> {
     if (this.busy || this.queueFull()) return false;
+    // The context reads the selected elements now: one that React replaced is found first (T-033).
+    this.refindPins();
     const context = pageContext(this.pins, { host: this.host, scheme: this.pageScheme });
     // The take that serves the selection, else the take shown last (T-022).
     // With none, the ask starts from the files on disk.
@@ -2220,6 +2304,7 @@ export class Overlay {
     if (this.quick && (this.open || this.pins.length === 0)) this.quick = false;
     if (!this.quick) {
       this.quickWas = false;
+      this.quickRefocus = false;
       if (this.quickBox.firstChild) this.quickBox.replaceChildren();
       return;
     }
