@@ -664,6 +664,30 @@ describe("the dock's place", () => {
     expect(dock().style.transform).toBe("");
     expect(dock().style.transition).toBe("");
   });
+
+  it("opens the panel off the selection at once: the dock fades in there, with no glide across the page (T-035)", async () => {
+    fakeLayout();
+    mount();
+    await sleep(20);
+    // A selected element under the dock at the bottom right: the panel opens at the bottom centre.
+    const el = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
+    el.getBoundingClientRect = () => new DOMRect(innerWidth - 200, innerHeight - 60, 180, 40);
+    o!.togglePin(el);
+    o!.setOpen(true);
+    expect(o!.anchor).toBe("bottom-center");
+    const panel = $("[data-panel]")!;
+    for (const part of [dock(), panel]) {
+      expect(part.classList.contains("snapping")).toBe(false);
+      expect(part.style.transform).toBe("");
+    }
+    expect(dock().classList.contains("in")).toBe(true);
+    // Once the panel's entrance ends, they glide together again: back to the saved anchor when the selection clears.
+    panel.dispatchEvent(new Event("animationend", { bubbles: true }));
+    dock().dispatchEvent(new Event("animationend", { bubbles: true }));
+    o!.togglePin(el);
+    expect(o!.anchor).toBe("bottom-right");
+    for (const part of [dock(), panel]) expect(part.classList.contains("snapping")).toBe(true);
+  });
 });
 
 describe("the dock's tooltip", () => {

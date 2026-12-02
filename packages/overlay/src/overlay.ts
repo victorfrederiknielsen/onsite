@@ -1183,15 +1183,18 @@ export class Overlay {
     this.mover.style.transform = "";
     this.place();
     this.recheckScheme();
-    const moves = els.flatMap((el, i) => {
+    const moved = els.flatMap((el, i) => {
       const a = before[i];
       const b = el.getBoundingClientRect();
       const dx = a ? a.left - b.left : 0;
       const dy = a ? a.top - b.top : 0;
-      // The panel that just opened pops in at its place.
-      if ((dx === 0 && dy === 0) || el.classList.contains("opening")) return [];
-      return [{ el, dx, dy }];
+      return dx === 0 && dy === 0 ? [] : [{ el, dx, dy }];
     });
+    // The panel that just opened pops in at its place. The dock does not glide
+    // across the page to it: it fades in there with the panel (T-035).
+    const opening = this.mover.querySelector(".panel.opening") !== null;
+    if (opening) for (const m of moved) if (m.el.matches(".dock")) m.el.classList.add("in");
+    const moves = opening ? [] : moved;
     if (reducedMotion() || moves.length === 0) return this.snapDone();
     for (const m of moves) {
       m.el.style.transition = "none";
