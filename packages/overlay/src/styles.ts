@@ -4,6 +4,8 @@
 // schemes. The panel takes the overlay's scheme (auto, or pinned in
 // Settings); the page layer always takes the page's scheme.
 
+import { SCROLL_AREAS } from "./wheel.ts";
+
 /** Graphite, dark: the overlay on a dark page. */
 export const DARK = {
   panel: "#17181b",
@@ -535,8 +537,9 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 [data-toast] > .toast.plain { padding-right: 16px; }
 .toast .btn { min-height: 30px; color: var(--os-accent-text); }
 
-/* The overlay's scroll areas keep the wheel: at their end, the page behind them does not scroll (T-034). */
-.body, .tcard .tcb, .prompt, .diff, .sbody, .pill textarea { overscroll-behavior: contain; }
+/* The overlay's scroll areas keep the wheel: at their end, the page behind them does not scroll (T-034). On an axis
+   where an area has nothing to scroll, its own style lets the wheel through to the page (wheel.ts, T-040). */
+${SCROLL_AREAS} { overscroll-behavior: contain; }
 
 /* Page space (space.ts, ADR 0014): a clip box at the document's top-left corner, the size of the document, so the
    window scroll moves what is in it on the compositor. In it, an origin box the size of the viewport, at the
@@ -544,6 +547,9 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .pagespace { position: absolute; left: 0; top: 0; z-index: 0; overflow: clip; pointer-events: none; }
 .pagespace > [data-origin] { position: absolute; }
 .pagespace > [data-origin] > * { position: absolute; }
+/* A lane copies a sticky container of the app (space.ts, T-040): the browser sticks its sticky box in the same frame. */
+.lane > .stick { position: sticky; }
+.stick > [data-origin], .stick > [data-origin] > * { position: absolute; }
 
 /* The page layer: everything drawn over the app */
 .page { pointer-events: none; }

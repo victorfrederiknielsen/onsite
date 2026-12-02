@@ -82,9 +82,11 @@ import { DockPill } from "./pill.ts";
 import { Question } from "./question.ts";
 import { quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
+import { held, lower } from "./space.ts";
 import { css, MOTION, reducedCss } from "./styles.ts";
 import { IconTip } from "./tooltip.ts";
 import { NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
+import { watchWheel } from "./wheel.ts";
 import { changeLine, plural, queuedTag, staleQuestion, staleToast, takeName } from "./words.ts";
 
 /** The tag of the overlay's host element. */
@@ -485,6 +487,8 @@ export class Overlay {
     };
     this.ui.addEventListener("animationend", settle);
     this.ui.addEventListener("animationcancel", settle);
+    // The wheel over a part with nothing to scroll goes on to the page (T-040).
+    this.cleanups.push(watchWheel(this.shadow));
     this.textarea = h("textarea", { rows: 1 });
     this.textarea.addEventListener("input", () => {
       this.draft = this.textarea.value;
@@ -980,17 +984,19 @@ export class Overlay {
     // The frame: the selected element's outline, 4 px around its box (layer.ts).
     const pad = 4;
     const tab = card.querySelector<HTMLElement>("[data-tab]");
-    const spot = quickSpot(
-      { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 },
-      {
-        w: card.offsetWidth || quickWidth(v),
-        h: card.offsetHeight || 80,
-        tab: tab ? { w: tab.offsetWidth, h: tab.offsetHeight } : undefined,
-      },
-      v,
-      // The quick chat and the card of a take's note keep off each other (T-042, B2-6).
-      [this.layer.cardBox()].filter((b): b is Box => b !== null),
-    );
+    const frame = { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 };
+    const size = {
+      w: card.offsetWidth || quickWidth(v),
+      h: card.offsetHeight || 80,
+      tab: tab ? { w: tab.offsetWidth, h: tab.offsetHeight } : undefined,
+    };
+    // The quick chat and the card of a take's note keep off each other (T-042, B2-6).
+    const cardBox = this.layer.cardBox();
+    const spot = quickSpot(frame, size, v, cardBox ? [cardBox] : []);
+    // Held at the viewport's edge, it is fixed, so a scroll does not move it (space.ts, T-040).
+    // The card of a take's note moves with the page too, unless it is fixed.
+    const cardAt = (dy: number) => (cardBox ? [this.layer.cardFixed() ? cardBox : lower(cardBox, dy)] : []);
+    card.style.position = held(spot.top, (dy) => quickSpot(lower(frame, dy), size, v, cardAt(dy)).top) ? "fixed" : "";
     card.style.left = `${spot.left}px`;
     card.style.top = `${spot.top}px`;
     card.style.setProperty("--tab-x", `${spot.tabX}px`);
