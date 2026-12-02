@@ -261,7 +261,9 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
     await typeQuick("line one\nline two");
     await o("[data-quick] textarea").evaluate((t) => {
       const w = window as unknown as { __keys: string[] };
-      t.addEventListener("keydown", (e) => w.__keys.push(`${(e as KeyboardEvent).key}${e.defaultPrevented ? ":taken" : ""}`));
+      t.addEventListener("keydown", (e) =>
+        w.__keys.push(`${(e as KeyboardEvent).key}${e.defaultPrevented ? ":taken" : ""}`),
+      );
     });
     await page.mouse.move(cell.x + 5, cell.y + 60);
     await keys();
