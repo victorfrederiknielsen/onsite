@@ -341,6 +341,8 @@ export class Overlay {
   private quickRefocus = false;
   private tipTimer = 0;
   private resizeTimer = 0;
+  /** While a resize has not rested: the anchor that the target check will choose then (T-042). */
+  private resizeAnchor: DockAnchor | null = null;
   /** The timer of a snap that runs. The dock and the panel are not drawn again until it ends. */
   private snapTimer = 0;
   /** A render came while a drag or a snap ran: draw again when it ends. */
@@ -687,11 +689,20 @@ export class Overlay {
     on("resize", () => {
       // The dock and the panel keep their anchor; the target check waits until the resize rests.
       // The page layer places at once, so the panel and the card move in the same frame (T-033).
+      // Until the resize rests, the card keeps off the place that the panel goes to then (panelBox, T-042).
+      clearTimeout(this.resizeTimer);
+      this.resizeTimer = window.setTimeout(() => {
+        this.resizeAnchor = null;
+        this.avoid();
+      }, RESIZE_WAIT);
       this.place();
       this.layer.position();
+      const next = this.chooseAnchorNow();
+      if (next !== (this.resizeAnchor ?? this.anchor)) {
+        this.resizeAnchor = next;
+        this.layer.position();
+      }
       this.recheckScheme();
-      clearTimeout(this.resizeTimer);
-      this.resizeTimer = window.setTimeout(() => this.avoid(), RESIZE_WAIT);
     });
     // A CSS transition moves elements with no change to the DOM: the layer follows it (T-033).
     for (const type of ["transitionrun", "transitionend", "transitioncancel"] as const)
@@ -922,6 +933,8 @@ export class Overlay {
         tab: tab ? { w: tab.offsetWidth, h: tab.offsetHeight } : undefined,
       },
       v,
+      // The quick chat and the card of a take's note keep off each other (T-042, B2-6).
+      [this.layer.cardBox()].filter((b): b is Box => b !== null),
     );
     card.style.left = `${spot.left}px`;
     card.style.top = `${spot.top}px`;
@@ -1482,24 +1495,43 @@ export class Overlay {
       this.checkLater = true;
       return;
     }
+    const next = this.chooseAnchorNow();
+    if (next !== this.anchor) this.snapTo(next, "avoid");
+  }
+
+  /** The anchor that the target check chooses for the targets as they are now, or the anchor now when it has none. */
+  private chooseAnchorNow(): DockAnchor {
+    if (!this.open || this.drag) return this.anchor;
     const v = viewport();
     const rects = this.targets()
       .map((el) => clip(el.getBoundingClientRect(), v))
       .filter((r): r is Box => r !== null);
-    if (!rects.length) return;
+    if (!rects.length) return this.anchor;
     const height = this.mover.querySelector<HTMLElement>(".panel")?.offsetHeight || PANEL_GUESS;
-    const next = chooseAnchor(this.saved, (a) => [besideRect(a, v, PANEL_W, height), dockBox(a, v)], rects);
-    if (next !== this.anchor) this.snapTo(next, "avoid");
+    return chooseAnchor(this.saved, (a) => [besideRect(a, v, PANEL_W, height), dockBox(a, v)], rects);
   }
 
   /**
-   * The open panel's box at its anchor: where it ends up, not where a snap
+   * The open panel's box at an anchor: where it ends up, not where a snap
    * or its opening animation shows it now. The card of a take's note keeps
-   * clear of this box, so it moves once when the panel moves (T-032).
+   * clear of this box, so it moves once when the panel moves (T-032). While
+   * a resize rests, the layer's state gives the anchor that the target check
+   * will choose, so the card goes there at once and does not move again
+   * when the panel glides (T-042, B10).
    */
-  private panelBox(): Box | null {
+  private panelBox(at: DockAnchor = this.anchor): Box | null {
     const panel = this.ui.querySelector<HTMLElement>(".panel");
-    return panel ? besideRect(this.anchor, viewport(), PANEL_W, panel.offsetHeight) : null;
+    if (!panel) return null;
+    const v = viewport();
+    return besideRect(at, v, PANEL_W, at === this.anchor ? panel.offsetHeight : panelHeight(at, v));
+  }
+
+  /** The quick chat's box while it shows, or null (T-042). */
+  private quickNow(): Box | null {
+    const card = this.quickBox.firstElementChild as HTMLElement | null;
+    if (!card || card.style.visibility === "hidden") return null;
+    const r = card.getBoundingClientRect();
+    return r.width > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
   }
 
   /** Back to the saved anchor when the panel closes or the targets clear. */
@@ -2365,7 +2397,8 @@ export class Overlay {
       alt: this.alt,
       altMarks: this.altMarks,
       altMenu: this.altMenu,
-      avoid: this.panelBox(),
+      avoid: this.panelBox(this.resizeAnchor ?? this.anchor),
+      quick: this.quickNow(),
       frames,
       barRun: barRun(frames, this.chosenBar),
       frameMarks: this.frameMarks,

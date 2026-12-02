@@ -249,6 +249,14 @@ export function barSpot(
   ];
   if (prefer === "above" || prefer === "below")
     spots.sort((a, b) => Number(b.side === prefer) - Number(a.side === prefer));
+  // An element too tall for the viewport and its bar: when the side it keeps has no room, the bar stops
+  // at that edge of the viewport, over the element, as a sticky header does. It leaves with the element's
+  // other edge. So it does not jump beside the element when the page scrolls (T-042, B5).
+  const tall = el.height + size.h + g * 3 > v.h;
+  if (tall && prefer === "above" && !spots[0]!.fits)
+    return { left, top: Math.min(g, el.top + el.height - g - size.h), side: "above" };
+  if (tall && prefer === "below" && !spots[0]!.fits)
+    return { left, top: Math.max(v.h - g - size.h, el.top + g), side: "below" };
   const fit = spots.filter((s) => s.fits);
   const clear = (s: { left: number; top: number }) =>
     !avoid.some((a) => overlaps({ left: s.left, top: s.top, width: size.w, height: size.h }, a));

@@ -11,11 +11,13 @@ import { COMP_ATTR, SRC_ATTR } from "@onsite/core";
 import {
   CARD_W,
   type CardActions,
+  type CardMemory,
   type CardRoom,
-  type CardSpot,
   cardKey,
   cardSpot,
   type DrawnCard,
+  keptSpot,
+  nextCardMemory,
   renderTakeCard,
 } from "./card.ts";
 import type { Box } from "./dock.ts";
@@ -197,6 +199,8 @@ export interface LayerState {
   altMenu: string;
   /** The panel's box at the place where it ends up, which cards keep clear of, or null when it is closed. */
   avoid: Box | null;
+  /** The quick chat's box while it shows, which the card of a take's note keeps clear of (T-042). */
+  quick?: Box | null;
   /** The runs that show a frame, oldest first. */
   frames: FrameRun[];
   /** The run whose bar is open, or "". */
@@ -296,8 +300,16 @@ export class PageLayer {
    * does not move it to the other side for good (T-028, T-032).
    */
   private readonly sides = new Map<RunId, { kind: string; side: BarSide }>();
-  /** Where the card of a take's note opened: it keeps that spot, else that side, while it has room (T-032). */
-  private cardAt: { run: RunId; at: CardSpot } | null = null;
+  /**
+   * The spot that the card of a take's note keeps: that spot, else that
+   * side, while it has room (T-032). It changes sides only after its side
+   * has had no room for a moment, and then keeps the new side (T-042).
+   */
+  private cardAt: CardMemory | null = null;
+  /** Places the card again when a hold ends (T-042). */
+  private cardHoldTimer = 0;
+  /** Where the frame of the card's run was from its bar, at the last placement with its elements on screen (T-042). */
+  private cardGone: ({ run: RunId } & Box) | null = null;
   /** The elements each run's frame has outlined, so only new ones fade in. */
   private readonly seen = new Map<RunId, WeakSet<Element>>();
   /** A draw runs because the frames no longer matched the page (T-033): its own placing does not check again. */
@@ -319,7 +331,7 @@ export class PageLayer {
    * and the card's size then (T-033). Off screen, the card keeps that place,
    * so it scrolls away with the page.
    */
-  private cardOff: { run: RunId; dx: number; dy: number; w: number; h: number } | null = null;
+  private cardOff: { run: RunId; dx: number; dy: number; w: number; h: number; narrow: boolean } | null = null;
   /** A press in the card of a take's note holds the card in place until the pointer lets go (T-033). */
   private cardHeld = false;
   /** Places the drawings again when an element they outline, or the card, changes size (T-033). */
@@ -605,6 +617,7 @@ export class PageLayer {
     this.takeCard?.el.remove();
     this.takeCard = null;
     this.cardAt = null;
+    clearTimeout(this.cardHoldTimer);
   }
 
   /**
@@ -1231,9 +1244,12 @@ export class PageLayer {
    * Puts the card of a take's note outside its frame (card.ts, cardSpot):
    * right of the frame and its bar, else left, below or above them, else
    * where it covers the least. It keeps clear of every bar and tag in
-   * `placed`, of the frames of the other asks and of the panel, and keeps
-   * the side it opened on while that side has room (T-032). The frame is
-   * the selected elements' box, 4 px around them, as drawn.
+   * `placed`, of the frames of the other asks, of the panel and of the
+   * quick chat, and keeps the side it opened on while that side has room
+   * (T-032). While the page scrolls, it keeps the side where it is, and
+   * holds its place for a moment when that side has no room (T-042). The
+   * frame is the selected elements' box, 4 px around them, as drawn. When
+   * the shown take removed them, it is their last place beside the bar.
    */
   private positionCard(
     rect: (el: Element) => DOMRect,
@@ -1246,41 +1262,86 @@ export class PageLayer {
     if (!c || this.cardHeld) return;
     const f = this.frames.find((x) => x.run === c.run);
     const shown = f && !f.ctl.hidden ? f.els.filter((x) => x.isConnected && shows(rect(x))) : [];
-    if (!f || shown.length === 0) return this.cardOffScreen(c, f, rect, v);
-    c.el.hidden = false;
+    const bar = bars.get(c.run) ?? null;
     const pad = 4;
-    const rs = shown.map(rect);
-    const left = Math.min(...rs.map((r) => r.left)) - pad;
-    const top = Math.min(...rs.map((r) => r.top)) - pad;
-    const frameBox = {
-      left,
-      top,
-      width: Math.max(...rs.map((r) => r.right)) + pad - left,
-      height: Math.max(...rs.map((r) => r.bottom)) + pad - top,
-    };
-    const room: CardRoom = { bars: placed, frames: others(c.run), panel: this.read().avoid };
+    let frameBox: Box | null = null;
+    if (shown.length > 0) {
+      const rs = shown.map(rect);
+      const left = Math.min(...rs.map((r) => r.left)) - pad;
+      const top = Math.min(...rs.map((r) => r.top)) - pad;
+      frameBox = {
+        left,
+        top,
+        width: Math.max(...rs.map((r) => r.right)) + pad - left,
+        height: Math.max(...rs.map((r) => r.bottom)) + pad - top,
+      };
+      // Where the frame is from its bar: the card of a take that removes the element goes there (A2-8).
+      if (bar) this.cardGone = { run: c.run, ...frameBox, left: left - bar.left, top: top - bar.top };
+    } else if (f && !f.main && !f.ctl.hidden && bar) {
+      // The take removed the frame's elements, and the bar stays at its last place (placeGone): the card
+      // goes beside the element's last place, else beside the bar (T-042, A2-8).
+      const g = this.cardGone?.run === c.run ? this.cardGone : null;
+      frameBox = g ? { ...g, left: bar.left + g.left, top: bar.top + g.top } : { ...bar };
+    }
+    if (!f || !frameBox) return this.cardOffScreen(c, f, rect, v);
+    c.el.hidden = false;
+    const s = this.read();
+    const room: CardRoom = { bars: placed, frames: others(c.run), panel: s.avoid, quick: s.quick ?? null };
     // Measure the card at its own width and layout: a card that narrowed into a strip last time is taller.
     c.el.style.width = "";
     c.el.classList.remove("narrow");
-    const size = { w: c.el.offsetWidth || CARD_W, h: c.el.offsetHeight || 240 };
+    // The chips row of a moved option has its room already, so the card does not move when it shows (A2-5).
+    const chips = c.chipsRoom();
+    const size = { w: c.el.offsetWidth || CARD_W, h: (c.el.offsetHeight || 240) + chips };
     // In a strip, measure the card at the strip's width, so it is placed once at its real height.
     const heightAt = (width: number) => {
       c.el.style.width = `${width}px`;
       c.el.classList.add("narrow");
-      return c.el.offsetHeight || size.h;
+      return (c.el.offsetHeight || size.h) + chips;
     };
-    const prefer = this.cardAt?.run === c.run ? this.cardAt.at : undefined;
-    const at = cardSpot(frameBox, bars.get(c.run) ?? null, size, v, room, { ...(prefer ? { prefer } : {}), heightAt });
+    const scrolling = this.root.classList.contains("scrolling");
+    const card = { run: c.run, take: c.take, now: performance.now(), frame: frameBox, scrolling };
+    const prefer = keptSpot(this.cardAt, card);
+    let at = cardSpot(frameBox, bar, size, v, room, { ...(prefer ? { prefer } : {}), heightAt });
+    const next = nextCardMemory(this.cardAt, at, card);
+    this.cardAt = next.mem;
+    const off = this.cardOff?.run === c.run ? this.cardOff : null;
+    clearTimeout(this.cardHoldTimer);
+    if (next.hold && off) {
+      // The page scrolls past something that takes the card's side for a moment: the card stays beside its frame (B2-2).
+      const { width: _w, ...kept } = next.mem.cur;
+      at = {
+        ...kept,
+        left: frameBox.left + off.dx,
+        top: frameBox.top + off.dy,
+        ...(off.narrow ? { width: off.w } : {}),
+      };
+      this.cardHoldTimer = window.setTimeout(() => this.schedule(), next.wait + 1);
+    }
     c.el.style.width = at.width ? `${at.width}px` : "";
     c.el.classList.toggle("narrow", Boolean(at.width));
     c.el.style.left = `${at.left}px`;
     c.el.style.top = `${at.top}px`;
     c.el.dataset.side = at.side;
-    if (!prefer && at.side !== "least") this.cardAt = { run: c.run, at };
     // Off screen, the card keeps this place beside the frame (cardOffScreen, T-033).
     const w = at.width ?? Math.min(size.w, v.w);
     const h = c.el.offsetHeight || size.h;
-    this.cardOff = { run: c.run, dx: at.left - frameBox.left, dy: at.top - frameBox.top, w, h };
+    this.cardOff = {
+      run: c.run,
+      dx: at.left - frameBox.left,
+      dy: at.top - frameBox.top,
+      w,
+      h,
+      narrow: Boolean(at.width),
+    };
+  }
+
+  /** The card of a take's note as it shows now, or null (T-042): the quick chat keeps off it. */
+  cardBox(): Box | null {
+    const el = this.takeCard?.el;
+    if (!el || el.hidden || !el.isConnected) return null;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
   }
 
   /**
@@ -1352,7 +1413,11 @@ export class PageLayer {
   scrolled() {
     this.root.classList.add("scrolling");
     clearTimeout(this.scrollTimer);
-    this.scrollTimer = window.setTimeout(() => this.root.classList.remove("scrolling"), SCROLL_REST);
+    this.scrollTimer = window.setTimeout(() => {
+      this.root.classList.remove("scrolling");
+      // The card of a take's note may go back to the spot it opened on, once, when the scroll rests (T-042).
+      if (this.cardAt && this.cardAt.cur !== this.cardAt.at) this.schedule();
+    }, SCROLL_REST);
     this.schedule();
   }
 
