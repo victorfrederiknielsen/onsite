@@ -226,29 +226,75 @@ export type BarSide = "above" | "below" | "left" | "right" | "inside";
  * outside its left or right side, lined up with its top. Only when none
  * fits does it go inside, at the bottom edge: the top of a drawer or card
  * holds its title and close button. It stays inside the viewport. With
- * `prefer` above or below, that side comes first when it fits, so a bar
- * whose status line goes does not jump to the other side (T-028).
+ * `prefer` above or below, that side comes first while it fits, so a bar
+ * keeps the side it opened on (T-028, T-032). A side that fits but covers
+ * a box in `avoid`, such as another ask's element or a bar placed already,
+ * gives way to the next side that fits and covers none (T-032).
  */
 export function barSpot(
   el: Box,
   size: { w: number; h: number },
   v: Viewport,
   prefer?: BarSide,
+  avoid: Box[] = [],
 ): { left: number; top: number; side: BarSide } {
   const g = BAR_GAP;
   const left = Math.max(g, Math.min(el.left, v.w - size.w - g));
-  const above = el.top - g - size.h;
-  const below = el.top + el.height + g;
-  if (prefer === "below" && below + size.h <= v.h - g) return { left, top: below, side: "below" };
-  if (above >= g) return { left, top: above, side: "above" };
-  if (below + size.h <= v.h - g) return { left, top: below, side: "below" };
   const top = Math.max(g, Math.min(el.top + g, v.h - size.h - g));
-  const outLeft = el.left - g - size.w;
-  if (outLeft >= g) return { left: outLeft, top, side: "left" };
-  const outRight = el.left + el.width + g;
-  if (outRight + size.w <= v.w - g) return { left: outRight, top, side: "right" };
+  const spots: Array<{ left: number; top: number; side: BarSide; fits: boolean }> = [
+    { left, top: el.top - g - size.h, side: "above", fits: el.top - g - size.h >= g },
+    { left, top: el.top + el.height + g, side: "below", fits: el.top + el.height + g + size.h <= v.h - g },
+    { left: el.left - g - size.w, top, side: "left", fits: el.left - g - size.w >= g },
+    { left: el.left + el.width + g, top, side: "right", fits: el.left + el.width + g + size.w <= v.w - g },
+  ];
+  if (prefer === "above" || prefer === "below")
+    spots.sort((a, b) => Number(b.side === prefer) - Number(a.side === prefer));
+  const fit = spots.filter((s) => s.fits);
+  const clear = (s: { left: number; top: number }) =>
+    !avoid.some((a) => overlaps({ left: s.left, top: s.top, width: size.w, height: size.h }, a));
+  const at = fit.find(clear) ?? fit[0];
+  if (at) return { left: at.left, top: at.top, side: at.side };
   const inside = Math.max(g, Math.min(el.top + el.height - g - size.h, v.h - size.h - g));
   return { left, top: inside, side: "inside" };
+}
+
+/** The width of expand at the end of the bar's row, with the row's gap: it shows only while the chat is closed. */
+export const BAR_EXPAND_W = 34;
+
+/** A bar or tag to place (T-032): its element's outline, and its size as drawn now. */
+export interface BarAsk {
+  /** The element's outline. */
+  el: Box;
+  w: number;
+  h: number;
+  /** The height of the bar's status line, or 0 without one. */
+  stat: number;
+  /** The width of the controls at the end of the row that come and go, such as expand. */
+  slot: number;
+}
+
+/**
+ * Where a bar sits so its row of tags holds its place (T-032). The place
+ * comes from the row alone, at its widest: the status line and expand come
+ * and go without moving the tags. The status line goes on the side away
+ * from the element (styles.ts): above the row when the bar sits above the
+ * element or inside it, else below. When there is no room for it there, it
+ * hides (`stat` false); the chat shows the step too. `box` is the bar at
+ * its widest, with the status line while it shows: the card and the other
+ * bars keep off that box, so they do not move when expand comes or goes.
+ */
+export function placeBar(
+  a: BarAsk,
+  v: Viewport,
+  prefer?: BarSide,
+  avoid: Box[] = [],
+): { box: Box; side: BarSide; stat: boolean } {
+  const row = { w: a.w + a.slot, h: a.h - a.stat };
+  const s = barSpot(a.el, row, v, prefer, avoid);
+  const up = s.side === "above" || s.side === "inside";
+  const stat = a.stat > 0 && (up ? s.top - a.stat >= BAR_GAP : s.top + a.h <= v.h - BAR_GAP);
+  const top = stat && up ? s.top - a.stat : s.top;
+  return { box: { left: s.left, top, width: row.w, height: stat ? a.h : row.h }, side: s.side, stat };
 }
 
 /**

@@ -319,82 +319,243 @@ export function renderTakeCard(run: RunId, take: TakeView, off: boolean, act: Ca
 const overlaps = (a: Box, b: Box) =>
   a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
 
-/** Where the card sits, and on which side of the frame. */
-export type CardSide = "right" | "left" | "below" | "above" | "bar";
+/** The area that two boxes share, in square pixels. */
+const shared = (a: Box, b: Box) =>
+  Math.max(0, Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)) *
+  Math.max(0, Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top));
+
+/** True when `a` holds all of `b`. */
+const holds = (a: Box, b: Box) =>
+  a.left <= b.left && a.top <= b.top && a.left + a.width >= b.left + b.width && a.top + a.height >= b.top + b.height;
+
+/** The distance between two boxes along x plus the distance along y; 0 when they touch or overlap. */
+const apart = (a: Box, b: Box) =>
+  Math.max(0, b.left - (a.left + a.width), a.left - (b.left + b.width)) +
+  Math.max(0, b.top - (a.top + a.height), a.top - (b.top + b.height));
+
+/** The smallest box that holds both boxes. */
+function union(a: Box, b: Box): Box {
+  const left = Math.min(a.left, b.left);
+  const top = Math.min(a.top, b.top);
+  return {
+    left,
+    top,
+    width: Math.max(a.left + a.width, b.left + b.width) - left,
+    height: Math.max(a.top + a.height, b.top + b.height) - top,
+  };
+}
 
 /**
- * Where the card sits for a frame: right of the frame, else left of it,
- * else below it, else above it. A side has room when the whole card fits
- * there inside the viewport and clear of the boxes to avoid: the bars and
- * the panel. Right and left line the card up with the bar's top, else with
- * the frame's top. Then, when the strip right or left of the frame is
- * narrower than the card but at least CARD_MIN_W, such as a sidebar beside
- * a frame on the whole page, the card narrows into it: `width` says how
- * wide. Only when no side has room does it go beside the bar. The card is
- * at most as tall as the viewport allows; it scrolls inside.
+ * Where the card sits, and on which side of the frame. "least" is the last
+ * resort: no spot was free, so the card sits where it covers the least.
+ */
+export type CardSide = "right" | "left" | "below" | "above" | "least";
+
+/** A place for the card. `width` is set when the card narrows into a strip. */
+export interface CardSpot {
+  left: number;
+  top: number;
+  side: CardSide;
+  width?: number;
+  /** Which spot on its side: the edge and the row that the card lines up with, such as "block/bar". */
+  key?: string;
+}
+
+/** What the card keeps clear of, besides its own frame (T-032). */
+export interface CardRoom {
+  /** The bars and tags of every frame, the card's own bar too. */
+  bars: Box[];
+  /** The frames of the other asks. */
+  frames: Box[];
+  /** The panel at the place where it ends up, while it is open. */
+  panel: Box | null;
+}
+
+/** What else decides the card's place (T-032). */
+export interface CardSpotOptions {
+  /** Where the card opened: that spot, then that side, come first while they have room, also narrowed. */
+  prefer?: Pick<CardSpot, "side" | "key">;
+  /** The card's height at a narrower width, as measured. Without it, an estimate from the text that wraps. */
+  heightAt?: (width: number) => number;
+}
+
+/**
+ * How much a covered pixel counts when no spot is free. The panel counts
+ * most: it is drawn over the card, so a card under it cannot be read. A
+ * covered bar loses its controls. A covered frame hides part of a change.
+ */
+const COVER = { panel: 8, bar: 4, own: 2, frame: 1 };
+
+/**
+ * Where the card sits for a frame (T-030, T-032). The frame and its bar
+ * count as one block: the card goes right of the block, else left of it,
+ * else below it, else above it. So a bar that is wider than its element
+ * does not push the card to another side when the element's width changes.
+ * Right and left line the card up with the block's top, else the frame's
+ * top, else just under the bar; then they try the frame's own edge, next
+ * to a bar that sticks out. A spot is free when the whole card fits inside
+ * the viewport, off its own frame, the bars, the frames of other asks and
+ * the panel. When the strip right or left is narrower than the card but at
+ * least CARD_MIN_W, such as a sidebar beside a frame on the whole page, the
+ * card narrows into it: `width` says how wide. The spot and the side that
+ * the card opened on (`prefer`) come first, so a change on the page, such
+ * as the panel that closes, does not move the card while it has room
+ * there. When no spot is
+ * free, the card goes where it covers the least: the panel and the bars
+ * count most, and it never sits inside its own frame while another spot
+ * exists. The card is at most as tall as the viewport allows; it scrolls
+ * inside.
  */
 export function cardSpot(
   frame: Box,
   bar: Box | null,
   size: { w: number; h: number },
   v: Viewport,
-  avoid: Box[],
-): { left: number; top: number; side: CardSide; width?: number } {
+  room: CardRoom,
+  opts: CardSpotOptions = {},
+): CardSpot {
+  type Side = Exclude<CardSide, "least">;
   const g = CARD_GAP;
   const m = CARD_EDGE;
   const w = Math.min(size.w, v.w - m * 2);
-  const ht = Math.min(size.h, v.h - m * 2);
-  const clampX = (x: number) => Math.max(m, Math.min(x, v.w - w - m));
-  const clampY = (y: number) => Math.max(m, Math.min(y, v.h - ht - m));
-  const fits = (left: number, top: number) => {
-    const b = { left, top, width: w, height: ht };
-    return left >= m && top >= m && left + w <= v.w - m && top + ht <= v.h - m && !avoid.some((a) => overlaps(b, a));
+  // The frame and its bar as one block.
+  const c = bar ? union(frame, bar) : frame;
+  const panel = room.panel;
+  const hard = [...room.bars, ...room.frames, ...(panel ? [panel] : [])];
+  const heights = new Map<number, number>();
+  /** The card's height at a width: its own at its own width, else measured or estimated. */
+  const tall = (cw: number): number => {
+    if (cw >= w) return Math.min(size.h, v.h - m * 2);
+    let ht = heights.get(cw);
+    if (ht === undefined) {
+      ht = Math.min(opts.heightAt?.(cw) ?? Math.ceil((size.h * w) / cw), v.h - m * 2);
+      heights.set(cw, ht);
+    }
+    return ht;
   };
-  const ys = [...new Set([clampY(bar?.top ?? frame.top), clampY(frame.top)])];
-  const tries: Array<[number, number, CardSide]> = [
-    ...ys.map((y): [number, number, CardSide] => [frame.left + frame.width + g, y, "right"]),
-    ...ys.map((y): [number, number, CardSide] => [frame.left - g - w, y, "left"]),
-    [clampX(frame.left), frame.top + frame.height + g, "below"],
-    [clampX(frame.left), frame.top - g - ht, "above"],
-  ];
-  for (const [left, top, side] of tries) if (fits(left, top)) return { left, top, side };
-  // A narrow strip beside the frame: the card narrows to fit it, and grows taller as its text wraps.
+  const box = (left: number, top: number, cw: number): Box => ({ left, top, width: cw, height: tall(cw) });
+  const clampX = (x: number, cw: number) => Math.max(m, Math.min(x, v.w - cw - m));
+  const clampY = (y: number, ht: number) => Math.max(m, Math.min(y, v.h - ht - m));
+  const free = (b: Box) =>
+    b.left >= m &&
+    b.top >= m &&
+    b.left + b.width <= v.w - m &&
+    b.top + b.height <= v.h - m &&
+    !overlaps(b, frame) &&
+    !hard.some((a) => overlaps(b, a));
+  /** A spot to try, with its key: the edge and the row that it lines up with. */
+  type Try = { box: Box; key: string };
+  /** The values with their names, once each: a later name with the same value goes. */
+  const once = (named: Array<[string, number]>) =>
+    named.filter(([, x], i) => !named.slice(0, i).some(([, y]) => y === x));
+  /** The rows of a card beside the block: the block's top, the frame's top, and just under the bar. */
+  const rows = (ht: number) =>
+    once([
+      ["block", clampY(c.top, ht)],
+      ["frame", clampY(frame.top, ht)],
+      ...(bar ? [["bar", clampY(bar.top + bar.height + g, ht)] as [string, number]] : []),
+    ]);
+  /** The right or left edge of the block, then of the frame. */
+  const edges = (side: "right" | "left") =>
+    once(
+      side === "right"
+        ? [
+            ["block", c.left + c.width],
+            ["frame", frame.left + frame.width],
+          ]
+        : [
+            ["block", c.left],
+            ["frame", frame.left],
+          ],
+    );
+  /** The spots on one side for a card `cw` wide, in the order of preference. */
+  const spots = (side: Side, cw: number): Try[] => {
+    const ht = tall(cw);
+    if (side === "below") return [{ box: box(clampX(frame.left, cw), c.top + c.height + g, cw), key: "block" }];
+    if (side === "above") return [{ box: box(clampX(frame.left, cw), c.top - g - ht, cw), key: "block" }];
+    return edges(side).flatMap(([e, x]) =>
+      rows(ht).map(([r, y]) => ({ box: box(side === "right" ? x + g : x - g - cw, y, cw), key: `${e}/${r}` })),
+    );
+  };
+  /** The first free spot, the one with `key` first. */
+  const pick = (side: Side, list: Try[], key?: string): CardSpot | null => {
+    const s = [...list.filter((t) => t.key === key), ...list.filter((t) => t.key !== key)].find((t) => free(t.box));
+    return s
+      ? {
+          left: s.box.left,
+          top: s.box.top,
+          side,
+          ...(s.box.width < w ? { width: s.box.width } : {}),
+          key: s.key,
+        }
+      : null;
+  };
+  /** A free spot on a side, at the card's own width. */
+  const whole = (side: Side, key?: string) => pick(side, spots(side, w), key);
+  /** A free spot in the strip right or left of the block or the frame, when the strip is narrower than the card. */
+  const strip = (side: Side, key?: string): CardSpot | null => {
+    if (side !== "right" && side !== "left") return null;
+    const list = edges(side).flatMap(([e, edge]): Try[] => {
+      const space = Math.floor(side === "right" ? v.w - m - (edge + g) : edge - g - m);
+      if (space < CARD_MIN_W || space >= w) return [];
+      const x = side === "right" ? edge + g : edge - g - space;
+      return rows(tall(space)).map(([r, y]) => ({ box: box(x, y, space), key: `${e}/${r}` }));
+    });
+    return pick(side, list, key);
+  };
+  const prefer = opts.prefer;
+  if (prefer && prefer.side !== "least") {
+    const first = whole(prefer.side, prefer.key) ?? strip(prefer.side, prefer.key);
+    if (first) return first;
+  }
+  for (const side of ["right", "left", "below", "above"] as const) {
+    const s = whole(side);
+    if (s) return s;
+  }
   for (const side of ["right", "left"] as const) {
-    const room = side === "right" ? v.w - m - (frame.left + frame.width + g) : frame.left - g - m;
-    if (room < CARD_MIN_W || room >= w) continue;
-    const nw = Math.floor(room);
-    const nh = Math.min(Math.ceil((size.h * w) / nw), v.h - m * 2);
-    const x = side === "right" ? frame.left + frame.width + g : frame.left - g - nw;
-    const clampNY = (y: number) => Math.max(m, Math.min(y, v.h - nh - m));
-    for (const y of new Set([clampNY(bar?.top ?? frame.top), clampNY(frame.top)])) {
-      const b = { left: x, top: y, width: nw, height: nh };
-      if (x >= m && x + nw <= v.w - m && !avoid.some((a) => overlaps(b, a)))
-        return { left: x, top: y, side, width: nw };
+    const s = strip(side);
+    if (s) return s;
+  }
+  // No spot is free: the spot that covers the least. Beside the bar and the block, in the corners of
+  // the viewport, and beside the panel, narrowed to the space there.
+  const ht = tall(w);
+  const near: Box[] = [];
+  const add = (x: number, y: number, cw = w) => near.push(box(clampX(x, cw), clampY(y, tall(cw)), cw));
+  for (const b of bar ? [bar, c] : [c]) {
+    add(b.left + b.width + g, b.top);
+    add(b.left - g - w, b.top);
+    add(frame.left, b.top + b.height + g);
+    add(frame.left, b.top - g - ht);
+  }
+  for (const [x, y] of [
+    [m, m],
+    [v.w, m],
+    [m, v.h],
+    [v.w, v.h],
+  ] as const)
+    add(x, y);
+  if (panel) {
+    const ys = (h: number) => [c.top, frame.top, c.top + c.height + g, c.top - g - h, m, v.h];
+    const lw = Math.min(w, Math.floor(panel.left - g - m));
+    const rw = Math.min(w, Math.floor(v.w - m - (panel.left + panel.width + g)));
+    if (lw >= CARD_MIN_W) for (const y of ys(tall(lw))) add(panel.left - g - lw, y, lw);
+    if (rw >= CARD_MIN_W) for (const y of ys(tall(rw))) add(panel.left + panel.width + g, y, rw);
+  }
+  const cost = (b: Box) =>
+    (holds(frame, b) ? 1e12 : 0) +
+    (panel ? COVER.panel * shared(b, panel) : 0) +
+    COVER.bar * room.bars.reduce((n, a) => n + shared(b, a), 0) +
+    COVER.frame * room.frames.reduce((n, a) => n + shared(b, a), 0) +
+    COVER.own * shared(b, frame) +
+    apart(b, c);
+  let best = near[0]!;
+  let low = cost(best);
+  for (const b of near.slice(1)) {
+    const k = cost(b);
+    if (k < low) {
+      best = b;
+      low = k;
     }
   }
-  // Beside the bar: right of it, else left of it, below it or above it. A spot that hits a box to
-  // avoid, such as the panel, moves left off it when there is room.
-  const b = bar ?? frame;
-  const near: Array<[number, number]> = [
-    [b.left + b.width + g, clampY(b.top)],
-    [b.left - g - w, clampY(b.top)],
-    [clampX(b.left), b.top + b.height + g],
-    [clampX(b.left), b.top - g - ht],
-  ];
-  const shift = (left: number, top: number): number | null => {
-    let x = left;
-    for (let k = 0; k < 4; k++) {
-      const hit = avoid.find((a) => overlaps({ left: x, top, width: w, height: ht }, a));
-      if (!hit) return x;
-      x = hit.left - g - w;
-    }
-    return null;
-  };
-  for (const [left, top] of near) if (fits(left, top)) return { left, top, side: "bar" };
-  for (const [left, top] of near) {
-    const x = shift(clampX(left), clampY(top));
-    if (x !== null && fits(x, clampY(top))) return { left: x, top: clampY(top), side: "bar" };
-  }
-  const [left, top] = near[0]!;
-  return { left: clampX(left), top, side: "bar" };
+  return { left: best.left, top: best.top, side: "least", ...(best.width < w ? { width: best.width } : {}) };
 }
