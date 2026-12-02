@@ -10,6 +10,7 @@ import { baseWords } from "./base.ts";
 import { altKey, h, isMac, svg } from "./dom.ts";
 import { actTake, anyReady, chosenTake, showingOf, showsOriginal, type TakeTag, takeTags } from "./frames.ts";
 import { BAR_ICONS, ICONS, mark } from "./icons.ts";
+import { logoMark } from "./logo.ts";
 import type { Overlay } from "./overlay.ts";
 import { renderReply } from "./text.ts";
 import {
@@ -74,7 +75,8 @@ export function renderDock(o: Overlay): HTMLElement[] {
         blur: () => o.setTip(false),
       },
     },
-    svg(mark(26, 2.8, running)),
+    // While a run works, the logo's brackets move round it, or its dot pulses (T-039, logo.ts).
+    logoMark(26, 2.8, o.logo.pulse),
     // While a run works, the badge counts the runs that work and wait; after it, the takes to keep or skip.
     running && queued
       ? h("span", { class: "badge", "aria-hidden": "true", title: `1 working, ${queued} waiting` }, String(queued + 1))

@@ -728,15 +728,26 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   35% { box-shadow: 0 0 0 4px var(--os-mark); } 100% { background: transparent; box-shadow: 0 0 0 14px transparent; } }
 @keyframes os-still { 0% { box-shadow: inset 0 0 0 2px var(--os-mark); } 100% { box-shadow: none; } }
 @keyframes os-ants { to { background-position: 10px 0, -10px 100%, 0 -10px, 100% 10px; } }
+@keyframes os-dotfade { 0%, 100% { opacity: 0; transform: scale(1.7); } 50% { opacity: .45; transform: scale(1.7); } }
+`;
 
-@media (prefers-reduced-motion: reduce) {
-  .panel.opening, .in, .menu, [data-toast] > .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap, .tip, .snaphint,
+/**
+ * The still fallbacks of reduced motion. They sit in their own style
+ * element after `css`, and the overlay turns them on while reducedMotion()
+ * is true: the person chose Reduced in Settings, or chose System and the
+ * system asks for less motion (T-039). They win over `css` by their place
+ * after it, as the media query did before.
+ */
+export const reducedCss = `
+  .panel.opening, .in, .menu, [data-toast] > .toast, .pinned, .alt, .altlabel, .popover, .caret, .swap, .tip, .snaphint,
   .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .framepulse, .framequeue, .smenu.opening, .quick.opening,
   .question { animation: none; }
   .switch, .switch .knob, .hover.glide { transition: none; }
   /* No fade, but the menu button still stays a moment so the pointer can reach it. */
   .dockmore { transition: visibility 0s linear 400ms; }
-  .dotpulse, .swap { display: none; }
+  .swap { display: none; }
+  /* While a run works, the logo's dot pulses with a soft ring that fades in and out and does not grow (T-039). */
+  .dotpulse { animation: os-dotfade 2s ${EASE} infinite; }
   .flash { animation: os-still ${MOTION.stillFlash}ms steps(1) forwards; }
   .spin { animation-duration: 2s; }
   .btn, .tab, .seg button, .dock, .panel { transition: none; }
@@ -755,5 +766,4 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .page.scrolling .hover.glide { transition: none; }
   /* The toast's pill (T-037) fades in and out at its width (pill.ts). The dock keeps no transition while it shows. */
   .mover[data-pill] > .dock, .mover[data-pill] > .dockmore { transition: none; }
-}
 `;

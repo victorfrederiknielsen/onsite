@@ -9,7 +9,7 @@
 // One rAF loop sets the dashes' offsets, and it stops when no run works and
 // the brackets rest on the corners.
 
-import type { WorkingLogo } from "@onsite/core";
+import type { MotionPref, WorkingLogo } from "@onsite/core";
 import { svg } from "./dom.ts";
 import { mark } from "./icons.ts";
 
@@ -142,6 +142,22 @@ export function pulses(working: boolean, rule: WorkingLogo, reduced: boolean): b
   return working && (rule === "pulse" || reduced);
 }
 
+/** The choices of the Settings menu's "Working animation", in its order. Corner hops is the default. */
+export const WORKING_LOGOS: readonly WorkingLogo[] = ["hops", "relay", "pulse"];
+
+/** The choices of the Settings menu's "Motion", in its order. System is the default. */
+export const MOTION_PREFS: readonly MotionPref[] = ["system", "full", "reduce"];
+
+/** The working animation in v, or Corner hops for anything else. */
+export function workingFrom(v: unknown): WorkingLogo {
+  return typeof v === "string" && (WORKING_LOGOS as readonly string[]).includes(v) ? (v as WorkingLogo) : "hops";
+}
+
+/** The Motion setting in v, or System for anything else. */
+export function motionFrom(v: unknown): MotionPref {
+  return typeof v === "string" && (MOTION_PREFS as readonly string[]).includes(v) ? (v as MotionPref) : "system";
+}
+
 /**
  * The mark that moves while a run works: the dock shows it, and so does
  * anything else that shows the logo for a run, such as the toast's pill.
@@ -180,6 +196,11 @@ export class LogoMotion {
     private readonly root: ParentNode,
     private readonly clock: Clock = browserClock,
   ) {}
+
+  /** True while the logo shows the dot pulse: a run works, and the rule is Pulse or the motion is reduced. */
+  get pulse(): boolean {
+    return pulses(this.working, this.rule, this.reduced);
+  }
 
   /** True while a frame is scheduled. Nothing is scheduled while the logo rests. */
   get moving(): boolean {

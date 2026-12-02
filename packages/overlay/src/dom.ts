@@ -3,6 +3,8 @@
 // and morph() makes the tree on the page look like it, so the nodes that
 // stay keep their focus, selection, scroll and animations (T-031).
 
+import type { MotionPref } from "@onsite/core";
+
 export type Child = Node | string | number | null | undefined | false | Child[];
 
 type Handler = (e: Event) => void;
@@ -201,8 +203,21 @@ export const frame = () => new Promise<void>((ok) => requestAnimationFrame(() =>
 /** Waits ms milliseconds. */
 export const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
-/** True when the person asked the system for less motion. */
+/** The person's Motion setting (T-039). The overlay sets it from the prefs. */
+let motion: MotionPref = "system";
+
+/** Sets the person's Motion setting: System, Full or Reduced (T-039). */
+export function setMotion(m: MotionPref) {
+  motion = m;
+}
+
+/**
+ * True when the overlay moves less: the person chose Reduced in Settings,
+ * or chose System (the default) and asked the system for less motion.
+ */
 export function reducedMotion(): boolean {
+  if (motion === "reduce") return true;
+  if (motion === "full") return false;
   try {
     return matchMedia("(prefers-reduced-motion: reduce)").matches;
   } catch {

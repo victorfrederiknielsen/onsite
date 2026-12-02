@@ -8,7 +8,16 @@
 // scroll and typed text survive the server's state events. It draws again
 // only when the menu's own state or data change.
 
-import type { DesignBase, DockAnchor, InfoResponse, Preset, SchemePref, SkillInfo } from "@onsite/core";
+import type {
+  DesignBase,
+  DockAnchor,
+  InfoResponse,
+  MotionPref,
+  Preset,
+  SchemePref,
+  SkillInfo,
+  WorkingLogo,
+} from "@onsite/core";
 import { DESIGN_BASE_NAMES, DESIGN_BASES, MAX_TAKES } from "@onsite/core";
 import { ANCHORS } from "./dock.ts";
 import { altKey, h, isTyping, svg } from "./dom.ts";
@@ -726,6 +735,40 @@ export class SettingsMenu {
         "Auto follows the page under the icon.",
       ),
       row("Dock position", grid, "Or drag the icon, or press Shift and an arrow key."),
+      row(
+        "Working animation",
+        seg<WorkingLogo>(
+          "Working animation",
+          o.working,
+          [
+            ["hops", "Corner hops"],
+            ["relay", "Relay"],
+            ["pulse", "Pulse"],
+          ],
+          (v) => {
+            void o.setWorking(v);
+            this.draw();
+          },
+        ),
+        "How the icon moves while the agent works. With reduced motion, the dot pulses.",
+      ),
+      row(
+        "Motion",
+        seg<MotionPref>(
+          "Motion",
+          o.motion,
+          [
+            ["system", "System"],
+            ["full", "Full"],
+            ["reduce", "Reduced"],
+          ],
+          (v) => {
+            void o.setMotionPref(v);
+            this.draw();
+          },
+        ),
+        "System follows your computer's reduced motion setting. Reduced turns off the slides and glides of Onsite.",
+      ),
       h(
         "dl",
         { class: "minfo" },

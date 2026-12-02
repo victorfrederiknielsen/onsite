@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { css, EASE, MOTION } from "./styles.ts";
+import { css, EASE, MOTION, reducedCss } from "./styles.ts";
 
-/** The rules outside @media, as [selectors, body]. */
+/** The rules, without the keyframes, as [selectors, body]. */
 function rules(text: string): Array<[string, string]> {
-  const top = text.slice(0, text.indexOf("@media (prefers-reduced-motion")).replace(/\/\*[\s\S]*?\*\//g, "");
+  const top = text.replace(/\/\*[\s\S]*?\*\//g, "");
   const out: Array<[string, string]> = [];
   for (const m of top.replace(/@keyframes[^{]+\{(?:[^{}]*\{[^}]*\})*\s*\}/g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)) {
     out.push([m[1]!.trim(), m[2]!]);
@@ -11,7 +11,7 @@ function rules(text: string): Array<[string, string]> {
   return out;
 }
 
-const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion"));
+const reduced = reducedCss;
 
 describe("motion", () => {
   it("uses the times of the motion spec and one curve", () => {
@@ -24,7 +24,7 @@ describe("motion", () => {
     }
   });
 
-  it("has a still fallback for every motion under prefers-reduced-motion", () => {
+  it("has a still fallback for every motion under reduced motion", () => {
     const moving = rules(css).filter(([, body]) => /animation:|transition:/.test(body));
     expect(moving.length).toBeGreaterThan(10);
     for (const [sel] of moving) {
@@ -34,6 +34,14 @@ describe("motion", () => {
     }
     expect(reduced).toMatch(/\.flash \{ animation: os-still 900ms steps\(1\)/);
     expect(reduced).toMatch(/\.spin \{ animation-duration: 2s; \}/);
+  });
+
+  it("keeps the logo's dot pulse under reduced motion, as a ring that fades and does not grow (T-039)", () => {
+    expect(css).not.toContain("prefers-reduced-motion");
+    expect(reduced).not.toMatch(/\.dotpulse[^{]*\{[^}]*display: none/);
+    expect(reduced).toMatch(/\.dotpulse \{ animation: os-dotfade 2s /);
+    const fade = /@keyframes os-dotfade \{([^\n]*)\n/.exec(css)?.[1] ?? "";
+    expect(fade.match(/scale\(([\d.]+)\)/g)).toEqual(["scale(1.7)", "scale(1.7)"]);
   });
 });
 

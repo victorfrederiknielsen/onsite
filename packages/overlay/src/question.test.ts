@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BAR_GAP } from "./frames.ts";
 import { questionSpot } from "./question.ts";
-import { css } from "./styles.ts";
+import { css, reducedCss } from "./styles.ts";
 
 describe("where the question card sits", () => {
   const v = { w: 1000, h: 800 };
@@ -38,6 +38,6 @@ describe("where the question card sits", () => {
 
   it("is a fixed card that rises in, with a still fallback", () => {
     expect(css).toMatch(/\.question \{[^}]*position: fixed[^}]*animation: os-pop/);
-    expect(css.slice(css.indexOf("@media (prefers-reduced-motion"))).toContain(".question");
+    expect(reducedCss).toContain(".question");
   });
 });
