@@ -65,4 +65,5 @@ Probe results (the glitch hunt's probes, 1280 × 860, before → after):
 - The dock's fade on a jump is `.in` (140 ms), a bit shorter than the panel's entrance (180 ms).
 - While the menu is open over the panel, the ⋯ beside the dock shows too: both buttons say the menu is open, as a render already did.
 - In happy-dom no `animationend` fires, so the panel keeps `opening` in unit tests. The test that checks the glide after the entrance fires `animationend` itself.
-- Overlap with the other tickets: `setOpen()` (one line, the menu closes when the panel closes), `snapTo()` (which `avoid()` calls), `place()` and `PANEL_GUESS`. T-032's `panelBox()` reads the panel's `offsetHeight`, which is now the fixed height. A test merge with main after T-032 was clean.
+- Overlap with the other tickets: `setOpen()` (one line, the menu closes when the panel closes), `snapTo()` (which `avoid()` calls), `place()` and `PANEL_GUESS`. T-032's `panelBox()` reads the panel's `offsetHeight`, which is now the fixed height. A test merge with main (with T-032) had no conflicts, and every test passed on it.
+- Under heavy load (other checks on the same machine), a few e2e files time out in `beforeAll` in a full `npm run check`: land, note, frame and reset-playground, a different pair each run. Each passes when run again.
