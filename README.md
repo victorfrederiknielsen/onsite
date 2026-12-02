@@ -312,6 +312,7 @@ Your code and page content go to Claude through your own account when you ask fo
 - Each ask shows one take. When two asks change the same file, only the newer ask's version of that file shows. Onsite does not merge them.
 - An ask builds on one take, not on every shown take. When you select elements of two asks, the new take carries the newer ask's change, not the older ask's. If it changes a file of the older ask, the page shows the new take's version of that file, without the older ask's change. To start a new ask from your files on disk, choose **Show the original everywhere** in the Onsite menu first.
 - An ask that waits in the queue never builds on a take of a run that is still working or waiting. It starts from your files on disk then.
+- Outlines, bars, cards and the quick chat move with the page as you scroll the window. In a scroll area inside the page, such as a list or a wide table, they stay inside the area and follow its scroll one frame later. The same goes for an app that scrolls in an element and not in the window.
 
 ## Contributing
 

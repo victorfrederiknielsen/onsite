@@ -11,7 +11,7 @@ import { createTools, FakeAgent, type Script } from "@onsite/agent";
 import { createCore, type OnsiteCore } from "@onsite/core";
 import { createPlugin } from "@useonsite/vite/internal";
 import react from "@vitejs/plugin-react";
-import { type Browser, chromium, type Page } from "playwright-core";
+import { type Browser, chromium, type Locator, type Page } from "playwright-core";
 import { createServer, type ViteDevServer } from "vite";
 import { findChrome } from "./chrome.ts";
 
@@ -89,6 +89,23 @@ export function launch(): Promise<Browser> {
     headless: true,
     args: ["--no-first-run", "--no-default-browser-check", "--ignore-certificate-errors"],
   });
+}
+
+/**
+ * Waits until an overlay part has played its entrance. Playwright clicks a
+ * part that moves only after it rests, and while it waits it calls
+ * `scrollIntoView` on it. A part in page space (ADR 0014) then scrolls the
+ * page. So click in the quick chat, a bar or a card after this.
+ */
+export async function settled(part: Locator): Promise<void> {
+  await part.evaluate((el) =>
+    Promise.all(
+      el
+        .getAnimations({ subtree: true })
+        .filter((a) => a.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
 }
 
 /**

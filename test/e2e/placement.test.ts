@@ -9,7 +9,7 @@ import type { FakeAgent, Script } from "@onsite/agent";
 import type { ThreadState } from "@onsite/core";
 import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { type App, chrome, HOST, launch, route, startApp } from "./harness.ts";
+import { type App, chrome, HOST, launch, route, settled, startApp } from "./harness.ts";
 
 const FORM = "src/components/CustomerForm.tsx";
 const PAGE = "src/pages/Customers.tsx";
@@ -143,6 +143,8 @@ describe.skipIf(!chrome)("placement that holds (real Chrome, fake agent)", () =>
     app.script(s);
     await target.click({ modifiers: ["Alt"] });
     await o("[data-quick] textarea").fill(words);
+    // Its entrance first: a click on a moving part may scroll the page (harness.ts, settled).
+    await settled(o("[data-quick]"));
     await o("[data-quick] [data-send]").click();
   }
 
@@ -335,6 +337,7 @@ describe.skipIf(!chrome)("placement that holds (real Chrome, fake agent)", () =>
     await page.mouse.click(f.left + 6, f.top + f.height / 2);
     await page.keyboard.up("Alt");
     await o("[data-quick] textarea").fill("Clearer");
+    await settled(o("[data-quick]"));
     await o("[data-quick] [data-send]").click();
     await atGate(app.agent, "read");
     await o(".framebar").waitFor();

@@ -63,12 +63,13 @@ afterEach(() => {
 });
 
 describe("the overlay", () => {
-  it("mounts one fixed host with a shadow root on html, and sets nothing on the app", async () => {
+  it("mounts one host with a shadow root on html, at the document's corner, and sets nothing on the app", async () => {
     const before = appAttributes();
     mount();
     expect(document.querySelectorAll("onsite-overlay")).toHaveLength(1);
     expect(o!.host.parentElement).toBe(document.documentElement);
-    expect(o!.host.style.position).toBe("fixed");
+    // Absolute, not fixed: the page layer in it scrolls with the page (T-034).
+    expect(o!.host.style.position).toBe("absolute");
     expect(o!.host.shadowRoot).not.toBeNull();
     expect($("[data-dock]")?.getAttribute("aria-label")).toContain("Open Onsite");
     o!.setOpen(true);

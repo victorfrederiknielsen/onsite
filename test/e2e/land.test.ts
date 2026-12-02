@@ -15,7 +15,7 @@ import type { FakeAgent, Script } from "@onsite/agent";
 import type { ThreadState } from "@onsite/core";
 import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type App, chrome, HOST, launch, route, startApp } from "./harness.ts";
+import { type App, chrome, HOST, launch, route, settled, startApp } from "./harness.ts";
 
 const FILE = "src/pages/Customers.tsx";
 const SHOTS = process.env.ONSITE_E2E_SHOTS ?? "";
@@ -172,6 +172,8 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     app.script(s);
     await page.click(target, { modifiers: ["Alt"] });
     await o("[data-quick]").waitFor();
+    // Its entrance first: a click on a moving part may scroll the page (harness.ts, settled).
+    await settled(o("[data-quick]"));
     for (const n of ["2", "3"]) {
       await o("[data-quick] [data-takes]").click();
       await expect.poll(() => o("[data-quick] [data-takes]").getAttribute("data-n")).toBe(n);
