@@ -1,7 +1,7 @@
 ---
 id: T-036
 title: Quick option moves on the take card always reach the page
-status: backlog
+status: doing
 owner: agent
 adr:
 ---

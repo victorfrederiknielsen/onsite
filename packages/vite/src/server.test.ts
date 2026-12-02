@@ -61,7 +61,7 @@ interface Msg {
   type: string;
   event?: string;
   data?: unknown;
-  updates?: Array<{ path: string; type: string }>;
+  updates?: Array<{ path: string; type: string; timestamp?: number }>;
 }
 
 describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
@@ -76,6 +76,37 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
   /** Scripts by the ask's message, before `next`: the agent reads its script when a run starts. */
   const byMessage: Record<string, Script> = {};
   let take1 = "";
+
+  /** The transform that the test holds now: it read a file's old code and waits for `release` (T-036). */
+  let held: { file: string; started: () => void; release: Promise<void> } | null = null;
+  /** A plugin that holds the next transform of one file, after the plugins before it. */
+  const holder = {
+    name: "test-hold",
+    async transform(_code: string, id: string) {
+      const h = held;
+      if (!h || !id.replace(/[?#].*$/, "").endsWith(h.file)) return null;
+      held = null;
+      h.started();
+      await h.release;
+      return null;
+    },
+  };
+  /** Holds the next transform of a file (root-relative). The test lets it go on with `release`. */
+  const holdNext = (file: string) => {
+    let started = () => {};
+    let release = () => {};
+    const reached = new Promise<void>((ok) => {
+      started = ok;
+    });
+    held = {
+      file: `/${file}`,
+      started,
+      release: new Promise<void>((ok) => {
+        release = ok;
+      }),
+    };
+    return { started: reached, release };
+  };
 
   beforeAll(async () => {
     // Inside this package, so the app finds react in the workspace's node_modules.
@@ -105,7 +136,8 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
       logLevel: "silent",
       cacheDir: join(root, ".vite"),
       optimizeDeps: { noDiscovery: true, include: [] },
-      plugins: [createPlugin({}, { core: () => core }), v.react()] as never,
+      // No page fetches the updates here, except where a test does so with `code`.
+      plugins: [createPlugin({}, { core: () => core, fetchStart: 50 }), v.react(), holder] as never,
       server: { host: "127.0.0.1", port: 0, strictPort: false, watch: { ignored: ["**/ignored-by-app/**"] } },
     });
     await server.listen();
@@ -571,5 +603,112 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     // The route checks the shape before the core sees it.
     expect((await post("option", { take, option: "fade", value: { a: 1 } })).status).toBe(400);
     expect((await post("option", { take, option: "fade", value: "high" })).status).toBe(400);
+  });
+
+  // After an update, the page fetches the module, and Vite transforms the
+  // value that it reads then. A move that lands during that fetch waits for
+  // it: the fetched code then imports itself at its own update's URL, not
+  // at the next one's, and the next update brings the newest value.
+  it("sends an option's next update after the page fetched the last one (T-036)", async () => {
+    const take = core.state().takes.find((t) => t.options?.some((o) => o.id === "fade"))!.id;
+    const url = "/src/Other.tsx";
+    const fade = (n: number) => new RegExp(`opacity: 0?\\.${n}\\b`);
+    const move = async (value: number) => {
+      msgs.length = 0;
+      await ok(post("option", { take, option: "fade", value }));
+    };
+
+    await move(0.4);
+    await until("the first update", () => paths().includes(url));
+    const first = hmr()[0]?.updates?.[0]?.timestamp;
+    // The page fetches the first update: the transform reads 0.4 and waits.
+    // Vite 6 stamps with Date.now(): a fetch in the update's millisecond looks stale to it.
+    await new Promise((r) => setTimeout(r, 5));
+    const h = holdNext("src/Other.tsx");
+    const old = code(url);
+    await h.started;
+    await move(0.3);
+    await new Promise((r) => setTimeout(r, 150));
+    // Let the fetch end before any check, so a failure leaves no transform waiting.
+    const early = hmr();
+    h.release();
+    expect(early, JSON.stringify(early)).toEqual([]);
+    await until("the second update", () => paths().includes(url));
+    const fetchedCode = await old;
+    expect(fetchedCode).toMatch(fade(4));
+    // The React plugin for the latest Vite imports the module itself.
+    if (v.name === "latest") expect(fetchedCode).toContain(`"/src/Other.tsx?t=${first}"`);
+    expect(await code(url)).toMatch(fade(3));
+
+    // When the page does not fetch an update, the next one goes out all the same.
+    await move(0.6);
+    await until("the third update", () => paths().includes(url));
+    await move(0.2);
+    await until("the fourth update", () => paths().includes(url), 3000);
+    expect(await code(url)).toMatch(fade(2));
+  });
+
+  it("sends a switch's update after the page fetched its files' last update (T-036)", async () => {
+    byMessage.Pair = {
+      steps: [
+        { tool: "src_edit", input: { path: "src/Card.tsx", old: "By hand", new: "By hand, paired" } },
+        { tool: "src_edit", input: { path: "src/styles.css", old: "green", new: "orange" } },
+      ],
+    };
+    msgs.length = 0;
+    const { run } = await ok<{ run: string }>(post("ask", { message: "Pair", context }));
+    await until("the run", () => core.state().running === "");
+    await until("the writes' updates", () => paths().includes("/src/styles.css"));
+    // The page fetches the style's update: the transform reads the take's style and waits.
+    await new Promise((r) => setTimeout(r, 5));
+    const h = holdNext("src/styles.css");
+    const old = code("/src/styles.css");
+    await h.started;
+    // The original for this ask: its one update waits for that fetch.
+    msgs.length = 0;
+    const shown = ok(post("show", { take: "", run }));
+    await new Promise((r) => setTimeout(r, 150));
+    const early = hmr();
+    h.release();
+    expect(early, JSON.stringify(early)).toEqual([]);
+    await shown;
+    await until("the update", () => hmr().length > 0);
+    expect(paths()).toEqual(["/src/Card.tsx", "/src/styles.css"]);
+    expect(await old).toContain("orange");
+    const style = await code("/src/styles.css");
+    expect(style).toContain("green");
+    expect(style).not.toContain("orange");
+  });
+
+  // Vite sends this update on its own, at once: the plugin only adds the
+  // take's other files. A fetch that read the take's code and ends after it
+  // must not stay in Vite's cache.
+  it("serves the original of every file when a file changes on disk during a fetch (T-036)", async () => {
+    byMessage.Disk = {
+      steps: [
+        { tool: "src_edit", input: { path: "src/Card.tsx", old: "By hand", new: "By hand, on disk" } },
+        { tool: "src_edit", input: { path: "src/styles.css", old: "green", new: "teal" } },
+      ],
+    };
+    msgs.length = 0;
+    const { run } = await ok<{ run: string }>(post("ask", { message: "Disk", context }));
+    await until("the run", () => core.state().running === "");
+    await until("the writes' updates", () => paths().includes("/src/styles.css"));
+    const h = holdNext("src/styles.css");
+    const old = code("/src/styles.css");
+    await h.started;
+    // A hand edit of the card: the take goes stale, and its style's original joins Vite's update.
+    msgs.length = 0;
+    writeFileSync(
+      join(root, "src/Card.tsx"),
+      'export function Card() {\n  return <div className="card">By hand, again</div>;\n}\n',
+    );
+    await until("the update", () => paths().includes("/src/styles.css"), 8000);
+    h.release();
+    expect(core.state().takes.find((t) => t.id === `${run}-1`)?.stale).toEqual(["src/Card.tsx"]);
+    expect(await old).toContain("teal");
+    const style = await code("/src/styles.css");
+    expect(style).toContain("green");
+    expect(style).not.toContain("teal");
   });
 });
