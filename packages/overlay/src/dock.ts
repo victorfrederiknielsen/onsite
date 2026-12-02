@@ -135,6 +135,56 @@ export function besideRect(a: DockAnchor, v: Viewport, want: number, height: num
   return { left: b.left, top, width: b.width, height: h };
 }
 
+/** The side of the dock that the toast's pill grows to (T-037). */
+export type PillSide = "left" | "right";
+
+/**
+ * The pill grows away from the nearest screen edge: to the left for a dock
+ * at the right, and to the right for a dock at the left or the centre.
+ */
+export function pillSide(a: DockAnchor): PillSide {
+  return colOf(a) === "right" ? "left" : "right";
+}
+
+/** The toast's pill: its box and the side it grows to. */
+export interface PillBox extends Box {
+  side: PillSide;
+}
+
+/**
+ * Where the toast's pill goes (T-037). It keeps the dock's end: the dock's
+ * right edge for a pill that grows left, the dock's left edge for a pill
+ * that grows right. So the logo at that end stays at the dock's place.
+ *
+ * The pill is `want` wide, at least the dock's size, and at most the room
+ * from that end to the viewport's edge gap. It is `tall` high, at least the
+ * dock's size, centred on the dock and inside the viewport. Where it would
+ * cover the open panel, it stops at the panel's edge: a panel above or below
+ * the dock's row limits its height, and a panel on the dock's row limits
+ * its width.
+ */
+export function pillBox(a: DockAnchor, v: Viewport, want: number, tall = DOCK, panel: Box | null = null): PillBox {
+  const dock = dockBox(a, v);
+  const side = pillSide(a);
+  const end = side === "left" ? dock.left + DOCK : dock.left;
+  const mid = dock.top + DOCK / 2;
+  const least = DOCK / 2;
+  let half = Math.max(least, Math.min(Math.ceil(tall / 2), mid, v.h - mid));
+  let room = side === "left" ? end - EDGE : v.w - EDGE - end;
+  const box = (): PillBox => {
+    const width = Math.max(DOCK, Math.min(want, room));
+    return { side, left: side === "left" ? end - width : end, top: mid - half, width, height: half * 2 };
+  };
+  if (panel && overlap(box(), panel) > 0) {
+    const below = panel.top >= dock.top + DOCK;
+    const above = panel.top + panel.height <= dock.top;
+    if (below) half = Math.max(least, Math.min(half, panel.top - mid));
+    else if (above) half = Math.max(least, Math.min(half, mid - panel.top - panel.height));
+    else room = Math.min(room, side === "left" ? end - panel.left - panel.width : panel.left - end);
+  }
+  return box();
+}
+
 /** The anchor whose dock centre is nearest to a point. */
 export function nearestAnchor(x: number, y: number, v: Viewport): DockAnchor {
   let best: DockAnchor = DEFAULT_ANCHOR;

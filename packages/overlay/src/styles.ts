@@ -88,6 +88,17 @@ export const MOTION = {
   ready: 900,
   /** The ⌥ hover box glides and resizes to the next element. */
   hover: 200,
+  /** The dock stretches into the toast's pill (T-037), and the pill grows or shrinks to new words. */
+  pillGrow: 260,
+  /** The pill's words fade in this long, this long after the pill starts to grow. */
+  pillWords: 200,
+  pillWordsAfter: 120,
+  /** When the toast goes, the words fade out this long, and then the pill folds back into the dock this long. */
+  pillWordsOut: 100,
+  pillFold: 220,
+  /** With reduced motion, the pill fades in and out at its width. */
+  pillFadeIn: 200,
+  pillFadeOut: 150,
 };
 
 const SANS = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -173,6 +184,27 @@ button { font: inherit; color: inherit; }
   opacity: 1; visibility: visible; transition-delay: 0s; }
 .dockmore:hover { background: var(--os-surface); }
 .dockmore:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+
+/* The toast's pill (T-037, pill.ts): it grows out of the dock and lies under it, so the dock's logo is at its end.
+   The code sets its place, width and height. The words sit beside the dock, at a width the code sets, and the pill
+   clips them while it grows. */
+.dockpill { position: fixed; overflow: hidden; border-radius: 24px; border: 1px solid var(--os-line); background: var(--os-panel);
+  box-shadow: var(--os-shadow); color: var(--os-ink); font-size: 13px; pointer-events: auto; }
+.dockpill > .toast { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.dockpill[data-side="left"] > .toast { right: 47px; padding: 0 4px 0 16px; }
+.dockpill[data-side="right"] > .toast { left: 47px; padding: 0 16px 0 4px; }
+.dockpill[data-side="right"] > .toast:not(.plain) { padding-right: 6px; }
+.dockpill > .toast > span { flex: 0 1 auto; min-width: 0; line-height: 18px; overflow: hidden; }
+.dockpill > .toast .btn { flex: 0 0 auto; }
+/* A long message wraps to two lines, then ends with "…". The whole text stays in the toast for screen readers. */
+.dockpill > .toast[data-wrap] { white-space: normal; }
+.dockpill > .toast[data-wrap] > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+/* While the pill shows, the dock drops its own circle: the pill's end is the circle. The logo and its pulse stay as they
+   are, the dock does not grow on hover, and the badge and the ⋯ beside the dock hide. */
+.mover[data-pill] > .dock { background-color: transparent; border-color: transparent; box-shadow: none; transition: none; }
+.mover[data-pill] > .dock:hover, .mover[data-pill] > .dock:active { transform: none; }
+.mover[data-pill] > .dock .badge { visibility: hidden; }
+.mover[data-pill] > .dockmore { opacity: 0; visibility: hidden; transition: none; }
 
 /* The menu on the Onsite button (menu.ts): a root list, and Skills, Presets and Settings as sections */
 .smenu { position: fixed; display: flex; flex-direction: column; border-radius: 12px; background: var(--os-panel); border: 1px solid var(--os-line);
@@ -484,11 +516,13 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .menu button span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu .on { color: var(--os-accent-text); flex: 0 0 auto; }
 .menu .hint { padding: 6px 10px 2px; font-size: 11px; color: var(--os-muted); }
-.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px);
-  padding: 10px 10px 10px 16px; border-radius: 10px; background: var(--os-panel); border: 1px solid var(--os-line); color: var(--os-ink);
-  font-size: 13px; box-shadow: var(--os-shadow); pointer-events: auto; animation: os-toast 200ms ${EASE}; }
+/* The toast while the icon is hidden: at the bottom centre, or the top centre when the panel's anchor is the bottom
+   centre. With the icon, the toast is the dock's pill. */
+[data-toast] > .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px;
+  max-width: calc(100vw - 32px); padding: 10px 10px 10px 16px; border-radius: 10px; background: var(--os-panel); border: 1px solid var(--os-line);
+  color: var(--os-ink); font-size: 13px; box-shadow: var(--os-shadow); pointer-events: auto; animation: os-toast 200ms ${EASE}; }
 [data-toast="top"] > .toast { top: 28px; bottom: auto; }
-.toast.plain { padding-right: 16px; }
+[data-toast] > .toast.plain { padding-right: 16px; }
 .toast .btn { min-height: 30px; color: var(--os-accent-text); }
 
 /* The overlay's scroll areas keep the wheel: at their end, the page behind them does not scroll (T-034). */
@@ -696,7 +730,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 @keyframes os-ants { to { background-position: 10px 0, -10px 100%, 0 -10px, 100% 10px; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel.opening, .in, .menu, .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap, .tip, .snaphint,
+  .panel.opening, .in, .menu, [data-toast] > .toast, .pinned, .alt, .altlabel, .popover, .caret, .dotpulse, .swap, .tip, .snaphint,
   .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .framepulse, .framequeue, .smenu.opening, .quick.opening,
   .question { animation: none; }
   .switch, .switch .knob, .hover.glide { transition: none; }
@@ -719,5 +753,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .tcard { animation: none; }
   /* The hover box while the page scrolls (T-034) */
   .page.scrolling .hover.glide { transition: none; }
+  /* The toast's pill (T-037) fades in and out at its width (pill.ts). The dock keeps no transition while it shows. */
+  .mover[data-pill] > .dock, .mover[data-pill] > .dockmore { transition: none; }
 }
 `;
