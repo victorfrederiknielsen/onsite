@@ -29,7 +29,10 @@ const NOTES = [
 /** A run of three takes on one line of Customers.tsx that waits at a gate after each step. The gates are named "<id>:<step>": an opened gate stays open. */
 function script(id: string, old: string, news: string[]): Script {
   const edit = (n: number) => ({ tool: "src_edit" as const, input: { path: FILE, old, new: news[n - 1], take: n } });
-  const note = (n: number) => ({ tool: "take_note" as const, input: { take: n, text: NOTES[n - 1] } });
+  const note = (n: number) => ({
+    tool: "take_note" as const,
+    input: { take: n, title: `Heading ${n}`, why: NOTES[n - 1], points: ["A new heading", "Same form"] },
+  });
   return {
     steps: [
       { text: "Take 1: Short\nTake 2: Friendly\nTake 3: With a hint\n\n" },

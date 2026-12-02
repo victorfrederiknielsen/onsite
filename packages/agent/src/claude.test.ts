@@ -1,7 +1,15 @@
 import type { McpSdkServerConfigWithInstance, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { type AgentAsk, CALLS_PER_TAKE, cleanNote, type PageContext, type Tool, type Workspace } from "@onsite/core";
+import {
+  type AgentAsk,
+  CALLS_PER_TAKE,
+  cleanCard,
+  cleanOptions,
+  type PageContext,
+  type Tool,
+  type Workspace,
+} from "@onsite/core";
 import { describe, expect, it } from "vitest";
 import { createClaudeAgent, finalReply, maxCalls, maxTurns, type QueryFn } from "./claude.ts";
 import { createTools } from "./tools.ts";
@@ -443,15 +451,28 @@ describe("createClaudeAgent", () => {
       read: async () => "",
       write: async (path) => ({ path, from: 1, to: 1 }),
       edit: async (path) => ({ path, from: 1, to: 1 }),
-      note: async (take, text) => {
-        notes.push([take, text]);
-        return cleanNote(text);
+      note: async (take, input) => {
+        notes.push([take, input.why]);
+        const files = [{ path: "src/ring.css", content: ".ring { stroke-width: 6px /* onsite:stroke */; }" }];
+        return { card: cleanCard(input), options: cleanOptions(input.options, files) };
       },
       takes: () => [],
     };
     const tools = createTools(ws);
     const all = [...allowed, "mcp__onsite__take_note"];
     const idea = "A ring with the amount left in src/components/Budget.tsx, so the number reads first.";
+    const card = { title: "A budget ring", why: idea, points: ["**Ring** around it", "Amount in the middle"] };
+    const stroke = { id: "stroke", label: "Stroke", kind: "range", min: 2, max: 12, step: 1, unit: "px", default: 6 };
+    const choice = {
+      id: "ends",
+      label: "Ends",
+      kind: "choice",
+      values: [
+        { value: "round", label: "Round" },
+        { value: "butt", label: "Flat" },
+      ],
+      default: "round",
+    };
     let listed: Array<{ name: string; inputSchema: Record<string, unknown> }> = [];
     let answers: unknown[] = [];
     const { query, seen } = stubQuery(async function* (_o, mcp) {
@@ -459,8 +480,10 @@ describe("createClaudeAgent", () => {
       const client = await mcp();
       listed = (await client.listTools()).tools as typeof listed;
       answers = [
-        await client.callTool({ name: "take_note", arguments: { take: 2, text: idea } }),
-        await client.callTool({ name: "take_note", arguments: { take: 2, text: "Short." } }),
+        await client.callTool({ name: "take_note", arguments: { take: 2, ...card, options: [stroke] } }),
+        await client.callTool({ name: "take_note", arguments: { take: 2, ...card, why: "Short." } }),
+        // The schema takes a choice's string default too; the core then refuses the missing marker.
+        await client.callTool({ name: "take_note", arguments: { take: 2, ...card, options: [choice] } }),
       ];
       yield success();
     });
@@ -478,21 +501,31 @@ describe("createClaudeAgent", () => {
     );
     expect(listed.find((t) => t.name === "take_note")?.inputSchema).toMatchObject({
       type: "object",
-      required: ["take", "text"],
-      properties: { take: { type: "integer", minimum: 1, maximum: 2 }, text: { type: "string" } },
+      required: ["take", "title", "why", "points"],
+      properties: {
+        take: { type: "integer", minimum: 1, maximum: 2 },
+        title: { type: "string" },
+        points: { type: "array" },
+        options: { type: "array" },
+      },
     });
     expect(answers[0]).toEqual({
       content: [
         {
           type: "text",
-          text: "Noted take 2: A ring with the amount left in Budget.tsx, so the number reads first. It shows once take 2 has a write.",
+          text: "Noted take 2: A budget ring. Options: stroke in src/ring.css. It shows once take 2 has a write.",
         },
       ],
     });
     expect(answers[1]).toMatchObject({ isError: true });
+    expect(answers[2]).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("option ends: no file of the take holds its marker") }],
+    });
     expect(notes).toEqual([
       [2, idea],
       [2, "Short."],
+      [2, idea],
     ]);
 
     // With take_note, another tool still fails the run.

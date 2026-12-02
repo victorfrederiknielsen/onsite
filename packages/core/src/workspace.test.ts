@@ -6,8 +6,12 @@ import { createScope } from "./scope.ts";
 import { makeApp, ORIG, readApp, testTools } from "./testkit.ts";
 import { TakeWorkspace } from "./workspace.ts";
 
-/** A note of the right length. */
-const IDEA = "A bar that fills as the budget is used, so the amount left reads at a glance.";
+/** A good note card. */
+const IDEA = {
+  title: "A budget bar",
+  why: "A bar that fills as the budget is used, so the amount left reads at a glance.",
+  points: ["**A bar** under the amount", "The amount left next to it"],
+};
 
 let done: () => void = () => {};
 afterEach(() => done());
@@ -166,22 +170,65 @@ describe("workspace", () => {
     await expect(ws.note(1, IDEA)).rejects.toMatchObject({ code: "not_running" });
   });
 
-  it("notes a take's idea, cleaned, also before its first write, and names the take in a run of more", async () => {
+  it("notes a take's idea as a card, cleaned, also before its first write, and names the take in a run of more", async () => {
     const { ws, notes } = setup(2);
+    const why = "The Hero in Hero.tsx gets a calmer title, so the price reads first.";
     expect(
-      await ws.note(
-        2,
-        `  The ${"`"}Hero${"`"} in src/components/Hero.tsx\n gets a calmer title, so the price reads first.  `,
-      ),
-    ).toBe("The Hero in Hero.tsx gets a calmer title, so the price reads first.");
-    expect(notes).toEqual([
-      { run: "r1", take: "r1-2", n: 2, text: "The Hero in Hero.tsx gets a calmer title, so the price reads first." },
-    ]);
+      await ws.note(2, {
+        ...IDEA,
+        why: `  The ${"`"}Hero${"`"} in src/components/Hero.tsx\n gets a calmer title, so the price reads first.  `,
+      }),
+    ).toEqual({ card: { ...IDEA, why }, options: [] });
+    // The plain text is the why line, for readers before T-030.
+    expect(notes).toEqual([{ run: "r1", take: "r1-2", n: 2, text: why, card: { ...IDEA, why } }]);
     // In a run of 2 takes, a note names its take.
     await expect(ws.note(undefined as unknown as number, IDEA)).rejects.toMatchObject({ code: "bad_request" });
     await expect(ws.note(3, IDEA)).rejects.toMatchObject({ code: "bad_request" });
-    await expect(ws.note(1, "Too short.")).rejects.toThrow(/write 60 to 320/);
+    await expect(ws.note(1, { ...IDEA, why: "Too short." })).rejects.toThrow(/write 20 to 160/);
     expect(notes).toHaveLength(1);
+  });
+
+  it("notes a take's options, each with the file that holds its marker in the take (T-030)", async () => {
+    const { ws, notes } = setup(2);
+    const speed = {
+      id: "speed",
+      label: "Speed",
+      kind: "range",
+      min: 100,
+      max: 600,
+      step: 20,
+      unit: "ms",
+      default: 320,
+    };
+    // The marker must be in the take's files: before the write, the option is refused, and nothing is logged.
+    await expect(ws.note(1, { ...IDEA, options: [speed] })).rejects.toThrow(/no file of the take holds its marker/);
+    await ws.write("src/hero.css", ".hero { transition: opacity 320ms /* onsite:speed */ ease; }\n", 1);
+    // Take 2 does not hold take 1's file.
+    await expect(ws.note(2, { ...IDEA, options: [speed] })).rejects.toThrow(/no file of the take holds/);
+    const out = await ws.note(1, { ...IDEA, options: [speed] });
+    expect(out.options).toEqual([{ ...speed, path: "src/hero.css" }]);
+    expect(notes.at(-1)).toMatchObject({ take: "r1-1", options: [{ id: "speed", path: "src/hero.css" }] });
+    expect(notes).toHaveLength(1);
+  });
+
+  it("takes the person's write into a take between tool calls, so the agent's next write keeps it (T-030)", async () => {
+    const { ws, wrote } = setup(1);
+    await ws.write("src/hero.css", "a { gap: 8px /* onsite:gap */; }\n", 1);
+    const order: string[] = [];
+    const slow = ws.read("src/hero.css").then(() => order.push("read"));
+    const adopt = ws
+      .adopt(1, () => {
+        order.push("adopt");
+        return { path: "src/hero.css", content: "a { gap: 12px /* onsite:gap */; }\n" };
+      })
+      .then(() => order.push("adopted"));
+    await Promise.all([slow, adopt]);
+    // One at a time, in the order they came.
+    expect(order).toEqual(["read", "adopt", "adopted"]);
+    expect(await ws.read("src/hero.css")).toBe("a { gap: 12px /* onsite:gap */; }\n");
+    await ws.edit("src/hero.css", "a {", "b {", 1);
+    expect(wrote.at(-1)?.content).toBe("b { gap: 12px /* onsite:gap */; }\n");
+    expect(ws.takes()[0]!.files[0]!.after).toBe("b { gap: 12px /* onsite:gap */; }\n");
   });
 
   it("logs no note when the log refuses it", async () => {

@@ -255,6 +255,45 @@ describe("fold", () => {
     expect(l.fold().take("q1-2")?.view.note).toBe("Second idea.");
   });
 
+  it("folds a note card with options, and the person's moves of an option as no write of the agent (T-030)", () => {
+    const card = { title: "Rise in", why: "The hero rises in, so the page feels alive.", points: ["A rise", "A fade"] };
+    const speed = {
+      id: "speed",
+      label: "Speed",
+      kind: "range" as const,
+      min: 100,
+      max: 600,
+      step: 20,
+      unit: "ms",
+      default: 320,
+      path: "src/App.tsx",
+    };
+    const l = new TLog().add("asked", asked("q1"));
+    l.add("wrote", wrote("q1", 1, "a 320ms /* onsite:speed */"));
+    l.add("noted", { run: "q1", take: "q1-1", n: 1, text: card.why, card, options: [speed] });
+    const before = l.fold().state();
+    expect(before.takes[0]).toMatchObject({ note: card.why, card, options: [{ ...speed, value: 320 }] });
+    l.add("tuned", {
+      take: "q1-1",
+      option: "speed",
+      value: 480,
+      path: "src/App.tsx",
+      content: "a 480ms /* onsite:speed */",
+    });
+    const f = l.fold();
+    expect(f.state().takes[0]!.options).toEqual([{ ...speed, value: 480 }]);
+    expect(f.take("q1-1")?.take.files[0]?.after).toBe("a 480ms /* onsite:speed */");
+    // No step and no write range for the person's move.
+    expect(f.state().entries[0]!.steps).toHaveLength(1);
+    expect(f.take("q1-1")?.take.writes).toHaveLength(1);
+    // A state read before stays as it was.
+    expect(before.takes[0]!.options![0]!.value).toBe(320);
+    // A later note replaces the card and the options; an old note has neither.
+    l.add("noted", { run: "q1", take: "q1-1", n: 1, text: "A plain note from before T-030, long enough to read." });
+    expect(l.fold().state().takes[0]).not.toHaveProperty("card");
+    expect(l.fold().state().takes[0]).not.toHaveProperty("options");
+  });
+
   it("folds a log with no note to takes with no note", () => {
     const l = new TLog().add("asked", asked("q1"));
     l.add("wrote", wrote("q1", 1, "x"));

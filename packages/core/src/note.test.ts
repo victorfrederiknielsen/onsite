@@ -1,56 +1,68 @@
 import { describe, expect, it } from "vitest";
-import { NOTE_MAX, NOTE_MIN } from "./contracts.ts";
-import { cleanNote } from "./note.ts";
+import { NOTE_POINT_MAX, NOTE_TITLE_MAX, NOTE_WHY_MAX } from "./contracts.ts";
+import { cardText, cleanCard } from "./note.ts";
 
-const tail = " It keeps the card calm and puts the number first.";
+const WHY = "Studios compare price before they read a pitch, so the plans come first.";
+const POINTS = ["**Three plan cards** near the top", "A short line under each card on who it suits"];
+const card = (over: Record<string, unknown> = {}) =>
+  cleanCard({ title: "Plan cards first", why: WHY, points: POINTS, ...over });
 
-describe("cleanNote", () => {
-  it("collapses white space and drops backticks", () => {
-    expect(cleanNote(`  A ${"`"}ProjectCard${"`"} with a bar\n\n that fills   as the budget is used.\t${tail} `)).toBe(
-      `A ProjectCard with a bar that fills as the budget is used.${tail}`,
-    );
+describe("cleanCard", () => {
+  it("keeps a good card as it is", () => {
+    expect(card()).toEqual({ title: "Plan cards first", why: WHY, points: POINTS });
   });
 
-  it("shortens each path to its last part, and keeps the punctuation around it", () => {
-    expect(cleanNote(`The bar lives in src/components/ProjectCard.tsx, styled in (src/styles.css).${tail}`)).toBe(
-      `The bar lives in ProjectCard.tsx, styled in (styles.css).${tail}`,
-    );
-    expect(cleanNote(`See C:\\work\\app\\src\\Budget.tsx and /Users/me/app/src/App.tsx for it.${tail}`)).toBe(
-      `See Budget.tsx and App.tsx for it.${tail}`,
-    );
-    expect(cleanNote(`One file: ./Card.tsx, and a folder: src/components/cards/.${tail}`)).toBe(
-      `One file: Card.tsx, and a folder: cards.${tail}`,
-    );
+  it("collapses white space, drops backticks and control characters, and shortens each path", () => {
+    expect(
+      card({
+        title: "  A `Hero`\n title ",
+        why: "The title in src/components/Hero.tsx\u0007 reads first, and works in light/dark.",
+        points: ["- **Bold** lead in ./Card.tsx", "2. A line under it"],
+      }),
+    ).toEqual({
+      title: "A Hero title",
+      why: "The title in Hero.tsx reads first, and works in light/dark.",
+      points: ["**Bold** lead in Card.tsx", "A line under it"],
+    });
   });
 
-  it("keeps words with one slash that are not paths", () => {
-    expect(cleanNote(`It works in light/dark and on and/or off screens.${tail}`)).toBe(
-      `It works in light/dark and on and/or off screens.${tail}`,
+  it("keeps bold in the points only", () => {
+    const c = card({ title: "**Plan** cards", why: `**Why**: ${WHY}` });
+    expect(c.title).toBe("Plan cards");
+    expect(c.why).toBe(`Why: ${WHY}`);
+    expect(c.points[0]).toBe("**Three plan cards** near the top");
+  });
+
+  it("refuses a code block in any field, with a plain reason", () => {
+    expect(() => card({ title: "```tsx\n<Bar />\n```" })).toThrow("title holds a code block");
+    expect(() => card({ points: ["A bar", "~~~\nx\n~~~"] })).toThrow("point 2 holds a code block");
+  });
+
+  it("refuses a field out of its limits after the clean", () => {
+    expect(() => card({ title: "x".repeat(NOTE_TITLE_MAX + 1) })).toThrow(
+      `title is ${NOTE_TITLE_MAX + 1} characters; write 3 to ${NOTE_TITLE_MAX}.`,
     );
-  });
-
-  it("refuses a code block with a plain reason", () => {
-    expect(() => cleanNote(`A bar.\n\`\`\`tsx\n<Bar />\n\`\`\`\n${tail}`)).toThrow(/code block/);
-    expect(() => cleanNote(`A bar.\n~~~\n<Bar />\n~~~\n${tail}`)).toThrow(/plain words/);
-  });
-
-  it(`refuses a note shorter than ${NOTE_MIN} or longer than ${NOTE_MAX} characters after the clean`, () => {
-    expect(() => cleanNote("A bar.")).toThrow("The note is 6 characters; write 60 to 320.");
-    expect(() => cleanNote("x".repeat(NOTE_MAX + 1))).toThrow(`The note is ${NOTE_MAX + 1} characters`);
-    expect(cleanNote("x".repeat(NOTE_MIN))).toHaveLength(NOTE_MIN);
-    expect(cleanNote("x".repeat(NOTE_MAX))).toHaveLength(NOTE_MAX);
+    expect(() => card({ why: "Short." })).toThrow(`why is 6 characters; write 20 to ${NOTE_WHY_MAX}.`);
+    expect(() => card({ points: ["A bar", "x".repeat(NOTE_POINT_MAX + 1)] })).toThrow(
+      `point 2 is ${NOTE_POINT_MAX + 1} characters`,
+    );
+    expect(() => card({ points: ["One point"] })).toThrow("points has 1 items; write 2 to 4");
+    expect(() => card({ points: ["a1", "b2", "c3", "d4", "e5"] })).toThrow("points has 5 items");
     // Long paths count after they are shortened.
-    const long = `${"src/a/very/long/folder/path/".repeat(12)}Card.tsx holds the new card.${tail}`;
-    expect(long.length).toBeGreaterThan(NOTE_MAX);
-    expect(cleanNote(long)).toBe(`Card.tsx holds the new card.${tail}`);
-    // White space alone is short.
-    expect(() => cleanNote(" \n ".repeat(40))).toThrow("The note is 0 characters");
+    expect(card({ title: `${"src/a/very/long/".repeat(6)}Hero.tsx` }).title).toBe("Hero.tsx");
   });
 
-  it("refuses text that is not a string, and drops control characters", () => {
-    expect(() => cleanNote(3)).toThrow("text must be a string.");
-    expect(cleanNote(`A bar\u0007 that fills as the budget is used.${tail}`)).toBe(
-      `A bar that fills as the budget is used.${tail}`,
+  it("refuses a field that is not a string, and points that are not a list", () => {
+    expect(() => card({ title: 3 })).toThrow("title must be a string.");
+    expect(() => card({ points: "a, b" })).toThrow("points must be a list of strings.");
+    expect(() => card({ points: ["A bar", 2] })).toThrow("point 2 must be a string.");
+  });
+});
+
+describe("cardText", () => {
+  it("is the card as plain lines, with no bold marks", () => {
+    expect(cardText(card())).toBe(
+      `Plan cards first\n${WHY}\n- Three plan cards near the top\n- A short line under each card on who it suits`,
     );
   });
 });

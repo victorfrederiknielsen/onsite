@@ -1,5 +1,6 @@
 import {
-  cleanNote,
+  cleanCard,
+  cleanOptions,
   OnsiteError,
   type SkillInfo,
   type SkillReader,
@@ -40,10 +41,11 @@ function stub(count: number, files: Record<string, string> = {}) {
       if (!files[path]?.includes(old)) throw new OnsiteError("bad_request", `old does not occur in ${path}.`);
       return { path, from: 3, to: 3 };
     },
-    async note(take, text) {
-      calls.push(["note", take, text]);
-      // As the core does: the real check cleans the text or refuses it.
-      return cleanNote(text);
+    async note(take, input) {
+      calls.push(["note", take, input]);
+      // As the core does: the real checks clean the card and the options, or refuse them.
+      const all = Object.entries(files).map(([path, content]) => ({ path, content }));
+      return { card: cleanCard(input), options: cleanOptions(input.options, all) };
     },
     takes: (): Take[] =>
       [...takes.keys()].map((k) => Number(k.split(":")[0])).map((n) => ({ id: `r1-${n}`, n, files: [], writes: [] })),
@@ -248,45 +250,81 @@ describe("createTools", () => {
     expect(r.calls).toEqual([]);
   });
 
-  it("notes a take: checks and cleans the text, and names the take in a run of more (T-024)", async () => {
-    const idea = "A ring with the amount left in src/components/Budget.tsx, so the number reads first.";
+  it("notes a take as a card: checks and cleans each field, and names the take in a run of more (T-024, T-030)", async () => {
+    const card = {
+      title: "A budget ring",
+      why: "A ring with the amount left in src/components/Budget.tsx, so the number reads first.",
+      points: ["**Ring** around the amount", "The amount left in the middle"],
+    };
     const { ws, calls } = stub(2, { "src/App.tsx": "a" });
     const tools = createTools(ws);
     const note = byName(tools, "take_note");
-    expect(schema(note).required).toEqual(["take", "text"]);
-    expect(note.description).toContain("60 to 320 characters");
+    expect(schema(note).required).toEqual(["take", "title", "why", "points"]);
+    expect(note.description).toContain("at most 60 characters");
     expect(note.description).toContain("No code, no paths, no class names.");
+    expect(note.description).toContain("Most takes have no options.");
 
     await byName(tools, "src_write").call({ path: "src/App.tsx", content: "x", take: 1 }, signal);
-    expect(await note.call({ take: 1, text: idea }, signal)).toEqual({
-      text: "Noted take 1: A ring with the amount left in Budget.tsx, so the number reads first.",
-    });
+    expect(await note.call({ take: 1, ...card }, signal)).toEqual({ text: "Noted take 1: A budget ring." });
+    // The core shortened the path in the why line.
+    expect(calls.at(-1)).toEqual(["note", 1, { ...card, options: undefined }]);
     // A note for a take with no write yet is kept: it shows once the take has a write.
-    expect(await note.call({ take: 2, text: idea }, signal)).toEqual({
-      text: "Noted take 2: A ring with the amount left in Budget.tsx, so the number reads first. It shows once take 2 has a write.",
+    expect(await note.call({ take: 2, ...card }, signal)).toEqual({
+      text: "Noted take 2: A budget ring. It shows once take 2 has a write.",
     });
-    expect(await note.call({ text: idea }, signal)).toEqual({
+    expect(await note.call(card, signal)).toEqual({
       text: "Name the take that the note is about: take 1 to 2.",
       isError: true,
     });
-    expect(await note.call({ take: 1, text: "Short." }, signal)).toEqual({
-      text: "The note is 6 characters; write 60 to 320. Say the idea of the take and why it helps, in one to three sentences.",
+    expect(await note.call({ take: 1, ...card, why: "Short." }, signal)).toEqual({
+      text: "why is 6 characters; write 20 to 160. Say in one sentence why the take helps.",
       isError: true,
     });
-    expect((await note.call({ take: 1, text: `\`\`\`tsx\n<Ring />\n\`\`\`\n${idea}` }, signal)).text).toContain(
+    expect((await note.call({ take: 1, ...card, points: ["```tsx\n<Ring />\n```", "b"] }, signal)).text).toContain(
       "code block",
     );
-    expect(await note.call({ take: 1, text: 3 }, signal)).toEqual({ text: "text must be a string.", isError: true });
-    expect((await note.call({ take: 1, text: "x".repeat(2001) }, signal)).isError).toBe(true);
-    expect(calls.filter((c) => c[0] === "note").map((c) => c[1])).toEqual([1, 2, 1, 1]);
+    expect(await note.call({ take: 1, ...card, title: 3 }, signal)).toEqual({
+      text: "title must be a string.",
+      isError: true,
+    });
+    expect((await note.call({ take: 1, ...card, title: "x".repeat(1001) }, signal)).isError).toBe(true);
+  });
+
+  it("notes a take's options and names the file of each; refuses one whose marker is not in the files (T-030)", async () => {
+    const card = { title: "Rise in", why: "The hero rises in, so the page feels alive.", points: ["A rise", "A fade"] };
+    const speed = {
+      id: "speed",
+      label: "Speed",
+      kind: "range",
+      min: 100,
+      max: 600,
+      step: 20,
+      unit: "ms",
+      default: 320,
+    };
+    const { ws } = stub(1, { "src/hero.css": ".hero { animation: rise 320ms /* onsite:speed */ ease; }" });
+    const note = byName(createTools(ws), "take_note");
+    expect(await note.call({ ...card, options: [speed] }, signal)).toEqual({
+      text: "Noted take 1: Rise in. Options: speed in src/hero.css. It shows once take 1 has a write.",
+    });
+    const out = await note.call({ ...card, options: [{ ...speed, id: "pace" }] }, signal);
+    expect(out.isError).toBe(true);
+    expect(out.text).toContain("option pace: no file of the take holds its marker. Write /* onsite:pace */");
+    expect((await note.call({ ...card, options: [{ ...speed, default: 400 }] }, signal)).text).toContain(
+      "its default is 400",
+    );
   });
 
   it("does not ask for a take in a note with one take", async () => {
     const { ws } = stub(1);
     const note = byName(createTools(ws), "take_note");
-    expect(schema(note).required).toEqual(["text"]);
-    const text = "A calmer title, so the price is the first thing that people read on the page.";
-    expect((await note.call({ text }, signal)).text).toBe(`Noted take 1: ${text} It shows once take 1 has a write.`);
+    expect(schema(note).required).toEqual(["title", "why", "points"]);
+    const card = {
+      title: "Calmer title",
+      why: "A calmer title, so the price reads first.",
+      points: ["Smaller", "Grey"],
+    };
+    expect((await note.call(card, signal)).text).toBe("Noted take 1: Calmer title. It shows once take 1 has a write.");
   });
 
   it("runs no workspace method after the signal aborts", async () => {

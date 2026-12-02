@@ -28,6 +28,7 @@ import type {
   LogPayloads,
   LogType,
   OnsiteCore,
+  OptionResponse,
   PageContext,
   ResolveRequest,
   RunId,
@@ -39,10 +40,11 @@ import type {
 import { MAX_QUEUE, MAX_TAKES, TIME_PER_TAKE_MS } from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
 import { buildChanges, buildDiff } from "./export/changes.ts";
-import { fileStat } from "./export/diff.ts";
+import { changedLines, fileStat } from "./export/diff.ts";
 import { buildExport } from "./export/export.ts";
 import { Fold, parseStamp, STOPPED_REASON, takeReady } from "./fold.ts";
 import { Log } from "./log.ts";
+import { checkValue, stripMarks, writeOption } from "./options.ts";
 import { readPrefs, writePrefs } from "./prefs.ts";
 import { deletePreset, listPresets, savePreset } from "./presets.ts";
 import { createScope } from "./scope.ts";
@@ -582,6 +584,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       if (baseView) {
         ask.baseNo = baseView.no;
         if (baseView.note) ask.baseNote = baseView.note;
+        if (baseView.card) ask.baseCard = baseView.card;
+        if (baseView.options?.length) ask.baseOptions = baseView.options.map((o) => ({ ...o }));
       }
       const tools: Tool[] = opts.makeTools(ws, skillReader(skills));
       // Each take the ask wants adds TIME_PER_TAKE_MS to the run's limit.
@@ -762,7 +766,9 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       if (cur !== f.before) {
         throw new OnsiteError("moved", `${f.path} changed on disk after this take was made`);
       }
-      if (cur !== f.after) plan.push({ path: f.path, before: cur, after: f.after });
+      // The disk gets the chosen values without the options' markers (T-030).
+      const after = f.after === null ? null : stripMarks(f.after);
+      if (cur !== after) plan.push({ path: f.path, before: cur, after });
     }
     // The keep answers the ask of the kept take, and the asks of the
     // takes it refined: their other takes go aside. Other asks keep
@@ -1073,6 +1079,36 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     on(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+
+    async setOption(req) {
+      if (!isObject(req) || typeof req.take !== "string" || typeof req.option !== "string") {
+        bad("an option needs a take and an option id");
+      }
+      return serial(async (): Promise<OptionResponse> => {
+        await settle();
+        const t = openTake(req.take);
+        const view = fold.take(t.id)!.view;
+        const o = view.options?.find((x) => x.id === req.option);
+        if (!o) throw new OnsiteError("not_found", `take ${view.no} has no option ${req.option}`);
+        const value = checkValue(o, req.value);
+        // The person's write: the take's file with the new value, logged as
+        // tuned, not as the agent's write. A take of the run that works
+        // takes it between two tool calls, so the agent's next write keeps it.
+        const write = () => {
+          const f = fold.take(t.id)?.take.files.find((x) => x.path === o.path);
+          if (!f || f.after === null) throw new OnsiteError("not_found", `the take no longer holds ${o.path}`);
+          const content = writeOption(f.after, o, value);
+          const lines = changedLines(f.after, content);
+          append("tuned", { take: t.id, option: o.id, value, path: o.path, content });
+          emit({ type: "wrote", take: t.id, path: o.path, from: lines.from, to: lines.to, by: "person" });
+          return { path: o.path, content };
+        };
+        const a = working();
+        if (a?.ws && view.of === a.run) await a.ws.adopt(view.no, write);
+        else write();
+        return { value, path: o.path };
+      });
     },
 
     async close() {

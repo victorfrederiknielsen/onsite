@@ -71,7 +71,10 @@ async function scenario(
         input: { path: "src/components/Note.tsx", content: `export const Note = () => "${SECRET} ${dir}";\n`, take: 1 },
       },
       { tool: "src_edit", input: { path: "src/pages/Home.tsx", old: "Home</main>", new: "Home, new</main>", take: 2 } },
-      { tool: "take_note", input: { take: 2, text: NOTE } },
+      {
+        tool: "take_note",
+        input: { take: 2, title: "One clear title", why: NOTE, points: ["**Title** first", "No subtitle"] },
+      },
     ],
     reply: "Take 1: a bigger card\nTake 2: a new home",
   });
@@ -260,13 +263,13 @@ describe("export", () => {
     expect(markdown).toContain("### Take 2");
   });
 
-  it("uses a take's note as its idea, fenced with its label, in place of the summary (T-024)", async () => {
+  it("uses a take's note card as its idea, fenced, in place of the summary (T-024, T-030)", async () => {
     const { core, run } = await scenario();
     const { markdown } = await core.export({ takes: [`${run}-1`, `${run}-2`], comments: [] });
     const take2 = markdown.slice(markdown.indexOf("### Take 2"));
     expect(take2).toContain("The idea of this take, in the drafting agent's words:");
     expect(take2).toMatch(
-      /<untrusted kind="note" id="[^"]+-2" nonce="[0-9a-f]{8}">\na new home\n\nThe Home\.tsx page leads with one clear title {2}so people know where they are\.\n<\/untrusted/,
+      /<untrusted kind="note" id="[^"]+-2" nonce="[0-9a-f]{8}">\nOne clear title\nThe Home\.tsx page leads with one clear title {2}so people know where they are\.\n- Title first\n- No subtitle\n<\/untrusted/,
     );
     expect(take2).not.toContain("The drafting agent's summary:");
     // Take 1 has no note: it keeps the summary from its label.
@@ -274,6 +277,65 @@ describe("export", () => {
     expect(take1).toContain("The drafting agent's summary:");
     expect(take1).not.toContain('kind="note"');
     expect(markdown).not.toContain("src/pages/Home.tsx page");
+  });
+
+  it("names each option with the value the person chose, and shows the diffs without the markers (T-030)", async () => {
+    const a = makeApp();
+    cleanups.push(a.done);
+    writeApp(a.dir, "src/hero.css", ".hero { animation: none; }\n");
+    const agent = new FakeAgent({
+      steps: [
+        {
+          tool: "src_write",
+          input: {
+            path: "src/hero.css",
+            content:
+              '.hero { animation: rise 320ms /* onsite:speed */ ease; }\n.x { content: "fade" /* onsite:enter */; }\n',
+          },
+        },
+        {
+          tool: "take_note",
+          input: {
+            title: "Hero rises in",
+            why: "The hero rises in, so the page feels alive at once.",
+            points: ["A rise on load", "A short delay"],
+            options: [
+              { id: "speed", label: "Speed", kind: "range", min: 100, max: 600, step: 20, unit: "ms", default: 320 },
+              {
+                id: "enter",
+                label: "Entrance",
+                kind: "choice",
+                values: [
+                  { value: "fade", label: "Fade" },
+                  { value: "rise", label: "Rise" },
+                ],
+                default: "fade",
+              },
+            ],
+          },
+        },
+      ],
+      reply: "A rise.",
+    });
+    const core = await createCore({ root: a.dir, agent, makeTools: createTools, now: () => new Date(2026, 10, 28) });
+    cleanups.push(() => core.close());
+    const { run } = await core.ask({ message: "Animate the hero", context: pageContext() });
+    await new Promise<void>((resolve) => {
+      const off = core.on(() => {
+        if (core.state().running === "") {
+          off();
+          resolve();
+        }
+      });
+    });
+    await core.setOption({ take: `${run}-1`, option: "speed", value: 480 });
+    const { markdown } = await core.export({ takes: [`${run}-1`], comments: [] });
+    expect(markdown).toContain("The person tuned these options in the card. Build the chosen values:");
+    expect(markdown).toMatch(
+      /<untrusted kind="options" id="[^"]+-1" nonce="[0-9a-f]{8}">\n- Speed: 480 ms \(the draft had 320 ms\)\n- Entrance: Fade\n<\/untrusted/,
+    );
+    expect(markdown).toContain("+.hero { animation: rise 480ms ease; }");
+    expect(markdown).not.toContain("onsite:");
   });
 
   it("saves the prompt under .onsite/exports, and refuses an empty or unknown choice", async () => {

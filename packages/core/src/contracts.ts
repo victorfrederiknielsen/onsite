@@ -38,10 +38,17 @@ export const MAX_FILE = 256 * 1024;
 export const CALLS_PER_TAKE = 40;
 /** The time a run may take for each take it asks for, in milliseconds: a run of n takes ends after n × this. */
 export const TIME_PER_TAKE_MS = 10 * 60 * 1000;
-/** The shortest note of a take, in characters, after the check cleans it (T-024). */
-export const NOTE_MIN = 60;
-/** The longest note of a take, in characters, after the check cleans it (T-024). */
-export const NOTE_MAX = 320;
+/** The longest title of a take's note card, in characters (T-030). */
+export const NOTE_TITLE_MAX = 60;
+/** The longest "why" line of a take's note card, in characters (T-030). */
+export const NOTE_WHY_MAX = 160;
+/** The longest point of a take's note card, in characters (T-030). */
+export const NOTE_POINT_MAX = 100;
+/** The fewest and the most points of a take's note card (T-030). */
+export const NOTE_POINTS_MIN = 2;
+export const NOTE_POINTS_MAX = 4;
+/** The most options of one take (T-030). */
+export const MAX_OPTIONS = 4;
 /**
  * The mark in the name of a temporary file of an atomic write:
  * `<dir>/.<name>.onsite-tmp-<random>`, renamed over `<dir>/<name>`. The
@@ -156,6 +163,45 @@ export interface Take {
 
 export type TakeState = "open" | "kept" | "skipped" | "aside";
 
+/**
+ * The note card of a take (T-030): the idea in a few plain words, for a
+ * designer. The take_note tool checked and cleaned each field. Agent text:
+ * show it as text only. A point may hold `**bold**` for a lead word.
+ */
+export interface NoteCard {
+  /** A short name for the idea, at most NOTE_TITLE_MAX characters. */
+  title: string;
+  /** One sentence on why it helps, at most NOTE_WHY_MAX characters. */
+  why: string;
+  /** NOTE_POINTS_MIN to NOTE_POINTS_MAX short points on what changed. */
+  points: string[];
+}
+
+/** One value of a choice option: the text in the code, and its name in the card. */
+export interface ChoiceValue {
+  value: string;
+  label: string;
+}
+
+/**
+ * An option of a take (T-030, ADR 0012): one value in the take's own files
+ * that the person can move from the card. The value sits right before a
+ * marker comment, `/* onsite:<id> *\/`. A choice has 2 to 4 labelled
+ * values; a range has a min, a max, a step and a unit.
+ */
+export type OptionSpec =
+  | { id: string; label: string; kind: "choice"; values: ChoiceValue[]; default: string }
+  | { id: string; label: string; kind: "range"; min: number; max: number; step: number; unit: string; default: number };
+
+/** The value of an option: a choice's value, or a range's number. */
+export type OptionValue = string | number;
+
+/** An option of a take, with the file that holds its marker. */
+export type TakeOption = OptionSpec & { path: string };
+
+/** An option as the overlay shows it: with the value in the take's file now. */
+export type OptionView = TakeOption & { value: OptionValue };
+
 /** Lines added and removed in one file, as the overlay shows them. */
 export interface FileStat {
   path: string;
@@ -221,7 +267,30 @@ export interface LogPayloads {
    * for the same take replaces it. A note may come before the take's
    * first write; it applies once the take exists.
    */
-  noted: { run: RunId; take: TakeId; n: number; text: string };
+  noted: {
+    run: RunId;
+    take: TakeId;
+    n: number;
+    /** The plain note: since T-030, the card's why line. */
+    text: string;
+    /** The note card (T-030). Absent in a log before T-030. */
+    card?: NoteCard;
+    /** The take's options (T-030). A later note replaces them too. */
+    options?: TakeOption[];
+  };
+  /**
+   * The person moved an option in the card (T-030): Onsite rewrote the
+   * option's value in the take's file. The write is the person's, not the
+   * agent's: it adds no step to the run.
+   */
+  tuned: {
+    take: TakeId;
+    option: string;
+    value: OptionValue;
+    path: string;
+    /** The take's whole file after the write. */
+    content: string;
+  };
   /** The end of a run that ran to its end or was stopped. */
   took: {
     id: RunId;
@@ -372,6 +441,13 @@ export interface TakeView {
    * is covered.
    */
   covered?: Array<{ path: string; by: TakeId }>;
+  /**
+   * The note card (T-030). Absent for a note from a log before T-030: the
+   * overlay shows `note` as one paragraph, with the label as the title.
+   */
+  card?: NoteCard;
+  /** The take's options, with their values now (T-030). Absent when the take has none. */
+  options?: OptionView[];
 }
 
 /** One comment as the overlay shows it. */
@@ -488,6 +564,21 @@ export interface ChangeResponse {
   files: FileStat[];
   /** Set when a file on disk was not as the take found it, or a file was left as it was. */
   note?: string;
+}
+
+/** Moves an option of an open take (T-030): Onsite rewrites its value in the take's file. */
+export interface OptionRequest {
+  take: TakeId;
+  /** The option's id. */
+  option: string;
+  /** One of a choice's values, or a number in a range's bounds; a range rounds it to its step. */
+  value: OptionValue;
+}
+export interface OptionResponse {
+  /** The value as written. */
+  value: OptionValue;
+  /** The file that holds the option. */
+  path: string;
 }
 
 export interface UndoRequest {
@@ -709,6 +800,8 @@ export interface Routes {
   "GET presets": { req: Record<string, never>; res: { presets: Preset[] } };
   "POST preset": { req: PresetRequest; res: Preset };
   "POST delete-preset": { req: { id: string }; res: Record<string, never> };
+  /** Moves an option of a take: the person's write (T-030). */
+  "POST option": { req: OptionRequest; res: OptionResponse };
 }
 export type RouteKey = keyof Routes;
 
@@ -768,6 +861,15 @@ export interface Scope {
   rulesFor(files: readonly string[]): Promise<string[]>;
 }
 
+/** What the agent gives take_note (T-030). The core checks each field: the types are not trusted. */
+export interface NoteInput {
+  title: unknown;
+  why: unknown;
+  points: unknown;
+  /** 0 to MAX_OPTIONS options (OptionSpec). */
+  options?: unknown;
+}
+
 /**
  * The file tools of one run. Core implements it; the agent package wraps it
  * as SDK tools. Writes go into a take, never to disk, and each write is
@@ -790,12 +892,14 @@ export interface Workspace {
   /** Replace one exact piece of a file in take n. `old` must occur exactly once. */
   edit(path: string, old: string, replacement: string, take: number): Promise<Write>;
   /**
-   * Notes take n's idea (T-024). The text is checked and cleaned: NOTE_MIN
-   * to NOTE_MAX characters, no code block, each path shortened to its last
-   * part. A refusal throws an OnsiteError with a reason for the agent.
-   * Returns the text as logged. A later note for the take replaces it.
+   * Notes take n's idea as a card, with the take's options (T-024, T-030).
+   * Each field is checked and cleaned: no code block, each path shortened
+   * to its last part, each length in its limits. Each option's marker must
+   * be in one of the take's files, right after its default value. A
+   * refusal throws an OnsiteError with a reason for the agent. Returns the
+   * card and the options as logged. A later note for the take replaces both.
    */
-  note(take: number, text: string): Promise<string>;
+  note(take: number, input: NoteInput): Promise<{ card: NoteCard; options: TakeOption[] }>;
   /** The takes as they are now, also while the run works. */
   takes(): Take[];
 }
@@ -847,6 +951,10 @@ export interface AgentAsk {
    * the base. Set only with designBase; empty when none is installed.
    */
   designPackages?: string[];
+  /** The base take's note card, when it has one (T-030). Agent text: fence it in the prompt. */
+  baseCard?: NoteCard;
+  /** The base take's options, with their values now (T-030). The agent keeps their markers. */
+  baseOptions?: OptionView[];
 }
 
 export type AgentEvent = { type: "text"; text: string };
@@ -883,8 +991,12 @@ export type CoreEvent =
   /** After every logged event. */
   | { type: "state"; state: ThreadState }
   | { type: "text"; run: RunId; text: string }
-  /** A write landed in a take (logged). The plugin re-serves it when it is the shown take. */
-  | { type: "wrote"; take: TakeId; path: string; from: number; to: number }
+  /**
+   * A write landed in a take (logged). The plugin re-serves it when it is
+   * the shown take. `by: "person"`: the person moved an option (T-030), so
+   * nothing flashes.
+   */
+  | { type: "wrote"; take: TakeId; path: string; from: number; to: number; by?: "person" }
   /**
    * A keep, an undo or a recovery starts to write these files to disk
    * (root-relative paths). The plugin holds the watcher's updates for them
@@ -987,6 +1099,11 @@ export interface OnsiteCore {
   deletePreset(id: string): Promise<void>;
   on(listener: (e: CoreEvent) => void): () => void;
   close(): Promise<void>;
+  /**
+   * Moves an option of an open take (T-030): rewrites its value in the
+   * take's file and logs the write as the person's. No agent call.
+   */
+  setOption(req: OptionRequest): Promise<OptionResponse>;
 }
 
 /** The plugin's options, in the app's own vite.config.ts: `onsite({ src: ["src"] })`. */

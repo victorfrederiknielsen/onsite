@@ -102,6 +102,11 @@ const checks: Partial<Record<RouteKey, (o: Record<string, unknown>) => void>> = 
     if (o.count !== undefined && typeof o.count !== "number") throw bad("count must be a number.");
   },
   "POST delete-preset": (o) => str(o, "id"),
+  "POST option": (o) => {
+    str(o, "take");
+    str(o, "option");
+    if (typeof o.value !== "string" && typeof o.value !== "number") throw bad("value must be a string or a number.");
+  },
 };
 
 /** The route key of a path under ROUTE_PREFIX, such as "GET state", or "" when the path is not a route. */

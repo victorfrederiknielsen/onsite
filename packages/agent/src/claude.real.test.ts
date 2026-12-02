@@ -2,7 +2,7 @@
 // ONSITE_REAL_AGENT=1, with the developer's Claude login or
 // ANTHROPIC_API_KEY. Set ONSITE_MODEL to pick a model.
 
-import { type AgentAsk, OnsiteError, type PageContext, type Workspace } from "@onsite/core";
+import { type AgentAsk, cleanCard, cleanOptions, OnsiteError, type PageContext, type Workspace } from "@onsite/core";
 import { describe, expect, it } from "vitest";
 import { createClaudeAgent } from "./claude.ts";
 import { createTools } from "./tools.ts";
@@ -32,7 +32,13 @@ function memoryWorkspace(disk: Record<string, string>) {
       if (cur.split(old).length !== 2) throw new OnsiteError("bad_request", "old must occur exactly once.");
       return put(path, cur.replace(old, replacement));
     },
-    note: async (_take, text) => text,
+    note: async (_take, input) => ({
+      card: cleanCard(input),
+      options: cleanOptions(
+        input.options,
+        [...take].map(([path, content]) => ({ path, content })),
+      ),
+    }),
     takes: () => [],
   };
   return { ws, take };

@@ -39,7 +39,7 @@ describe.skipIf(!chrome)("the note of a take (real Chrome, fake agent)", () => {
     app.script({
       steps: [
         { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Add a customer</h1>" } },
-        { tool: "take_note", input: { text: NOTE } },
+        { tool: "take_note", input: { title: "Friendlier heading", why: NOTE, points: ["New heading", "Same form"] } },
       ],
       reply: "Made the heading friendlier.",
     });
