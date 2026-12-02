@@ -1,0 +1,226 @@
+<title>Toast from the logo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a motion mock for the person who builds Onsite
+   IDEA the overlay's own dock on a small app screen, four times, each playing one way for the toast to leave the logo
+   PICTURE four live stages in a grid, all playing in step, with shared controls above
+   COLOUR Graphite tokens from styles.ts: panel grey, ink, the orange mark; page white or near-black
+   TYPE Inter throughout, as the overlay
+   LAYOUT laptop: title and controls on one band, a 2×2 grid of stages, notes under each; phone: one column */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111214);--ink:light-dark(#17181b,#eceae6);--mute:light-dark(#5e5c58,#a3a09a);--line:light-dark(#deddda,#2e2f34);--soft:light-dark(#f4f3f1,#1a1b1e);--acc:light-dark(#9a4f0b,#f2a65e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;margin:0;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,3.6vw,40px);line-height:1.08;letter-spacing:-.02em;margin:0}
+.lead{margin:10px 0 0;max-width:64ch;color:var(--mute)}
+.ctl{display:flex;flex-wrap:wrap;gap:14px 22px;margin-top:22px;align-items:center}
+.ctl label{font-size:13px;color:var(--mute);margin-right:8px}
+.seg{display:inline-flex;padding:3px;gap:2px;border-radius:9px;background:var(--soft);border:1px solid var(--line)}
+.seg button{border:0;background:transparent;color:var(--mute);font:500 13px/1 Inter,sans-serif;padding:8px 11px;border-radius:6px;cursor:pointer;min-height:34px}
+.seg button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.play{border:0;border-radius:9px;background:var(--ink);color:var(--bg);font:600 13px/1 Inter,sans-serif;padding:11px 16px;cursor:pointer;min-height:40px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.card h2{font-size:17px;margin:12px 0 2px;letter-spacing:-.01em}
+.card p{margin:0;font-size:14px;color:var(--mute)}
+.card .t{font-size:12.5px;color:var(--acc);font-variant-numeric:tabular-nums;margin-top:4px}
+.pick{float:right;font:500 12px/1 Inter,sans-serif;border:1px solid var(--line);background:transparent;color:var(--mute);border-radius:6px;padding:6px 9px;cursor:pointer}
+.pick[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+/* The stage: a small app screen with the overlay's tokens */
+.stage{--os-panel:#f7f7f6;--os-ink:#17181b;--os-muted:#5e5c58;--os-line:#deddda;--os-mark:#c96a10;--os-acc-text:#9a4f0b;--os-hover:rgba(0,0,0,.05);--os-shadow:0 18px 44px rgba(17,18,20,.18);--app:#f3f2ef;--app-card:#fff;--app-side:#2c5a4a;--app-line:#e6e4df;
+  position:relative;height:300px;border-radius:12px;overflow:hidden;background:var(--app);border:1px solid var(--line);font:13px/1.4 Inter,sans-serif}
+.stage.dark{--os-panel:#17181b;--os-ink:#eceae6;--os-muted:#a3a09a;--os-line:#2e2f34;--os-mark:#f2a65e;--os-acc-text:#f2a65e;--os-hover:rgba(255,255,255,.06);--os-shadow:0 18px 44px rgba(0,0,0,.6);--app:#1d1f22;--app-card:#26282c;--app-side:#16322a;--app-line:#33363b}
+.app{position:absolute;inset:0;display:grid;grid-template-columns:22% 1fr}
+.side{background:var(--app-side)}
+.main{padding:18px;display:grid;grid-template-rows:auto auto 1fr;gap:12px}
+.bar{height:12px;width:42%;border-radius:6px;background:var(--app-line)}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.kpi,.tbl{background:var(--app-card);border:1px solid var(--app-line);border-radius:8px}
+.kpi{height:58px}
+.dock{position:absolute;width:48px;height:48px;border-radius:50%;border:1px solid var(--os-line);background:var(--os-panel);box-shadow:var(--os-shadow);display:grid;place-items:center;z-index:2}
+.toast{position:absolute;display:flex;align-items:center;gap:12px;white-space:nowrap;max-width:calc(100% - 96px);padding:9px 9px 9px 14px;border-radius:10px;background:var(--os-panel);border:1px solid var(--os-line);color:var(--os-ink);box-shadow:var(--os-shadow);z-index:3}
+.toast.plain{padding-right:14px}
+.toast span{overflow:hidden;text-overflow:ellipsis}
+.toast b{font-weight:500;color:var(--os-acc-text);padding:6px 9px;border-radius:7px;flex:0 0 auto}
+.toast.err span::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#c0262d;margin-right:8px;vertical-align:1px}
+.toast.bubble::after{content:"";position:absolute;width:12px;height:12px;background:var(--os-panel);border:1px solid var(--os-line);transform:rotate(45deg)}
+.pill{position:absolute;height:48px;border-radius:24px;background:var(--os-panel);border:1px solid var(--os-line);box-shadow:var(--os-shadow);display:flex;align-items:center;overflow:hidden;z-index:3;color:var(--os-ink)}
+.pill .logo{flex:0 0 46px;height:46px;display:grid;place-items:center}
+.pill .body{display:flex;align-items:center;gap:10px;white-space:nowrap;padding:0 6px}
+.pill .body span{overflow:hidden;text-overflow:ellipsis}
+.pill .body b{font-weight:500;color:var(--os-acc-text);padding:6px 9px;border-radius:7px}
+.notes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;border-top:1px solid var(--line)}
+.notes h2{font-size:19px;margin:0 0 8px}
+.notes ul{margin:0;padding-left:1.1em;display:grid;gap:6px;color:var(--mute)}
+@media(max-width:820px){.grid,.notes{grid-template-columns:minmax(0,1fr)}.stage{height:260px}}
+@media(prefers-reduced-motion:reduce){.note-rm{display:block}}
+.note-rm{display:none;font-size:13px;color:var(--acc);margin-top:10px}
+</style>
+
+<header class="band">
+  <div class="wrap">
+    <h1>Toasts from the logo</h1>
+    <p class="lead">Today a toast slides up at the bottom centre, far from the dock. These three versions let it leave the dock's logo and go back into it, so the message clearly comes from Onsite. All four play in step.</p>
+    <div class="ctl">
+      <span><label>Speed</label><span class="seg" id="speed"><button data-v="1" aria-pressed="true">1×</button><button data-v=".5">½×</button><button data-v=".25">¼×</button></span></span>
+      <span><label>Dock</label><span class="seg" id="corner"><button data-v="br" aria-pressed="true">Bottom right</button><button data-v="bl">Bottom left</button><button data-v="tr">Top right</button></span></span>
+      <span><label>Message</label><span class="seg" id="msg"><button data-v="kept" aria-pressed="true">Kept + Undo</button><button data-v="queued">Queued</button><button data-v="err">Error</button></span></span>
+      <span><label>Page</label><span class="seg" id="scheme"><button data-v="light" aria-pressed="true">Light</button><button data-v="dark">Dark</button></span></span>
+      <button class="play" id="play">Play again</button>
+    </div>
+    <p class="note-rm">Your system asks for reduced motion. The mock still plays, so you can judge it; the overlay would only fade.</p>
+  </div>
+</header>
+
+<main class="band" style="padding-top:0">
+  <div class="wrap grid" id="grid"></div>
+</main>
+
+<section class="band">
+  <div class="wrap notes">
+    <div>
+      <h2>Shared rules</h2>
+      <ul>
+        <li>One toast at a time, for 4 s, as today. The mock holds it for 2.5 s at 1× so the loop stays short.</li>
+        <li>The toast sits on the side of the dock away from the screen's edge, so it never leaves the viewport.</li>
+        <li>When the panel is open, the dock is hidden behind it: the toast comes from the panel's corner instead, or from bottom centre as today.</li>
+        <li>Reduced motion: the toast fades in and out beside the dock, with no scale or width change.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>What to pick</h2>
+      <ul>
+        <li><b>Grow</b> is the smallest change: the toast keeps its look and only its origin moves.</li>
+        <li><b>Morph</b> reads most as "the logo speaks", but the dock changes shape, which is louder.</li>
+        <li><b>Bubble</b> points at the logo with a tail; it suits short messages best.</li>
+        <li>Mark the one you like with "Pick", or tell me what to mix.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+const EASE="cubic-bezier(.2,.8,.2,1)", POP="cubic-bezier(.3,1.35,.5,1)";
+const V=[
+ {id:"today",name:"Today",what:"Bottom centre, slides up 8 px. Far from the dock.",t:"in 200 ms · out 150 ms"},
+ {id:"grow",name:"Grow from the logo",what:"The toast scales out of the dock's side, and the logo gives a small pop. It shrinks back into the dock when it goes.",t:"in 260 ms · out 180 ms"},
+ {id:"morph",name:"The dock morphs into the toast",what:"The round dock stretches into a pill with the logo at its end. The words fade in once it has room, and the pill folds back into the dock.",t:"in 320 ms · out 260 ms"},
+ {id:"bubble",name:"Bubble with a tail",what:"A speech bubble pops from the logo with a slight overshoot, its tail on the dock. The logo's dot pulses once.",t:"in 300 ms · out 160 ms"}
+];
+const MSG={kept:{text:"Kept take 2 · 3 files",undo:true},queued:{text:"Queued: make the heading bolder",undo:false},err:{text:"Onsite did not answer: timed out",undo:false,err:true}};
+const S={speed:1,corner:"br",msg:"kept",scheme:"light",pick:null};
+try{S.pick=localStorage.getItem("toastpick")}catch(e){}
+const mark=(n=26)=>`<svg width="${n}" height="${n}" viewBox="0 0 32 32" style="overflow:visible"><g fill="none" stroke="var(--os-ink)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10V4h6"/><path d="M22 4h6v6"/><path d="M28 22v6h-6"/><path d="M10 28H4v-6"/></g><circle class="dot" cx="16" cy="16" r="4.5" fill="var(--os-mark)"/></svg>`;
+const grid=document.getElementById("grid");
+grid.innerHTML=V.map(v=>`<div class="card"><div class="stage" data-v="${v.id}"><div class="app"><div class="side"></div><div class="main"><div class="bar"></div><div class="kpis"><div class="kpi"></div><div class="kpi"></div><div class="kpi"></div></div><div class="tbl"></div></div></div><div class="dock">${mark()}</div></div><button class="pick" data-pick="${v.id}" aria-pressed="false">Pick</button><h2>${v.name}</h2><p>${v.what}</p><div class="t">${v.t}</div></div>`).join("");
+const G=20, D=48;
+const ms=x=>x/S.speed;
+const wait=t=>new Promise(r=>setTimeout(r,t));
+function seat(st){
+  const dock=st.querySelector(".dock"), c=S.corner;
+  dock.style.cssText="";
+  dock.style[c[0]==="b"?"bottom":"top"]=G+"px";
+  dock.style[c[1]==="r"?"right":"left"]=G+"px";
+}
+function toastEl(cls){
+  const m=MSG[S.msg], el=document.createElement("div");
+  el.className=`toast ${cls}${m.undo?"":" plain"}${m.err?" err":""}`;
+  el.innerHTML=`<span>${m.text}</span>${m.undo?"<b>Undo</b>":""}`;
+  return el;
+}
+async function today(st){
+  const el=toastEl(""); st.append(el);
+  el.style.left="50%"; el.style[S.corner[0]==="b"?"bottom":"top"]="18px";
+  const y=S.corner[0]==="b"?8:-8;
+  await el.animate([{opacity:0,transform:`translate(-50%,${y}px)`},{opacity:1,transform:"translate(-50%,0)"}],{duration:ms(200),easing:EASE,fill:"both"}).finished;
+  await wait(ms(2500));
+  await el.animate([{opacity:1},{opacity:0}],{duration:ms(150),easing:EASE,fill:"both"}).finished;
+  el.remove();
+}
+function beside(el){
+  const c=S.corner, side=c[1]==="r"?"right":"left";
+  el.style[side]=(G+D+10)+"px";
+  el.style[c[0]==="b"?"bottom":"top"]=(G+2)+"px";
+  return side;
+}
+async function grow(st){
+  const el=toastEl(""); st.append(el);
+  const side=beside(el), dx=side==="right"?36:-36;
+  el.style.transformOrigin=`${side} center`;
+  st.querySelector(".dock").animate([{transform:"scale(1)"},{transform:"scale(1.1)"},{transform:"scale(1)"}],{duration:ms(300),easing:EASE});
+  await el.animate([{opacity:0,transform:`translateX(${dx}px) scale(.3)`},{opacity:1,transform:"none"}],{duration:ms(260),easing:EASE,fill:"both"}).finished;
+  await wait(ms(2500));
+  await el.animate([{opacity:1,transform:"none"},{opacity:0,transform:`translateX(${dx}px) scale(.3)`}],{duration:ms(180),easing:"cubic-bezier(.4,0,.8,.4)",fill:"both"}).finished;
+  el.remove();
+}
+async function morph(st){
+  const c=S.corner, m=MSG[S.msg], dock=st.querySelector(".dock");
+  const pill=document.createElement("div"); pill.className="pill";
+  const side=c[1]==="r"?"right":"left";
+  pill.style[side]=G+"px"; pill.style[c[0]==="b"?"bottom":"top"]=G+"px";
+  pill.style.flexDirection=side==="right"?"row-reverse":"row";
+  pill.innerHTML=`<div class="logo">${mark()}</div><div class="body" style="padding-${side==="right"?"left":"right"}:16px"><span>${m.err?'<i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#c0262d;margin-right:8px"></i>':""}${m.text}</span>${m.undo?"<b>Undo</b>":""}</div>`;
+  pill.style.visibility="hidden"; st.append(pill);
+  const full=Math.min(pill.scrollWidth+4, st.clientWidth-2*G);
+  pill.style.width=D+"px"; pill.style.visibility="";
+  const body=pill.querySelector(".body"); body.style.opacity=0;
+  dock.style.visibility="hidden";
+  const w=pill.animate([{width:D+"px"},{width:full+"px"}],{duration:ms(260),easing:EASE,fill:"both"});
+  await wait(ms(120));
+  body.animate([{opacity:0},{opacity:1}],{duration:ms(200),easing:EASE,fill:"both"});
+  await w.finished; await wait(ms(2500));
+  await body.animate([{opacity:1},{opacity:0}],{duration:ms(100),easing:EASE,fill:"both"}).finished;
+  await pill.animate([{width:full+"px"},{width:D+"px"}],{duration:ms(220),easing:EASE,fill:"both"}).finished;
+  dock.style.visibility=""; pill.remove();
+}
+async function bubble(st){
+  const c=S.corner, el=toastEl("bubble"); st.append(el);
+  const side=c[1]==="r"?"right":"left", vert=c[0]==="b"?"bottom":"top";
+  el.style[side]=G+"px"; el.style[vert]=(G+D+12)+"px";
+  const tail=document.createElement("style");
+  const tv=vert==="bottom"?"bottom:-7px;border-top:0;border-left:0":"top:-7px;border-bottom:0;border-right:0";
+  tail.textContent=`.stage[data-v=bubble] .toast.bubble::after{${side}:${D/2-6}px;${tv}}`;
+  el.append(tail);
+  el.style.transformOrigin=`${side==="right"?`calc(100% - ${D/2}px)`:`${D/2}px`} ${vert==="bottom"?"100%":"0"}`;
+  const dot=st.querySelector(".dock .dot");
+  dot.style.transformBox="fill-box"; dot.style.transformOrigin="center";
+  dot.animate([{transform:"scale(1)"},{transform:"scale(1.55)"},{transform:"scale(1)"}],{duration:ms(420),easing:EASE});
+  await el.animate([{opacity:0,transform:"scale(.4)"},{opacity:1,transform:"scale(1)"}],{duration:ms(300),easing:POP,fill:"both"}).finished;
+  await wait(ms(2500));
+  await el.animate([{opacity:1,transform:"scale(1)"},{opacity:0,transform:"scale(.6)"}],{duration:ms(160),easing:EASE,fill:"both"}).finished;
+  el.remove();
+}
+const RUN={today,grow,morph,bubble};
+let gen=0;
+async function playAll(){
+  const g=++gen;
+  document.querySelectorAll(".stage").forEach(st=>{
+    st.getAnimations({subtree:true}).forEach(a=>a.cancel());
+    st.querySelectorAll(".toast,.pill").forEach(e=>e.remove());
+    st.classList.toggle("dark",S.scheme==="dark");
+    seat(st); st.querySelector(".dock").style.visibility="";
+  });
+  await wait(250);
+  if(g!==gen)return;
+  await Promise.all([...document.querySelectorAll(".stage")].map(st=>RUN[st.dataset.v](st).catch(()=>{})));
+  if(g===gen){await wait(ms(700)); if(g===gen) playAll();}
+}
+function seg(id,key){
+  document.getElementById(id).addEventListener("click",e=>{
+    const b=e.target.closest("button"); if(!b)return;
+    S[key]=isNaN(+b.dataset.v)?b.dataset.v:+b.dataset.v;
+    b.parentNode.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
+    playAll();
+  });
+}
+seg("speed","speed");seg("corner","corner");seg("msg","msg");seg("scheme","scheme");
+document.getElementById("play").addEventListener("click",playAll);
+function showPick(){document.querySelectorAll(".pick").forEach(b=>{const on=b.dataset.pick===S.pick;b.setAttribute("aria-pressed",String(on));b.textContent=on?"Picked":"Pick"})}
+grid.addEventListener("click",e=>{const b=e.target.closest(".pick");if(!b)return;S.pick=S.pick===b.dataset.pick?null:b.dataset.pick;try{S.pick?localStorage.setItem("toastpick",S.pick):localStorage.removeItem("toastpick")}catch(x){}showPick()});
+showPick();
+playAll();
+}
+</script>
