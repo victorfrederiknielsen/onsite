@@ -90,6 +90,25 @@ describe("where the quick chat sits", () => {
     expect(quickSpot({ left: -40, top: 100, width: 80, height: 40 }, size, v).left).toBe(QUICK_EDGE);
   });
 
+  it("keeps off the card of a take's note when a side has room for that (T-042, B2-6)", () => {
+    const wide = { w: 1280, h: 860 };
+    const frame = { left: 516, top: 396, width: 168, height: 98 };
+    const quick = { w: 360, h: 44 };
+    // The card sits right of the element's bar and reaches down past the element.
+    const card = { left: 756, top: 348, width: 320, height: 184 };
+    expect(quickSpot(frame, quick, wide).side).toBe("below");
+    // Below and above both cover the card's refine line; right too. Left is clear.
+    expect(quickSpot(frame, quick, wide, [card])).toEqual({
+      left: 516 - QUICK_GAP - 360,
+      top: 396,
+      side: "left",
+      tabX: 0,
+    });
+    // With no clear side, the side it would take anyway.
+    const all = { left: 0, top: 0, width: 1280, height: 860 };
+    expect(quickSpot(frame, quick, wide, [all]).side).toBe("below");
+  });
+
   it("is wide enough for a row of chips, and narrower only on a narrow viewport", () => {
     expect(quickWidth(v)).toBe(QUICK_W);
     expect(QUICK_W).toBe(360);

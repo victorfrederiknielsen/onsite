@@ -54,25 +54,37 @@ export interface SpotGaps {
  * below it when there is room, as a reply sits under what it answers, else
  * above it, else outside its right or left side, lined up with its top.
  * Only when none fits does it go inside, at the bottom edge. It stays inside
- * the viewport. The question card (question.ts) sits by the same rule.
+ * the viewport. The question card (question.ts) sits by the same rule. A
+ * side that fits but covers a box in `avoid`, such as the card of a take's
+ * note, gives way to the next side that fits and covers none (T-042).
  */
 export function spotNear(
   el: Box,
   size: { w: number; h: number },
   v: Viewport,
   gaps: SpotGaps = { edge: BAR_GAP, y: BAR_GAP, x: BAR_GAP, left: el.left },
+  avoid: Box[] = [],
 ): { left: number; top: number; side: QuickSpot["side"] } {
   const { edge: e, y, x } = gaps;
   const left = Math.max(e, Math.min(gaps.left, v.w - size.w - e));
   const below = el.top + el.height + y;
-  if (below + size.h <= v.h - e) return { left, top: below, side: "below" };
   const above = el.top - y - size.h;
-  if (above >= e) return { left, top: above, side: "above" };
   const top = Math.max(e, Math.min(el.top, v.h - size.h - e));
   const outRight = el.left + el.width + x;
-  if (outRight + size.w <= v.w - e) return { left: outRight, top, side: "right" };
   const outLeft = el.left - x - size.w;
-  if (outLeft >= e) return { left: outLeft, top, side: "left" };
+  const fit = [
+    { left, top: below, side: "below" as const, fits: below + size.h <= v.h - e },
+    { left, top: above, side: "above" as const, fits: above >= e },
+    { left: outRight, top, side: "right" as const, fits: outRight + size.w <= v.w - e },
+    { left: outLeft, top, side: "left" as const, fits: outLeft >= e },
+  ].filter((s) => s.fits);
+  const clear = (s: { left: number; top: number }) =>
+    !avoid.some(
+      (a) =>
+        s.left < a.left + a.width && s.left + size.w > a.left && s.top < a.top + a.height && s.top + size.h > a.top,
+    );
+  const at = fit.find(clear) ?? fit[0];
+  if (at) return { left: at.left, top: at.top, side: at.side };
   const inside = Math.max(e, Math.min(el.top + el.height - x - size.h, v.h - size.h - e));
   return { left, top: inside, side: "inside" };
 }
@@ -85,20 +97,28 @@ export function spotNear(
  * size, or undefined when the card has no tab. Below and above, a tab docks:
  * it touches the frame and lines up with the frame's left edge. With no tab,
  * the card keeps a small gap and lines up with the frame's left edge. Beside
- * and inside, the tab stays on top and the card keeps a small gap.
+ * and inside, the tab stays on top and the card keeps a small gap. It
+ * keeps off the boxes in `avoid` when a side has room for that (T-042).
  */
 export function quickSpot(
   frame: Box,
   size: { w: number; h: number; tab?: { w: number; h: number } },
   v: Viewport,
+  avoid: Box[] = [],
 ): QuickSpot {
   const tab = size.tab;
-  const spot = spotNear(frame, size, v, {
-    edge: quickEdge(v),
-    y: tab ? 0 : QUICK_GAP,
-    x: QUICK_GAP,
-    left: tab ? frame.left - TAB_INSET : frame.left,
-  });
+  const spot = spotNear(
+    frame,
+    size,
+    v,
+    {
+      edge: quickEdge(v),
+      y: tab ? 0 : QUICK_GAP,
+      x: QUICK_GAP,
+      left: tab ? frame.left - TAB_INSET : frame.left,
+    },
+    avoid,
+  );
   if (!tab) return { ...spot, tabX: 0 };
   const docked = spot.side === "below" || spot.side === "above";
   const tabX = docked ? Math.max(TAB_INSET, Math.min(frame.left - spot.left, size.w - tab.w - TAB_INSET)) : TAB_INSET;

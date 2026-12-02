@@ -1,6 +1,17 @@
 import type { Entry, TakeView, ThreadState } from "@onsite/core";
 import { describe, expect, it } from "vitest";
-import { CARD_GAP, CARD_MIN_W, type CardRoom, cardSpot } from "./card.ts";
+import {
+  CARD_GAP,
+  CARD_HOLD,
+  CARD_MIN_W,
+  CARD_SETTLE,
+  type CardNow,
+  type CardRoom,
+  type CardSpot,
+  cardSpot,
+  keptSpot,
+  nextCardMemory,
+} from "./card.ts";
 import {
   actTake,
   anyReady,
@@ -372,6 +383,24 @@ describe("where the bar sits", () => {
     expect(tag.side).toBe("below");
     expect(tag.top).toBe(532 + 46 + BAR_GAP);
   });
+
+  it("stops at the viewport's edge over a tall element as its top scrolls off, and never jumps beside it (T-042, B5)", () => {
+    // The invoices table, 1400 px tall, in a 520 px window. The bar opened above it.
+    const short = { w: 1280, h: 520 };
+    const bar = { w: 228, h: 40 };
+    const table = (top: number) => ({ left: 264, top, width: 1008, height: 1400 });
+    expect(barSpot(table(100), bar, short, "above")).toEqual({ left: 264, top: 100 - BAR_GAP - 40, side: "above" });
+    // The page scrolls: the bar goes up with the table until it meets the edge, then it stays there.
+    const tops = [60, 56, 40, 0, -300, -800].map((t) => barSpot(table(t), bar, short, "above"));
+    expect(tops.map((s) => s.top)).toEqual([12, 8, 8, 8, 8, 8]);
+    expect(tops.every((s) => s.side === "above" && s.left === 264)).toBe(true);
+    // The table's bottom comes up: the bar leaves with it, as a sticky header does.
+    expect(barSpot(table(30 - 1400), bar, short, "above").top).toBe(30 - BAR_GAP - 40);
+    // An element that fits the viewport flips below as before (B4).
+    expect(barSpot({ left: 100, top: 30, width: 200, height: 50 }, bar, short, "above").side).toBe("below");
+    // A bar that opened below stays at the viewport's bottom edge while the table's bottom is below it.
+    expect(barSpot(table(-200), bar, short, "below")).toEqual({ left: 264, top: 520 - BAR_GAP - 40, side: "below" });
+  });
 });
 
 describe("where the bar's row sits, with its status line and expand (T-032)", () => {
@@ -712,5 +741,122 @@ describe("the card of a take's note (T-030)", () => {
     const bigBar = { left: 8, top: 8, width: 228, height: 40 };
     const far = cardSpot(big, bigBar, size, v, room([bigBar]));
     expect(inside(big, box(far))).toBe(false);
+  });
+
+  it("narrows into the strip up to the panel's edge, so it keeps its side with the chat open (T-042, A2-2)", () => {
+    // The Save button under its bar in a short window, with the panel on the right. The card opened right of the bar.
+    const short = { w: 1280, h: 620 };
+    const card = { w: 320, h: 374 };
+    const bar = { left: 285, top: 484, width: 228, height: 40 };
+    const panel = { left: 856, top: 24, width: 400, height: 560 };
+    const opened = { side: "right" as const, key: "block/block" };
+    // An option widens the button past its bar: the whole card no longer fits left of the panel.
+    const wide = { left: 285, top: 532, width: 252, height: 46 };
+    const at = cardSpot(wide, bar, card, short, room([bar], panel), { prefer: opened, heightAt: () => 418 });
+    const strip = panel.left - CARD_GAP - (285 + 252 + CARD_GAP);
+    expect(at).toEqual({
+      left: 285 + 252 + CARD_GAP,
+      top: 620 - 8 - 418,
+      side: "right",
+      width: strip,
+      key: "block/block",
+    });
+    expect(hit({ ...at, width: strip, height: 418 }, panel)).toBe(false);
+    // Without the side it opened on, the card goes above, as before: the side it keeps is what holds it.
+    expect(cardSpot(wide, bar, card, short, room([bar], panel), { heightAt: () => 418 }).side).toBe("above");
+  });
+
+  it("tries the rows past another ask's frame before it narrows over the sidebar (T-042, A2-6)", () => {
+    // The heading of ask A under its bar; the lead paragraph of ask B right under it, with B's queue tag.
+    const a = { left: 264, top: 120, width: 271, height: 41 };
+    const bar = { left: 264, top: 72, width: 228, height: 40 };
+    const b = { left: 264, top: 165, width: 974, height: 26 };
+    const tag = { left: 264, top: 199, width: 120, height: 24 };
+    const card = { w: 320, h: 184 };
+    const at = cardSpot(a, bar, card, { w: 1280, h: 860 }, room([bar, tag], null, [b]), {
+      prefer: { side: "right", key: "block/block" },
+    });
+    // Right of the heading still, just under B's paragraph: not 539 px away over the sidebar.
+    expect(at).toEqual({ left: 264 + 271 + CARD_GAP, top: 165 + 26 + CARD_GAP, side: "right", key: "block/clear" });
+    expect(hit({ ...at, width: 320, height: 184 }, b)).toBe(false);
+    // A new card goes there too.
+    expect(cardSpot(a, bar, card, { w: 1280, h: 860 }, room([bar, tag], null, [b]))).toEqual(at);
+  });
+
+  it("keeps off the quick chat (T-042, B2-6)", () => {
+    const frame = { left: 516, top: 396, width: 168, height: 98 };
+    const bar = { left: 516, top: 348, width: 228, height: 40 };
+    const quick = { left: 516, top: 500, width: 360, height: 44 };
+    const card = { w: 320, h: 184 };
+    // The card opened right of the bar, before the person selected the element again.
+    const prefer = { side: "right" as const, key: "block/block" };
+    const before = cardSpot(frame, bar, card, { w: 1280, h: 860 }, room([bar]), { prefer });
+    // The quick chat below the element covers the bottom of that spot: the card moves up on its side.
+    expect(hit({ ...before, width: 320, height: 184 }, quick)).toBe(true);
+    const at = cardSpot(frame, bar, card, { w: 1280, h: 860 }, { ...room([bar]), quick }, { prefer });
+    expect(at).toEqual({ left: before.left, top: 500 - CARD_GAP - 184, side: "right", key: "block/clear" });
+    expect(hit({ ...at, width: 320, height: 184 }, quick)).toBe(false);
+  });
+});
+
+describe("the place that the card of a take's note keeps (T-042)", () => {
+  const frame = { left: 600, top: 400, width: 160, height: 90 };
+  const right: CardSpot = { left: 772, top: 352, side: "right", key: "block/block" };
+  const left: CardSpot = { left: 268, top: 352, side: "left", key: "block/block" };
+  const now = (t: number, scrolling = false, f = frame): CardNow => ({
+    run: "r1",
+    take: "t1",
+    now: t,
+    frame: f,
+    scrolling,
+  });
+
+  it("keeps the spot it opened on, and while the page scrolls, the spot where it is now", () => {
+    const first = nextCardMemory(null, right, now(0));
+    expect(first).toEqual({ mem: expect.objectContaining({ at: right, cur: right, since: 0 }), hold: false, wait: 0 });
+    expect(keptSpot(first.mem, now(1000))).toBe(right);
+    // The panel opens on the right: the card goes left at once, and still keeps the spot it opened on.
+    const moved = nextCardMemory(first.mem, left, now(1000));
+    expect(moved.hold).toBe(false);
+    expect(moved.mem.at).toBe(right);
+    expect(keptSpot(moved.mem, now(1100))).toBe(right);
+    // While the page scrolls, the spot where it is now comes first: it does not go back right for a moment.
+    expect(keptSpot(moved.mem, now(1100, true))).toBe(left);
+    // Another take's card keeps nothing.
+    expect(keptSpot(moved.mem, { ...now(1100), take: "t2" })).toBeUndefined();
+  });
+
+  it("holds its side for a moment while the page scrolls, then changes sides once (B2-2)", () => {
+    const mem = nextCardMemory(null, left, now(0)).mem;
+    // The scroll takes the room on the left away: the card stays where it is.
+    const a = nextCardMemory(mem, right, now(1000, true));
+    expect(a).toMatchObject({ hold: true, wait: CARD_HOLD });
+    const b = nextCardMemory(a.mem, right, now(1000 + CARD_HOLD - 50, true));
+    expect(b).toMatchObject({ hold: true, wait: 50 });
+    // The room is back within the moment: it never moved.
+    const back = nextCardMemory(b.mem, left, now(1000 + CARD_HOLD - 40, true));
+    expect(back.hold).toBe(false);
+    expect(back.mem.lost).toBe(0);
+    // No room for the whole moment: it changes sides, and the new side comes first while the page scrolls.
+    const c = nextCardMemory(b.mem, right, now(1000 + CARD_HOLD, true));
+    expect(c.hold).toBe(false);
+    expect(c.mem.cur).toBe(right);
+    expect(keptSpot(c.mem, now(1400, true))).toBe(right);
+    // Without a scroll, the card does not wait.
+    expect(nextCardMemory(mem, right, now(1000)).hold).toBe(false);
+  });
+
+  it("takes a new spot when its frame changes size just after it shows, as on a take switch (A2-7)", () => {
+    // The new take's card is placed while the page still shows the old take, which is wide.
+    const wide = { ...frame, width: 791 };
+    const below: CardSpot = { left: 600, top: 502, side: "below", key: "block" };
+    const first = nextCardMemory(null, below, now(0, false, wide)).mem;
+    // The page shows the new take a frame later: the element is narrower, and the card goes right.
+    expect(keptSpot(first, now(40))).toBeUndefined();
+    const settled = nextCardMemory(first, right, now(40)).mem;
+    expect(settled.at).toBe(right);
+    expect(keptSpot(settled, now(100))).toBe(right);
+    // Later, a change of the element's size keeps the spot, as before (T-032).
+    expect(keptSpot(settled, now(CARD_SETTLE + 100, false, wide))).toBe(right);
   });
 });
