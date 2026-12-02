@@ -69,11 +69,12 @@ import {
   findMarked,
   foundAgain,
   hasLayout,
+  type ListSpot,
+  listSpot,
   PageLayer,
   stamped,
   stampedAbove,
   stampedBelow,
-  stampPlace,
 } from "./layer.ts";
 import { LogoMotion, motionFrom, workingFrom } from "./logo.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
@@ -335,8 +336,13 @@ export class Overlay {
   private holdScroll = false;
   private toastId = 0;
   private quickWas = false;
-  /** Where each selected element sat among the elements with its stamp, to find it again (T-033). */
-  private readonly pinPlace = new WeakMap<Element, number>();
+  /**
+   * Each selection: its number, the key of its outline, and where its
+   * element sits in its list, to find it again (T-033, T-041). A selection
+   * whose element is found again moves to the new element.
+   */
+  private readonly pinMarks = new WeakMap<Element, { id: number; spot: ListSpot | null }>();
+  private nextPin = 1;
   /** The quick chat hid while its text had the focus: the focus comes back with it (T-033). */
   private quickRefocus = false;
   private tipTimer = 0;
@@ -464,7 +470,7 @@ export class Overlay {
     this.question = new Question(this.shadow, viewport);
     this.iconTip = new IconTip(this.ui);
     // The quick chat sits beside its element, so it scrolls with the page too (space.ts).
-    const quickSpace = this.layer.space(this.quickBox, () => this.pins[0]);
+    const quickSpace = this.layer.space(this.quickBox, () => this.quickEl());
     this.ui.append(quickSpace, this.mover, this.hint, this.menu.el, this.extras, this.question.el, this.iconTip.el);
     this.shadow.append(this.layer.area, this.ui);
     // An entrance plays once: its class goes when it ends, so a later change to the element cannot play it again (T-031).
@@ -693,8 +699,15 @@ export class Overlay {
       clearTimeout(this.resizeTimer);
       this.resizeTimer = window.setTimeout(() => this.avoid(), RESIZE_WAIT);
     });
-    // A CSS transition moves elements with no change to the DOM: the layer follows it (T-033).
-    for (const type of ["transitionrun", "transitionend", "transitioncancel"] as const)
+    // A CSS transition or keyframe animation moves elements with no change to the DOM: the layer follows it (T-033, T-041).
+    for (const type of [
+      "transitionrun",
+      "transitionend",
+      "transitioncancel",
+      "animationstart",
+      "animationend",
+      "animationcancel",
+    ] as const)
       on(type, (e) => this.layer.follow(e), { capture: true, passive: true });
     const mo = new MutationObserver(() => this.layer.schedule());
     // The whole page, with <head>, where a CSS update lands (T-033).
@@ -764,14 +777,15 @@ export class Overlay {
    * it, and ↓ moves it back down the same way, or else to the first stamped
    * element inside it. So an element that the pointer cannot reach on its
    * own, such as a wrapper exactly the size of its child, can be selected.
-   * In a text field, the arrows need Alt, so they still move the caret.
+   * Outside Select mode, the arrows need Alt. In a text field, the arrows
+   * stay with the field, also with Alt: Alt+↑ moves the caret there (T-041).
    * Returns true when it takes the key: also at the top or the bottom, so
    * the page does not scroll.
    */
   private climb(e: KeyboardEvent): boolean {
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return false;
     if (!this.hover?.isConnected || e.metaKey || e.ctrlKey || e.shiftKey) return false;
-    if (!e.altKey && (this.mode === "idle" || this.typing())) return false;
+    if (this.typing() || (!e.altKey && this.mode === "idle")) return false;
     let next: Element | null;
     if (e.key === "ArrowUp") {
       next = stampedAbove(this.hover);
@@ -832,11 +846,13 @@ export class Overlay {
    * element goes.
    */
   togglePin(el: Element) {
-    const i = this.pins.indexOf(el);
+    // A chip drawn before its selection was found again holds the old element: it names the same selection (T-041).
+    const mark = this.pinMarks.get(el);
+    const i = this.pins.findIndex((p) => p === el || (mark !== undefined && this.pinMarks.get(p) === mark));
     if (i >= 0) this.pins.splice(i, 1);
     else {
       this.pins.push(el);
-      this.pinPlace.set(el, stampPlace(el, this.host));
+      this.pinMarks.set(el, { id: this.nextPin++, spot: listSpot(el, this.host) });
     }
     if (!this.open) {
       this.quick = this.pins.length > 0;
@@ -863,20 +879,39 @@ export class Overlay {
     this.setOpen(true);
   }
 
+  /** A selection's number and spot. A selection made with no mark, such as by a test, gets one now. */
+  private markOf(el: Element): { id: number; spot: ListSpot | null } {
+    let mark = this.pinMarks.get(el);
+    if (!mark) {
+      mark = { id: this.nextPin++, spot: listSpot(el, this.host) };
+      this.pinMarks.set(el, mark);
+    }
+    return mark;
+  }
+
   /**
-   * Finds each selected element that left the page again by its stamp
-   * (T-033): React puts a new element in its place after a write or a
-   * route change. An element that is not back stays in the selection, so
-   * the quick chat keeps it and comes back with it. True when one changed.
+   * Keeps each selection on its own element (T-033, T-041; ADR 0015). An
+   * element on the page keeps its spot up to date: its place in its list
+   * and the words around it. A selected element that left the page is
+   * found again by that spot (foundAgain): React puts a new element in its
+   * place after a write, a route change or a filter. It is found only in
+   * the same list, and never on an element that another selection has.
+   * Else it stays in the selection, gone: its outline hides, its chip
+   * stays, and it comes back when its list does. True when one changed.
    */
   private refindPins(): boolean {
     let changed = false;
+    const taken = new Set(this.pins.filter((el) => el.isConnected));
     this.pins = this.pins.map((el) => {
-      if (el.isConnected) return el;
-      const place = this.pinPlace.get(el) ?? 0;
-      const next = foundAgain(el, place, this.host);
-      if (!next || this.pins.includes(next)) return el;
-      this.pinPlace.set(next, place);
+      const mark = this.markOf(el);
+      if (el.isConnected) {
+        mark.spot = listSpot(el, this.host) ?? mark.spot;
+        return el;
+      }
+      const next = mark.spot ? foundAgain(mark.spot, this.host, taken) : null;
+      if (!next) return el;
+      taken.add(next);
+      this.pinMarks.set(next, mark);
       changed = true;
       return next;
     });
@@ -884,14 +919,30 @@ export class Overlay {
   }
 
   /**
-   * Puts the quick chat's card beside the first selected element (quick.ts).
-   * It hides while that element is gone or off screen, and comes back with
-   * it, with its text and its focus (T-033).
+   * The selected element that the quick chat sits beside: the first one
+   * that is on the page and laid out (T-041). A selection whose element is
+   * gone does not hold the quick chat away from the others.
+   */
+  private quickEl(): Element | undefined {
+    const on = this.pins.filter((el) => el.isConnected);
+    if (!hasLayout()) return on[0];
+    return on.find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 || r.height > 0;
+    });
+  }
+
+  /**
+   * Puts the quick chat's card beside the first selected element that is
+   * on the page (quick.ts, quickEl). It hides while no selected element is
+   * there, or while that element is off screen, and comes back with it,
+   * with its text and its focus (T-033).
    */
   placeQuick() {
     const card = this.quickBox.firstElementChild as HTMLElement | null;
-    if (!card) return;
-    const el = this.pins[0];
+    // A placement can come after destroy(): the overlay is off the page then.
+    if (!card || !this.host.isConnected) return;
+    const el = this.quickEl();
     const r = el?.isConnected ? el.getBoundingClientRect() : null;
     const v = viewport();
     card.style.width = `${quickWidth(v)}px`;
@@ -978,7 +1029,8 @@ export class Overlay {
         // In the composer the wait is longer, so ⌥↵ (pin as comment) does not flash it.
         const wait = this.activeInside() === this.textarea ? ALT_WAIT_TYPING : ALT_WAIT;
         this.altTimer = window.setTimeout(() => this.altDown(), wait);
-        this.hoverUnder();
+        // In a text field, Alt is part of typing, as in Alt+↑ or Alt+E: no hover flashes (T-041).
+        if (!this.typing()) this.hoverUnder();
       }
       return;
     }
@@ -1039,7 +1091,8 @@ export class Overlay {
   /**
    * Alt went down: the hover box shows at once on the stamped element under
    * the pointer, as a move of the pointer would show it (T-033). Over the
-   * overlay's own parts, nothing is hovered.
+   * overlay's own parts, nothing is hovered. While a text field has the
+   * focus, Alt does not call this: the hover waits for a move (T-041).
    */
   private hoverUnder() {
     const p = this.pointer;
@@ -2355,7 +2408,7 @@ export class Overlay {
     return {
       pageScheme: this.pageScheme,
       hover: this.hover,
-      pins: this.pins,
+      pins: this.pins.map((el) => ({ el, id: this.markOf(el).id })),
       comments: this.thread.comments,
       chosen: this.chosen,
       openComment: this.openComment,
