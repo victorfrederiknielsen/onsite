@@ -66,8 +66,15 @@ describe.skipIf(!chrome)("placement with the panel open (real Chrome, fake agent
   let browser: Browser;
   let page: Page;
   const o = (sel: string): Locator => page.locator(`${HOST} ${sel}`);
+  // A part can be in the DOM but not laid out for a frame, such as a frame's
+  // bar before its first placement: wait until it has a box.
   const box = async (l: Locator): Promise<Box> => {
-    const b = (await l.boundingBox())!;
+    let b = await l.boundingBox();
+    for (let i = 0; !b && i < 40; i++) {
+      await page.waitForTimeout(50);
+      b = await l.boundingBox();
+    }
+    if (!b) throw new Error(`no box for ${l}`);
     return { left: b.x, top: b.y, width: b.width, height: b.height };
   };
   /** Clicks an overlay part with the mouse at its center, after its entrance. */
