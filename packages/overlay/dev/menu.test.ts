@@ -159,6 +159,8 @@ describe("the menu on the Onsite button", () => {
     key("Shift", document.body);
     await until(() => o!.tab === "export");
     expect($("[data-panel] .prompt")?.textContent).not.toBe("Building the prompt…");
+    // The Export view loads its prompt again a moment later: let that end before the overlay goes.
+    await sleep(400);
   });
 
   it("opens over the open panel; Escape closes only the menu, and closing the panel closes the menu (T-035)", async () => {

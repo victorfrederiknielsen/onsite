@@ -1028,12 +1028,16 @@ function renderChips(o: Overlay): HTMLElement[] {
       h("span", null, text),
       h("button", { class: "x", type: "button", "aria-label": leave, "data-tip": leave, on: { click } }, svg(ICONS.x)),
     );
+  // Items of one list share a stamp: the key adds the element's number among the chips with that stamp.
+  const seen = new Map<string, number>();
   return [
     ...o.pins.map((el, i) => {
       const src = el.getAttribute("data-onsite-src") ?? "";
       const comp = el.getAttribute("data-onsite-comp") ?? undefined;
+      const twin = seen.get(src) ?? 0;
+      seen.set(src, twin + 1);
       return chip(
-        `p-${src}`,
+        `p-${src}-${twin}`,
         ICONS.element,
         `${i + 1} · ${comp ?? stampChip(src)}`,
         stampWhere({ src, comp }),
