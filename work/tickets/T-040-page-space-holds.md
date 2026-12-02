@@ -1,7 +1,7 @@
 ---
 id: T-040
 title: Page space never holds the page at an old height, and parts held at the edge stay still while the page scrolls
-status: next
+status: doing
 owner: agent
 adr: 0014
 ---
@@ -25,17 +25,48 @@ Probes and data: `/private/tmp/claude-502/-Users-victornielsen-Documents-onsite/
 
 ## Done when
 
-- [ ] The page spaces never hold the document larger than its content: with nothing drawn they take no size (or are sized on every layout change), so a CSS collapse with no DOM change shrinks the page as it would without Onsite. An e2e test runs the collapse with nothing drawn and checks the page height and that the screen is not blank.
-- [ ] A part held at the viewport's edge, and the bar of a gone frame, do not move on a wheel tick: in Chrome's painted frames they stay at their place in every frame (screencast check).
-- [ ] Drawings in a sticky container stay on it in the frame where it sticks or unsticks, or the overshoot is under 4 px.
-- [ ] The wheel over an overlay part with nothing to scroll scrolls the page; a part that can scroll still keeps the wheel.
-- [ ] The B1 check of T-034 still passes: outlines, bars, the card and the quick chat move with the window scroll in the same painted frame.
-- [ ] Tests in `npm run check`, offline.
+- [x] The page spaces never hold the document larger than its content: with nothing drawn they take no size (or are sized on every layout change), so a CSS collapse with no DOM change shrinks the page as it would without Onsite. An e2e test runs the collapse with nothing drawn and checks the page height and that the screen is not blank.
+- [x] A part held at the viewport's edge, and the bar of a gone frame, do not move on a wheel tick: in Chrome's painted frames they stay at their place in every frame (screencast check).
+- [x] Drawings in a sticky container stay on it in the frame where it sticks or unsticks, or the overshoot is under 4 px.
+- [x] The wheel over an overlay part with nothing to scroll scrolls the page; a part that can scroll still keeps the wheel.
+- [x] The B1 check of T-034 still passes: outlines, bars, the card and the quick chat move with the window scroll in the same painted frame.
+- [x] Tests in `npm run check`, offline.
 
 ## Notes
 
 ### What changed
 
+The choices are in ADR 0014's amendment.
+
+- **B2-1, `space.ts` `fit()` and `inUse()`:** a page space where nothing shows (no child without `hidden` or `visibility: hidden`, a lane counts by its own drawings) gets a clip box of 0 × 0. `layer.ts` has a ResizeObserver on `<html>` and `<body>`: while something shows, a size change places the drawings again in the same frame. `position()` now calls `positioned()` (the quick chat's placement) before it fits the spaces, so each space knows whether its part shows.
+- **B2-3, A2-4, A2-3, D2-6, `space.ts` `held()` and `lower()`:** a part is held when its placement, run again with every box that scrolls 1 px lower or higher, leaves it where it is. A held part takes `position: fixed` at the same viewport pixels (`stayPut`'s new `hold` set). It covers the bars and tags (`positionFrames`: `placeBar` and `clearOf` again with the boxes moved; a bar placed before counts as moved unless it is held), the card of a take's note (`positionCard`: `cardSpot` again, heights measured once and shared), the Alt labels and the version menu (`positionAlt`), the comment pins and the comment card (their clamps), the hover and flash labels (`fitTag`) and the quick chat (`placeQuick`, two lines). The bar of a gone frame (`placeGone`) is always held.
+- **B2-4, `space.ts` lanes:** `seat()` also returns the sticky container when the element is in exactly one that sticks in the viewport. `stayPut` puts the drawings of its elements in that container's lane, inside the layer's origin box. A lane's box has the place and size of the container's parent's content box; in it, a gap and a sticky box with the container's size, margins, `top` and `bottom`, at its normal place. The browser then sticks the lane's box in the same frame as the container. The normal place is read while the container does not stick; before that, the lane takes the container as the first thing in its block. After the spaces are fit, `fitLane()` puts the lane's origin box on the viewport, so the drawings are in place at rest even with a wrong guess. A lane with no drawn element goes. A moved control keeps the focus. In `draw()`, the hover box goes back to the layer only when it is not in it (it may be in a lane).
+- **B2-7, `wheel.ts` (new):** on each axis where a scroll area of the overlay has nothing to scroll, its own style sets `overscroll-behavior` to `auto`, so the wheel goes on to the page. The check runs on `pointerover` and on each `wheel` in the shadow root (one line in the overlay's constructor). `styles.ts` takes the list of areas from `SCROLL_AREAS`.
+- **B2-5:** not changed (scroll areas inside the page still move drawings one frame late).
+
+Where this touches other tickets' code: `overlay.ts` `placeQuick` (two lines and one import line for T-041), the constructor (one line), nothing in `listen()`. In `layer.ts`: `draw()` one condition for the hover box, `position()`, `positionFrames`, `placeGone`'s caller, `positionCard`'s signature, `positionAlt`, `stayPut`, `watchSizes`, `fitTag`.
+
+Probe results (round-2 probes, before → after):
+
+- B2-1, `shrink2` (accordion of 1500 px, collapse by a transition at the page's end): page height 2679 → 1179 (the same as with the overlay removed), scroll 1819 → 319 in the same frames as without Onsite. The next 100 px wheel tick: a jump of 1500 px → 100 px. With an element selected (`busy`): the same. `shrink` (keyframes): the page spaces are 0 × 0 with nothing drawn.
+- B2-3, `clamp` (100 px ticks, tall block, bar, card and quick chat at the top edge): bar 8 off and 8 missing of 33 frames → 0 of 17; card 16 off of 33 → 0 of 17; quick chat 8 off and 8 missing → 0 of 17. (Now one painted frame per tick, not two.)
+- A2-3, `q11` with `GONE=1` (40 px ticks): the gone bar at 9 viewport places in 27 frames, 40 px off in 11 → 1 place in 15 frames. The `q11` control (an ordinary bar) is the same as before.
+- B2-4, `sticky stepper 40`: outline and bar off by 39 px in 2 frames and 1 px in 2 frames of 37 → 0 of 33.
+- B2-7, `wheelover`: the quick chat's field, a short thread and the composer's text 0 px → 300 px of page scroll. The other parts as before.
+- B1, `b1` (40 px with the panel; 100 px with the quick chat): 0 off frames for the outline, the bar, the card and the quick chat, except the 2 frames where the bar changes sides at the top edge, as before T-040.
+
 ### Tests
 
+- `packages/overlay/src/space.test.ts` (+7): `held()` at an edge, beside its element, where the edge starts to hold, on a side change; `lower()`; `fit()` with nothing shown and with a part shown. The sticky test checks `seat().sticky`.
+- `packages/overlay/src/wheel.test.ts` (new, 3 tests): the axes that let the wheel through, the check on `pointerover` and `wheel`, the list of areas.
+- `test/e2e/page-space.test.ts` (new, real Chrome, 5 tests): B2-1 (the collapse with nothing drawn: page height as without Onsite, scroll at the new end, the app in the middle of the screen, spaces 0 × 0, one tick moves 100 px), B2-3 (screencast: the bar, the card and the quick chat at the top edge stay at one place in every frame), A2-3 (screencast: the gone bar), B2-4 (screencast: the outline and the bar within 4 px of their place on a block in the stepper in every frame), B2-7 (the wheel over the quick chat's field scrolls the page). `test/e2e/scroll.test.ts` (B1, B6, B12, B7/B8) passes unchanged.
+
 ### Rough edges
+
+- A part held at the edge is fixed on both axes: a horizontal window scroll moves its element, not the part, for one frame.
+- The switch between held and not held comes at a placement. On the tick that brings a part away from the edge, it is off by how far the tick went past that point.
+- A size change that neither the root nor the body shows (content in an absolutely positioned box) waits for the 500 ms safety net while something is drawn. With nothing drawn, nothing is held.
+- Lanes: only one sticky container around an element; nested ones and the quick chat of an element in a sticky container use the old choice at the placement. The lane copies the parent's content box: a grid item in a grid with more rows sticks in its grid area. A container that is stuck when first drawn is taken as the first thing in its block until it is seen not stuck. A drawing in a lane is in the lane's stacking context.
+- The first wheel tick over an area whose content changed under a still pointer can still go the old way.
+- B2-5 is not changed.
+- The probes from round 2 are flaky under load: Vite reloads the page late, and an added block is gone. The e2e test waits 1.5 s with no reload and repeats an Alt-click that did not select.
