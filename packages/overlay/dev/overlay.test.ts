@@ -3,7 +3,7 @@ import type { ThreadState, WsEventName, WsEvents } from "@onsite/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../src/client.ts";
 import { PANEL_H } from "../src/dock.ts";
-import { altKey } from "../src/dom.ts";
+import { altKey, twins } from "../src/dom.ts";
 import { Overlay } from "../src/overlay.ts";
 import { css, MOTION } from "../src/styles.ts";
 import { emptyState, FAKE_NOTES, FakeHot, FakeOnsite, fakeFetch, PAGE_STAMPS } from "./fake-server.ts";
@@ -2301,5 +2301,168 @@ describe("updates in place (T-031)", () => {
     expect($$(".altlabel")).toHaveLength(1);
     expect($(".altlabel")).not.toBe(label);
     expect($(".altlabel")?.textContent).toContain("3 versions");
+  });
+});
+
+describe("a render never turns one button into another (T-038)", () => {
+  const at = "2026-12-02T10:00:00Z";
+  const type = (text: string) => {
+    o!.textarea.value = text;
+    o!.textarea.dispatchEvent(new Event("input"));
+  };
+  const focused = () => o!.shadow.activeElement;
+  const stopped = () => fake.state.entries.some((e) => e.who === "agent" && e.stopped);
+
+  it("makes Stop and Queue new nodes after Send, and gives the focus to Queue, never to Stop", async () => {
+    mount();
+    fake.hold("after-read");
+    o!.setOpen(true);
+    // The open panel puts the focus on the textarea a moment later.
+    await until(() => focused() === o!.textarea);
+    type("Bigger heading");
+    const send = $("[data-panel] [data-send]")!;
+    send.focus();
+    send.click();
+    await until(() => fake.waitsAt("after-read") && named("[data-panel] [data-send]") === "Queue" && !o!.busy);
+    const stop = $("[data-panel] [data-stop]");
+    const queue = $("[data-panel] [data-send]");
+    expect(send.isConnected).toBe(false);
+    expect(stop).not.toBeNull();
+    expect(stop).not.toBe(send);
+    expect(queue).not.toBe(send);
+    expect(queue?.dataset.key).toBe("queue");
+    expect(focused()).toBe(queue);
+    // One more Enter or Space presses Queue: with no draft it cannot act, and the run goes on.
+    (focused() as HTMLElement).click();
+    await sleep(30);
+    expect(o!.thread.running).not.toBe("");
+    expect(stopped()).toBe(false);
+  });
+
+  it("keeps the focus on Queue when a queued ask starts, and gives a Stop with the focus to the textarea", async () => {
+    mount();
+    fake.hold("after-read");
+    o!.setOpen(true);
+    type("one");
+    await o!.send();
+    await until(() => fake.waitsAt("after-read"));
+    const first = o!.thread.running;
+    type("two");
+    const queue = $("[data-panel] [data-send]")!;
+    queue.focus();
+    queue.click();
+    await until(() => (o!.thread.queue?.length ?? 0) === 1 && !o!.busy);
+    expect(focused()).toBe(queue);
+    // The run ends and the queued ask starts: Queue stays, with the focus.
+    fake.release("after-read");
+    fake.hold("after-read");
+    await until(() => fake.waitsAt("after-read") && o!.thread.running !== first);
+    expect(focused()?.getAttribute("aria-label")).toBe("Queue");
+    // Stop has the focus when that run ends and the next queued ask starts: the next Stop is a new node.
+    type("three");
+    await o!.send();
+    await until(() => (o!.thread.queue?.length ?? 0) === 1 && !o!.busy);
+    const second = o!.thread.running;
+    const stop = $("[data-panel] [data-stop]")!;
+    stop.focus();
+    fake.release("after-read");
+    fake.hold("after-read");
+    await until(() => fake.waitsAt("after-read") && o!.thread.running !== second);
+    expect($("[data-panel] [data-stop]")).not.toBe(stop);
+    expect(focused()).toBe(o!.textarea);
+    expect(stopped()).toBe(false);
+  });
+
+  it("gives the focus on ✓ to the textarea when the take bar moves to another ask", async () => {
+    const s = emptyState();
+    s.entries = [
+      { id: "r1", at, who: "person", kind: "ask", text: "Bigger heading" },
+      { id: "r1", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
+      { id: "r2", at, who: "person", kind: "ask", text: "Calmer card" },
+      { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
+    ];
+    s.takes = [
+      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
+      { id: "r2-1", no: 1, of: "r2", state: "open", files: [] },
+    ];
+    s.shown = "r1-1";
+    mount(s);
+    o!.setOpen(true);
+    await until(() => $("[data-takebar]")?.getAttribute("data-takebar") === "r1");
+    const keep = $("[data-takebar] [data-frame-keep]")!;
+    keep.focus();
+    o!.stepAsk(1);
+    expect($("[data-takebar]")?.getAttribute("data-takebar")).toBe("r2");
+    expect($("[data-takebar] [data-frame-keep]")).not.toBe(keep);
+    expect(focused()).toBe(o!.textarea);
+  });
+
+  it("has no sibling controls without a key that share a tag and a first class, in any view", async () => {
+    const s = emptyState();
+    const comment = (id: string, text: string) => ({
+      id,
+      at,
+      text,
+      stamp: { src: PAGE_STAMPS.budget },
+      file: "src/components/ProjectCard.tsx",
+      line: 21,
+      take: "r1-1",
+      takeNo: 1,
+      resolved: false,
+    });
+    s.entries = [
+      {
+        id: "r1",
+        at,
+        who: "person",
+        kind: "takes",
+        text: "Two ideas",
+        steps: [{ tool: "src_read", path: "src/components/ProjectCard.tsx" }],
+      },
+      { id: "r1", at, who: "agent", kind: "takes", text: "Done.", takes: [1, 2] },
+      { id: "r2", at, who: "person", kind: "ask", text: "Bigger heading" },
+      { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
+      { id: "r3", at, who: "person", kind: "ask", text: "Works now" },
+      { id: "r4", at, who: "person", kind: "ask", text: "Waits" },
+    ];
+    s.takes = [
+      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
+      { id: "r1-2", no: 2, of: "r1", state: "open", files: [] },
+      { id: "r2-1", no: 1, of: "r2", state: "open", files: [] },
+    ];
+    s.shown = "r1-2";
+    s.running = "r3";
+    s.queue = ["r4"];
+    s.comments = [comment("m1", "Too tight"), comment("m2", "Too loud")];
+    mount(s);
+    o!.setOpen(true);
+    o!.togglePin(document.querySelector("h1")!);
+    o!.togglePin(document.querySelector(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!);
+    o!.chooseComment("m1");
+    o!.toggleSteps("r1");
+    await until(() => $("[data-takebar] .takeof") !== null && $$(".panel .chip").length === 3);
+    expect(twins($(".panel")!)).toEqual([]);
+    o!.setTab("changes");
+    await until(() => $$(".panel .group").length > 1 && $(".panel .comment") !== null);
+    o!.toggleFile("src/components/ProjectCard.tsx");
+    await o!.openDiff("src/components/ProjectCard.tsx", "r1-1");
+    await until(() => $(".panel pre.diff") !== null);
+    expect(twins($(".panel")!)).toEqual([]);
+    o!.setTab("export");
+    await until(() => $$('[aria-label="Takes to export"] button').length === 3 && $(".panel .check") !== null);
+    expect(twins($(".panel")!)).toEqual([]);
+    // The quick chat, while a run works: the heading goes out of the selection, and the chat opens on the budget.
+    o!.setOpen(false);
+    o!.togglePin(document.querySelector("h1")!);
+    await until(() => $("[data-quick] [data-stop]") !== null);
+    expect(twins($("[data-quick]")!)).toEqual([]);
+    // The versions menu of the Alt view.
+    o!.alt = "pinned";
+    o!.altMarks = { shown: "", groups: [{ takes: ["r1-1", "r1-2"], stamps: [PAGE_STAMPS.budget], selectors: [] }] };
+    o!.layer.draw();
+    $(".altlabel")!.click();
+    const versions = $('[role=menu][aria-label="Versions"]');
+    expect(versions?.querySelectorAll("[role=menuitemradio]")).toHaveLength(3);
+    expect(twins(versions!)).toEqual([]);
   });
 });

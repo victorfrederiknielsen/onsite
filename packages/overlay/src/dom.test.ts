@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
-import { h, morph, morphChildren, patch, same } from "./dom.ts";
+import { h, morph, morphChildren, patch, same, twins } from "./dom.ts";
 
 describe("update in place (morph, T-031)", () => {
   it("keeps the element and its text node, and changes only the text", () => {
@@ -111,5 +111,51 @@ describe("update in place (morph, T-031)", () => {
     live.checked = false;
     morph(live, h("input", { type: "checkbox", checked: true }));
     expect(live.checked).toBe(true);
+  });
+});
+
+describe("a render never turns one button into another (T-038)", () => {
+  const ib = (key: string | null, label: string) => h("button", { class: "ib", "data-key": key, "aria-label": label });
+
+  it("makes Stop a new node in the tools row, so the focus on Send does not go to Stop", () => {
+    const tools = h("div", { class: "tools" }, ib("takes", "Takes"), ib("pin", "Pin"), ib("send", "Send"));
+    document.body.append(tools);
+    const [takes, pin, send] = [...tools.children] as HTMLElement[];
+    send!.focus();
+    morphChildren(tools, [ib("takes", "Takes"), ib("pin", "Pin"), ib("stop-r1", "Stop"), ib("queue", "Queue")]);
+    const [, , stop, queue] = [...tools.children];
+    expect(tools.children[0]).toBe(takes);
+    expect(tools.children[1]).toBe(pin);
+    expect(send!.isConnected).toBe(false);
+    expect(stop).not.toBe(send);
+    expect(queue).not.toBe(send);
+    expect(document.activeElement).not.toBe(stop);
+    tools.remove();
+  });
+
+  it("turns Send into Stop when the buttons have no key: the bug that keys prevent", () => {
+    const tools = h("div", { class: "tools" }, ib(null, "Takes"), ib(null, "Pin"), ib(null, "Send"));
+    const send = tools.children[2];
+    morphChildren(tools, [ib(null, "Takes"), ib(null, "Pin"), ib(null, "Stop"), ib(null, "Queue")]);
+    expect(tools.children[2]).toBe(send);
+    expect(send?.getAttribute("aria-label")).toBe("Stop");
+  });
+
+  it("finds sibling controls that share a tag and a first class and have no key", () => {
+    const tools = h("div", { class: "tools" }, ib("takes", "Takes"), ib(null, "Pin"), ib(null, "Send"));
+    expect(twins(h("div", null, tools))).toEqual(["div.tools > button.ib"]);
+    // Keys, another first class, and siblings that hold no control do not count.
+    const fine = h(
+      "div",
+      null,
+      h("div", { class: "tools" }, ib("pin", "Pin"), ib("send", "Send"), h("button", { class: "grip" })),
+      h("ul", null, h("li", { class: "step" }, "Read"), h("li", { class: "step" }, "Wrote")),
+      h("span", { class: "chip", "data-key": "c-1" }, h("button", { class: "x" })),
+      h("span", { class: "chip", "data-key": "c-2" }, h("button", { class: "x" })),
+    );
+    expect(twins(fine)).toEqual([]);
+    // A sibling that holds a control counts too.
+    const chips = h("div", null, h("span", { class: "chip" }, h("button")), h("span", { class: "chip" }, h("button")));
+    expect(twins(chips)).toEqual(["div > span.chip"]);
   });
 });
