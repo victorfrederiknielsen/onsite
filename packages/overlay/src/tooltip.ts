@@ -101,13 +101,13 @@ export class IconTip {
   }
 
   /**
-   * After a render: the composer's buttons are new elements. The tooltip
-   * moves to the button that took its place (by data-tip-key), with that
-   * button's words, or hides when there is none.
+   * After a render: the button stays and its words may change, or a new
+   * button takes its place. The tooltip shows the words of the button that
+   * is there now (by data-tip-key), or hides when there is none.
    */
   refresh() {
     const a = this.at;
-    if (!a || a.isConnected) return;
+    if (!a) return;
     const next = this.current(a);
     if (next) this.show(next);
     else this.hide();

@@ -486,6 +486,13 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 
 /* The page layer: everything drawn over the app */
 .page { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+/* A drawing that hides while its element is out of view or being replaced keeps its box and goes invisible.
+   Shown again, it does not play its entrance again (T-031). */
+.page > [hidden] { visibility: hidden; }
+.page > .box[hidden], .page > .menu[hidden] { display: block !important; }
+.page > .cpin[hidden], .page > .altlabel[hidden], .page > .frametag[hidden], .page > .framefold[hidden],
+.page > .framequeue[hidden] { display: inline-flex !important; }
+.page > .framebar[hidden], .page > .tcard[hidden], .page > .popover[hidden] { display: flex !important; }
 .box { position: fixed; pointer-events: none; border-radius: 8px; }
 .hover { background: var(--os-mark-tint); box-shadow: inset 0 0 0 2px var(--os-mark); }
 /* Moving to the next element, the hover box glides there and resizes. Only then: a scroll moves it at once. */

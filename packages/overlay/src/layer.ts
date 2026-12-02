@@ -9,7 +9,7 @@ import type { AltMarks, CommentView, Marks, RunId, Scheme, TakeId, TakeView } fr
 import { COMP_ATTR, SRC_ATTR } from "@onsite/core";
 import { CARD_W, type CardActions, cardKey, cardSpot, type DrawnCard, renderTakeCard } from "./card.ts";
 import type { Box } from "./dock.ts";
-import { h, place, reducedMotion } from "./dom.ts";
+import { h, patch, place, reducedMotion } from "./dom.ts";
 import {
   actTake,
   addMarks,
@@ -183,6 +183,8 @@ interface Drawn {
   pad: number;
   /** Placement relative to the element's box, for pins and labels. */
   at?: (r: DOMRect, box: HTMLElement) => { left: number; top: number } | null;
+  /** What the drawing shows, such as "pin:3" or "frame:r1:0": the next draw keeps the drawing with the same key (T-031). */
+  key?: string;
 }
 
 export class PageLayer {
@@ -224,6 +226,21 @@ export class PageLayer {
    * the words in the refine line survive a state update.
    */
   private takeCard: DrawnCard | null = null;
+  /**
+   * The drawings of the last draw, by key, while a draw runs. The draw
+   * takes again each one that it still needs and removes the rest, so a
+   * drawing's entrance plays only when it is new (T-031).
+   */
+  private pool = new Map<string, Drawn>();
+  /**
+   * The outlines of frames whose elements are gone for a moment, as when
+   * React puts a new element in place of the frame's one. They stay on the
+   * page, hidden, and the next draw takes them again, so they do not fade in.
+   */
+  private held = new Map<string, Drawn>();
+  /** A number for each element that the layer outlines, for the keys of its drawings. */
+  private readonly ids = new WeakMap<Element, number>();
+  private nextId = 1;
 
   constructor(
     private readonly host: Element,
@@ -233,17 +250,24 @@ export class PageLayer {
     this.root = h("div", { class: "page", "data-layer": "page", "aria-live": "off" });
   }
 
-  /** Builds every lasting drawing again from the overlay's state. */
+  /**
+   * Draws every lasting drawing from the overlay's state. A drawing that
+   * the last draw made and this one needs again stays on the page and only
+   * changes where it differs (dom.ts, morph), so it does not blink and its
+   * entrance does not play again (T-031).
+   */
   draw() {
     const s = this.read();
     this.root.dataset.scheme = s.pageScheme;
     // A control of a frame's bar may have the focus: give it back after the draw.
     const active = this.root.isConnected ? (this.root.getRootNode() as ShadowRoot | Document).activeElement : null;
     const focusKey = active && this.root.contains(active) ? active.getAttribute("data-fkey") : null;
-    for (const d of this.drawn) if (d.box !== this.hoverBox) d.box.remove();
-    for (const g of this.altGroups) g.label.remove();
-    this.menu?.remove();
-    this.card?.box.remove();
+    this.pool = new Map(this.held);
+    this.held = new Map();
+    for (const d of this.drawn) if (d.box !== this.hoverBox && d.key) this.pool.set(d.key, d);
+    const labels = new Map(this.altGroups.map((g) => [g.key, g.label]));
+    const menu = this.menu;
+    const card = this.card?.box ?? null;
     this.drawn = [];
     this.altGroups = [];
     this.frames = [];
@@ -253,14 +277,15 @@ export class PageLayer {
     // The Alt view shows what every take changed: it takes the place of the frames.
     if (s.alt === "off") this.drawFrames(s);
     else {
-      this.dropCtls(new Set());
-      this.dropCard();
-      if (s.altMarks) this.drawAlt(s);
+      // The bars, the tags and the card stay, hidden, so they come back after the Alt view without their entrance.
+      for (const el of this.ctls.values()) el.hidden = true;
+      if (this.takeCard) this.takeCard.el.hidden = true;
+      if (s.altMarks) this.drawAlt(s, labels, menu);
     }
 
     s.pins.forEach((el, i) => {
       const box = h("div", { class: "box pinned" }, h("span", { class: "pinno" }, String(i + 1)));
-      this.keep({ el, box, pad: 4 });
+      this.keep(`pin:${this.idOf(el)}`, { el, box, pad: 4 });
     });
     if (s.hover && !s.pins.includes(s.hover)) {
       const src = s.hover.getAttribute(SRC_ATTR) ?? "";
@@ -286,8 +311,8 @@ export class PageLayer {
       const box = this.hoverBox ?? h("div", { class: "box hover" });
       box.replaceChildren(tag);
       // A box that is in the layer already stays where it is in it: moving it would drop the glide.
-      if (box.parentNode === this.root) this.drawn.push({ el: s.hover, box, pad: 4 });
-      else this.keep({ el: s.hover, box, pad: 4 });
+      if (box.parentNode !== this.root) this.root.append(box);
+      this.drawn.push({ el: s.hover, box, pad: 4 });
       if (moved && !reducedMotion()) {
         box.classList.add("glide");
         clearTimeout(this.glideTimer);
@@ -300,7 +325,14 @@ export class PageLayer {
       this.hoverBox = null;
       this.hoverEl = null;
     }
-    this.drawCommentPins(s);
+    this.drawCommentPins(s, card);
+    // What the last draw drew and this one did not: it goes. (The draw methods set this.menu and this.card again.)
+    for (const d of this.pool.values()) d.box.remove();
+    this.pool.clear();
+    for (const label of labels.values()) if (!this.altGroups.some((g) => g.label === label)) label.remove();
+    const now = { menu: this.menu as HTMLElement | null, card: this.card as { box: HTMLElement } | null };
+    if (menu && menu !== now.menu) menu.remove();
+    if (card && card !== now.card?.box) card.remove();
     this.position();
     if (focusKey) {
       const el = [...this.root.querySelectorAll<HTMLElement>("[data-fkey]")].find(
@@ -341,9 +373,15 @@ export class PageLayer {
       }
       const main = els[0];
       if (!main) {
-        // React may be putting a new element in place of the frame's one: the tag stays, hidden, until it is back.
+        // React may be putting a new element in place of the frame's one: the tag and the outlines stay, hidden, until it is back.
         const kept = this.ctls.get(f.run);
         if (kept) kept.hidden = true;
+        for (const [key, d] of this.pool) {
+          if (!key.startsWith(`frame:${f.run}:`)) continue;
+          this.pool.delete(key);
+          d.box.hidden = true;
+          this.held.set(key, d);
+        }
         continue;
       }
       let seen = this.seen.get(f.run);
@@ -351,14 +389,25 @@ export class PageLayer {
         seen = new WeakSet();
         this.seen.set(f.run, seen);
       }
-      for (const el of els) {
-        const kind = f.running ? "working" : f.queued ? "queued" : "done";
-        const cls = `box frame ${kind}${seen.has(el) ? "" : " fresh"}`;
-        const box = h("div", { class: cls, "data-frame": f.run });
-        if (f.running) box.style.animationDelay = delay;
+      const kind = f.running ? "working" : f.queued ? "queued" : "done";
+      els.forEach((el, i) => {
+        // By place in the frame, not by element: an element that React puts in place of another keeps its outline.
+        const key = `frame:${f.run}:${i}`;
+        const old = this.pool.get(key);
+        this.pool.delete(key);
+        let box: HTMLElement;
+        if (old) {
+          box = old.box;
+          // A new state drops the fade-in, so a frame that stops working does not fade in again.
+          if (!box.classList.contains(kind)) box.className = `box frame ${kind}`;
+        } else {
+          box = h("div", { class: `box frame ${kind}${seen.has(el) ? "" : " fresh"}`, "data-frame": f.run });
+          this.root.append(box);
+        }
+        if (f.running && !box.style.animationDelay) box.style.animationDelay = delay;
         seen.add(el);
-        this.keep({ el, box, pad: 4 });
-      }
+        this.drawn.push({ key, el, box, pad: 4 });
+      });
       const pulses = this.pulses(f);
       // A run has its bar from the ask on (T-028). A run whose bar is closed
       // shows its step while it works, and a small tag after it.
@@ -540,12 +589,31 @@ export class PageLayer {
     return false;
   }
 
-  private keep(d: Drawn) {
-    this.root.append(d.box);
-    this.drawn.push(d);
+  /**
+   * Puts a lasting drawing on the page. When the last draw drew one with
+   * the same key, that one stays and takes the new one's content (dom.ts,
+   * patch). Returns the drawing on the page.
+   */
+  private keep(key: string, d: Drawn): HTMLElement {
+    const old = this.pool.get(key);
+    this.pool.delete(key);
+    const box = patch(old?.box ?? null, d.box);
+    if (!box.isConnected) this.root.append(box);
+    this.drawn.push({ ...d, key, box });
+    return box;
   }
 
-  private drawCommentPins(s: LayerState) {
+  /** A number for an element, the same at each draw while the element lasts. */
+  private idOf(el: Element): number {
+    let id = this.ids.get(el);
+    if (id === undefined) {
+      id = this.nextId++;
+      this.ids.set(el, id);
+    }
+    return id;
+  }
+
+  private drawCommentPins(s: LayerState, lastCard: HTMLElement | null) {
     const perEl = new Map<Element, number>();
     s.comments.forEach((c, i) => {
       if (c.resolved) return;
@@ -570,17 +638,17 @@ export class PageLayer {
         },
         String(no),
       );
-      this.keep({
+      this.keep(`cpin:${c.id}`, {
         el,
         box: pin,
         pad: 0,
         at: (r) => ({ left: r.right - 36 - stack * 30, top: r.top - 12 }),
       });
-      if (s.openComment === c.id) this.drawCard(el, c, no, s);
+      if (s.openComment === c.id) this.drawCard(el, c, no, s, lastCard);
     });
   }
 
-  private drawCard(el: Element, c: CommentView, no: number, s: LayerState) {
+  private drawCard(el: Element, c: CommentView, no: number, s: LayerState, last: HTMLElement | null) {
     const chosen = s.chosen.includes(c.id);
     // Each ask numbers its takes from 1: the card names the ask when more than one ask has takes (T-020).
     const take = s.takes.find((t) => t.id === c.take);
@@ -602,11 +670,13 @@ export class PageLayer {
         h("button", { class: "btn ghost", type: "button", on: { click: () => this.act.resolve(c.id) } }, "Resolve"),
       ),
     );
-    this.root.append(box);
-    this.card = { el, box };
+    // The card of the last draw stays when it shows the same comment.
+    const kept = last?.getAttribute("aria-label") === box.getAttribute("aria-label") ? patch(last, box) : box;
+    if (!kept.isConnected) this.root.append(kept);
+    this.card = { el, box: kept };
   }
 
-  private drawAlt(s: LayerState) {
+  private drawAlt(s: LayerState, labels: ReadonlyMap<string, HTMLElement>, lastMenu: HTMLElement | null) {
     const marks = s.altMarks!;
     // One group for each set of asks: the takes of one ask share one label and one versions menu,
     // even when they changed different elements.
@@ -626,12 +696,13 @@ export class PageLayer {
       // Only the outermost changed elements: a change inside a marked element shows on that element.
       const els = found.filter((el) => !found.some((o) => o !== el && o.contains(el)));
       if (!els.length) continue;
-      for (const el of els) {
-        if (outlined.has(el)) continue;
-        outlined.add(el);
-        this.keep({ el, box: h("div", { class: "box alt" }), pad: 4 });
-      }
       const key = [...g.takes].sort().join(" ");
+      els.forEach((el, i) => {
+        if (outlined.has(el)) return;
+        outlined.add(el);
+        // By place in the group, not by element: an element that React puts in place of another keeps its outline.
+        this.keep(`alt:${key}:${i}`, { el, box: h("div", { class: "box alt" }), pad: 4 });
+      });
       const stamp = g.stamps[0];
       const what = stamp ? baseName(fileOf(stamp)) : (g.selectors[0] ?? "Styles");
       const label = h(
@@ -651,11 +722,17 @@ export class PageLayer {
         },
         `${what} · ${g.takes.length + 1} versions ▾`,
       );
-      this.root.append(label);
-      this.altGroups.push({ key, takes: g.takes, els, label });
+      // The group's label of the last draw stays, with the new content.
+      const kept = patch(labels.get(key) ?? null, label);
+      if (!kept.isConnected) this.root.append(kept);
+      this.altGroups.push({ key, takes: g.takes, els, label: kept });
     }
     const open = this.altGroups.find((g) => g.key === s.altMenu);
-    if (open) this.menu = this.root.appendChild(this.versionMenu(open.takes, s));
+    if (open) {
+      const menu = patch(lastMenu, this.versionMenu(open.takes, s));
+      if (!menu.isConnected) this.root.append(menu);
+      this.menu = menu;
+    }
   }
 
   /**
@@ -955,13 +1032,34 @@ export class PageLayer {
   }
 
   private addTemp(d: Drawn, ms: number) {
+    // React may put a new element in place of this one while the flash or the unblur plays,
+    // as a take switch does: the drawing goes on there, found by its stamp and place (T-031).
+    const stamp = d.el.getAttribute(SRC_ATTR);
+    const nth = stamp ? sameStamp(stamp).indexOf(d.el) : -1;
+    let live = true;
+    const follow = () => {
+      if (!live || !stamp) return;
+      const again = d.el.isConnected ? null : sameStamp(stamp)[nth];
+      if (again) {
+        d.el = again;
+        this.position();
+      }
+      requestAnimationFrame(follow);
+    };
+    if (nth >= 0) requestAnimationFrame(follow);
     this.root.append(d.box);
     this.temp.push(d);
     setTimeout(() => {
+      live = false;
       d.box.remove();
       this.temp = this.temp.filter((x) => x !== d);
     }, ms + 40);
   }
+}
+
+/** The page's elements with a stamp, in page order. */
+function sameStamp(stamp: string): Element[] {
+  return [...document.querySelectorAll(`[${SRC_ATTR}="${CSS.escape(stamp)}"]`)];
 }
 
 /** False in a DOM with no layout (tests): every box is zero there. */
