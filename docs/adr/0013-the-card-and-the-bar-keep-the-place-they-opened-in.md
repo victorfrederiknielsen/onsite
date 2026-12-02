@@ -1,6 +1,6 @@
 # 0013. The take card and the frame bar keep the place they opened in
 
-- **Status:** Accepted. Amends ADR 0011 (the bar's status line) and ADR 0012 (where the card sits).
+- **Status:** Accepted. Amends ADR 0011 (the bar's status line) and ADR 0012 (where the card sits). Amended by T-042 (see the end).
 - **Date:** 2026-12-02
 - **Deciders:** the lead, from the glitch hunt of 2026-12-02 (T-032). The person asked for tests that find "UI moving from one place to another".
 
@@ -41,3 +41,19 @@ The options for each:
 - While the chat is open, a bar that sits left of its element, or at the right edge of the window, ends 34 px short of its usual end: the slot of expand.
 - The card can still slide on its side when the element grows past its bar (A4): it follows the element's edge.
 - The cost weights are a guess from the glitch hunt's layouts. A new layout that puts the card in a bad spot is a test case for `cardSpot` in `frames.test.ts`.
+
+## Amendment (T-042, 2026-12-03): with the panel open and while the page scrolls
+
+The second glitch hunt found the card still moving with the panel open. The strip beside the frame measured to the window's edge, so the panel left no strip and the card flew to another side (A2-2). While the page scrolled past the panel, the card switched sides again and again (B2-2). A slider's release moved the card up by the chips row (A2-5). A second ask nearby sent the card over the sidebar (A2-6). The quick chat lay on the card (B2-6).
+
+- **The strip ends at the panel's edge** when the panel is on that side of the frame, and else at the window's edge. So the card keeps its side, narrowed, when the panel takes the room for the whole card.
+- **More rows.** Beside the block, the card tries the block's top, the frame's top and just under the bar, as before. Then it tries the rows just past the other bars, tags, frames and the quick chat, nearest first, within `CARD_REACH` (120 px) of the block. These come after below and above, and before a narrow strip. They do not go past the panel: the panel stays put while the page scrolls, and the card would stay with it.
+- **While the page scrolls, the card keeps the spot where it is**, not the spot it opened on. When that side has no room, the card holds its place beside its frame for `CARD_HOLD` (300 ms). It changes sides only when the side has had no room that long. When the scroll rests, the spot it opened on comes first again. So it changes sides at most once per scroll, never back and forth.
+- **The chips row has its room.** The card is placed at its height with one row of chips, also when no option moved yet. A moved option fills that room and the card does not move.
+- **A take switch** places the card against the new element. In the first `CARD_SETTLE` (600 ms) after a card shows, a change of its frame's size gives it a new spot: the page shows the new take a frame or more after the card.
+- **A take that removes its element** shows its card beside the element's last place. The layer keeps where the frame was from its bar; the bar stays at its last place (T-033).
+- **The quick chat and the card keep off each other.** The card counts the quick chat as a bar. The quick chat tries its sides in its usual order and takes the first that fits off the card.
+- **A bar over a tall element** stays at the viewport's edge, over the element, when the side it keeps has no room, as a sticky header does (B5). This holds when the element and its bar do not fit the viewport together. A shorter element still sends its bar to the other side while the side it keeps has no room (B4).
+- **On a resize**, the card keeps off the place that the panel goes to when the resize rests, so the card moves once, with the panel (B10).
+
+The cost: with the panel open, a card can be narrow where a whole card fits on another side. While the page scrolls, a card can cover the panel's edge for up to 300 ms. A bar over a tall element covers the element's top row.

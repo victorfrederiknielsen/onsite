@@ -1,7 +1,7 @@
 ---
 id: T-040
 title: Page space never holds the page at an old height, and parts held at the edge stay still while the page scrolls
-status: doing
+status: done
 owner: agent
 adr: 0014
 ---
@@ -44,7 +44,9 @@ The choices are in ADR 0014's amendment.
 - **B2-7, `wheel.ts` (new):** on each axis where a scroll area of the overlay has nothing to scroll, its own style sets `overscroll-behavior` to `auto`, so the wheel goes on to the page. The check runs on `pointerover` and on each `wheel` in the shadow root (one line in the overlay's constructor). `styles.ts` takes the list of areas from `SCROLL_AREAS`.
 - **B2-5:** not changed (scroll areas inside the page still move drawings one frame late).
 
-Where this touches other tickets' code: `overlay.ts` `placeQuick` (two lines and one import line for T-041), the constructor (one line), nothing in `listen()`. In `layer.ts`: `draw()` one condition for the hover box, `position()`, `positionFrames`, `placeGone`'s caller, `positionCard`'s signature, `positionAlt`, `stayPut`, `watchSizes`, `fitTag`.
+Where this touches other tickets' code: `overlay.ts` `placeQuick` (a few lines; T-041), the constructor (one line), nothing in `listen()`. In `layer.ts`: `draw()` one condition for the hover box, `position()`, `positionFrames`, `placeGone`'s caller, `positionCard`, `positionAlt`, `stayPut`, `watchSizes`, `fitTag`, and a new `cardFixed()`.
+
+The merge of main (T-041, T-042) had conflicts in `placeQuick` and `positionCard`. `placeQuick` keeps T-042's room for the card of a take's note; the held check moves that card by the same pixel unless it is fixed (`cardFixed()`). `positionCard` keeps T-042's gone-frame spot, the chips' room and the memory of the side while the page scrolls; the held check runs `cardSpot` with the frame, the bars, the other frames and the quick chat moved, and the panel in place. A frame of a gone element counts as fixed, as its bar is. A card that T-042 holds beside its frame for a moment is not held at the edge.
 
 Probe results (round-2 probes, before → after):
 

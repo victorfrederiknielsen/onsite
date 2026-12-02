@@ -19,6 +19,21 @@ export const CARD_GAP = 12;
 export const CARD_EDGE = 8;
 /** The narrowest card, in pixels: in a strip beside the frame, such as over a sidebar, the card narrows to this. */
 export const CARD_MIN_W = 160;
+/** How far past the block's top or bottom a row of the card may start or end, to clear the box of another ask (T-042). */
+export const CARD_REACH = 120;
+/**
+ * How long the side that the card keeps may have no room while the page
+ * scrolls, before the card changes sides, in milliseconds (T-042). A scroll
+ * past the panel takes the room away for a moment only.
+ */
+export const CARD_HOLD = 300;
+/**
+ * How long after a card shows a change of its frame's size gives it a new
+ * spot, in milliseconds (T-042). A take switch shows the new take's card a
+ * frame or more before the page shows the take: the card then goes where
+ * the new element leaves room, not where the old one did.
+ */
+export const CARD_SETTLE = 600;
 
 /** What the card asks the overlay to do. */
 export interface CardActions {
@@ -87,6 +102,12 @@ export interface DrawnCard {
   el: HTMLElement;
   /** Shows the take's option values now, and turns the options off while the page shows the original. */
   sync(take: TakeView, off: boolean): void;
+  /**
+   * The height that the chips row adds when it shows and it is hidden now,
+   * in pixels; 0 for a card with no options. The card is placed with this
+   * room, so a moved option does not move it (T-042, A2-5).
+   */
+  chipsRoom(): number;
 }
 
 /**
@@ -313,7 +334,18 @@ export function renderTakeCard(run: RunId, take: TakeView, off: boolean, act: Ca
     h("div", { class: "tcf" }, chips, form),
   );
   sync(take, off);
-  return { run, take: take.id, key: cardKey(take), el, sync };
+  /** Shows the chips row with one chip for a moment, and measures how much taller the card is. */
+  const chipsRoom = () => {
+    if (rows.length === 0 || !chips.hidden) return 0;
+    const before = el.offsetHeight;
+    chips.hidden = false;
+    const chip = chips.appendChild(h("span", { class: "tchip" }, " "));
+    const room = el.offsetHeight - before;
+    chip.remove();
+    chips.hidden = true;
+    return Math.max(0, room);
+  };
+  return { run, take: take.id, key: cardKey(take), el, sync, chipsRoom };
 }
 
 const overlaps = (a: Box, b: Box) =>
@@ -369,6 +401,8 @@ export interface CardRoom {
   frames: Box[];
   /** The panel at the place where it ends up, while it is open. */
   panel: Box | null;
+  /** The quick chat while it shows (T-042). A covered pixel of it counts as much as one of a bar. */
+  quick?: Box | null;
 }
 
 /** What else decides the card's place (T-032). */
@@ -421,7 +455,8 @@ export function cardSpot(
   // The frame and its bar as one block.
   const c = bar ? union(frame, bar) : frame;
   const panel = room.panel;
-  const hard = [...room.bars, ...room.frames, ...(panel ? [panel] : [])];
+  const bars = room.quick ? [...room.bars, room.quick] : room.bars;
+  const hard = [...bars, ...room.frames, ...(panel ? [panel] : [])];
   const heights = new Map<number, number>();
   /** The card's height at a width: its own at its own width, else measured or estimated. */
   const tall = (cw: number): number => {
@@ -448,13 +483,29 @@ export function cardSpot(
   /** The values with their names, once each: a later name with the same value goes. */
   const once = (named: Array<[string, number]>) =>
     named.filter(([, x], i) => !named.slice(0, i).some(([, y]) => y === x));
-  /** The rows of a card beside the block: the block's top, the frame's top, and just under the bar. */
-  const rows = (ht: number) =>
-    once([
+  /**
+   * The rows just past each bar and frame that the card keeps clear of, nearest to the block's top
+   * first. The card still reaches within CARD_REACH of the block's top and bottom (T-042, A2-6). Not
+   * past the panel: the panel stays put while the page scrolls, and the card would stay with it.
+   */
+  const past = (ht: number): Array<[string, number]> =>
+    [...bars, ...room.frames]
+      .flatMap((a) => [a.top + a.height + g, a.top - g - ht])
+      .filter((y) => y >= m && y + ht <= v.h - m && y <= c.top + c.height + CARD_REACH && y + ht >= c.top - CARD_REACH)
+      .sort((a, b) => Math.abs(a - c.top) - Math.abs(b - c.top))
+      .map((y): [string, number] => ["clear", y]);
+  /**
+   * The rows of a card beside the block: the block's top, the frame's top, and just under the bar.
+   * With `more`, the rows past the other boxes that are not among those.
+   */
+  const rows = (ht: number, more = false) => {
+    const main: Array<[string, number]> = once([
       ["block", clampY(c.top, ht)],
       ["frame", clampY(frame.top, ht)],
       ...(bar ? [["bar", clampY(bar.top + bar.height + g, ht)] as [string, number]] : []),
     ]);
+    return more ? once(past(ht)).filter(([, y]) => !main.some(([, x]) => x === y)) : main;
+  };
   /** The right or left edge of the block, then of the frame. */
   const edges = (side: "right" | "left") =>
     once(
@@ -468,13 +519,14 @@ export function cardSpot(
             ["frame", frame.left],
           ],
     );
-  /** The spots on one side for a card `cw` wide, in the order of preference. */
-  const spots = (side: Side, cw: number): Try[] => {
+  /** The spots on one side for a card `cw` wide, in the order of preference. With `more`, the rows past other boxes. */
+  const spots = (side: Side, cw: number, more = false): Try[] => {
     const ht = tall(cw);
+    if (more && (side === "below" || side === "above")) return [];
     if (side === "below") return [{ box: box(clampX(frame.left, cw), c.top + c.height + g, cw), key: "block" }];
     if (side === "above") return [{ box: box(clampX(frame.left, cw), c.top - g - ht, cw), key: "block" }];
     return edges(side).flatMap(([e, x]) =>
-      rows(ht).map(([r, y]) => ({ box: box(side === "right" ? x + g : x - g - cw, y, cw), key: `${e}/${r}` })),
+      rows(ht, more).map(([r, y]) => ({ box: box(side === "right" ? x + g : x - g - cw, y, cw), key: `${e}/${r}` })),
     );
   };
   /** The first free spot, the one with `key` first. */
@@ -491,25 +543,42 @@ export function cardSpot(
       : null;
   };
   /** A free spot on a side, at the card's own width. */
-  const whole = (side: Side, key?: string) => pick(side, spots(side, w), key);
-  /** A free spot in the strip right or left of the block or the frame, when the strip is narrower than the card. */
+  const whole = (side: Side, key?: string, more = false) => pick(side, spots(side, w, more), key);
+  /**
+   * A free spot in the strip right or left of the block or the frame, when the strip is narrower than
+   * the card. The strip ends at the viewport's edge, or at the panel's edge when the panel is on that
+   * side (T-042, A2-2).
+   */
   const strip = (side: Side, key?: string): CardSpot | null => {
     if (side !== "right" && side !== "left") return null;
     const list = edges(side).flatMap(([e, edge]): Try[] => {
-      const space = Math.floor(side === "right" ? v.w - m - (edge + g) : edge - g - m);
-      if (space < CARD_MIN_W || space >= w) return [];
-      const x = side === "right" ? edge + g : edge - g - space;
-      return rows(tall(space)).map(([r, y]) => ({ box: box(x, y, space), key: `${e}/${r}` }));
+      const start = side === "right" ? edge + g : edge - g;
+      const ends = [side === "right" ? v.w - m : m];
+      if (panel && side === "right" && panel.left - g > start) ends.push(panel.left - g);
+      if (panel && side === "left" && panel.left + panel.width + g < start) ends.push(panel.left + panel.width + g);
+      return ends.flatMap((end): Try[] => {
+        const space = Math.floor(Math.abs(end - start));
+        if (space < CARD_MIN_W || space >= w) return [];
+        const x = side === "right" ? start : start - space;
+        const ht = tall(space);
+        return [...rows(ht), ...rows(ht, true)].map(([r, y]) => ({ box: box(x, y, space), key: `${e}/${r}` }));
+      });
     });
     return pick(side, list, key);
   };
   const prefer = opts.prefer;
   if (prefer && prefer.side !== "least") {
-    const first = whole(prefer.side, prefer.key) ?? strip(prefer.side, prefer.key);
+    const first =
+      whole(prefer.side, prefer.key) ?? whole(prefer.side, prefer.key, true) ?? strip(prefer.side, prefer.key);
     if (first) return first;
   }
   for (const side of ["right", "left", "below", "above"] as const) {
     const s = whole(side);
+    if (s) return s;
+  }
+  // More rows beside the block, past the boxes in the way, before the card narrows (T-042, A2-6).
+  for (const side of ["right", "left"] as const) {
+    const s = whole(side, undefined, true);
     if (s) return s;
   }
   for (const side of ["right", "left"] as const) {
@@ -544,7 +613,7 @@ export function cardSpot(
   const cost = (b: Box) =>
     (holds(frame, b) ? 1e12 : 0) +
     (panel ? COVER.panel * shared(b, panel) : 0) +
-    COVER.bar * room.bars.reduce((n, a) => n + shared(b, a), 0) +
+    COVER.bar * bars.reduce((n, a) => n + shared(b, a), 0) +
     COVER.frame * room.frames.reduce((n, a) => n + shared(b, a), 0) +
     COVER.own * shared(b, frame) +
     apart(b, c);
@@ -558,4 +627,74 @@ export function cardSpot(
     }
   }
   return { left: best.left, top: best.top, side: "least", ...(best.width < w ? { width: best.width } : {}) };
+}
+
+/** What the layer keeps of the card's place (T-032, T-042). */
+export interface CardMemory {
+  run: RunId;
+  take: TakeId;
+  /** The spot that the card opened on: its side and its key (T-032). */
+  at: CardSpot;
+  /** The spot where the card is now. */
+  cur: CardSpot;
+  /** When the card of this take showed. */
+  since: number;
+  /** When the card's side first had no room while the page scrolled, or 0. */
+  lost: number;
+  /** The size of the card's frame at the last placement. */
+  frame: { width: number; height: number };
+}
+
+/** The card to place now: its run and take, the time, its frame's box, and whether the page scrolls. */
+export interface CardNow {
+  run: RunId;
+  take: TakeId;
+  now: number;
+  frame: Box;
+  scrolling: boolean;
+}
+
+/**
+ * The spot that a card keeps, as `prefer` for cardSpot (T-032, T-042).
+ * While the page scrolls, that is the spot where the card is now, so the
+ * card does not go back to the spot it opened on and away again. Else it
+ * is the spot that it opened on. There is none for another card, or for a
+ * card that opened where it covers the least. In the first CARD_SETTLE
+ * after a card shows, a frame that changed size since the last placement
+ * gives it none either: the page now shows the take.
+ */
+export function keptSpot(mem: CardMemory | null, c: CardNow): CardSpot | undefined {
+  if (!mem || mem.run !== c.run || mem.take !== c.take) return undefined;
+  if (c.scrolling && mem.cur.side !== "least") return mem.cur;
+  if (mem.at.side === "least") return undefined;
+  const resized = Math.abs(mem.frame.width - c.frame.width) > 1 || Math.abs(mem.frame.height - c.frame.height) > 1;
+  if (resized && c.now - mem.since < CARD_SETTLE) return undefined;
+  return mem.at;
+}
+
+/**
+ * What the layer does with a spot from cardSpot (T-042). `mem` is the
+ * memory after this placement. With `hold`, the card stays where it is
+ * beside its frame: the page scrolls and the card's side has had no room
+ * for less than CARD_HOLD. `wait` says when to place it again. After that,
+ * the card goes to the new spot, and stays on that side while the page
+ * scrolls. When the scroll rests, the spot it opened on comes first again.
+ */
+export function nextCardMemory(
+  mem: CardMemory | null,
+  at: CardSpot,
+  c: CardNow,
+): { mem: CardMemory; hold: boolean; wait: number } {
+  const frame = { width: c.frame.width, height: c.frame.height };
+  const own = mem && mem.run === c.run && mem.take === c.take ? mem : null;
+  const moved = { hold: false, wait: 0 };
+  if (!own) return { mem: { run: c.run, take: c.take, at, cur: at, since: c.now, lost: 0, frame }, ...moved };
+  const kept = keptSpot(own, c);
+  // While the card settles, or when it opened where it covers the least, the new spot is the one it keeps.
+  if (!kept) return { mem: { ...own, at, cur: at, lost: 0, frame }, ...moved };
+  if (at.side !== kept.side && c.scrolling) {
+    const lost = own.lost || c.now;
+    if (c.now - lost < CARD_HOLD) return { mem: { ...own, lost, frame }, hold: true, wait: lost + CARD_HOLD - c.now };
+  }
+  return { mem: { ...own, cur: at, lost: 0, frame }, ...moved };
 }
