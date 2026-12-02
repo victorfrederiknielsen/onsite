@@ -461,6 +461,15 @@ describe("the card of a take's note (T-030)", () => {
     const page = { left: 0, top: 0, width: 1280, height: 800 };
     const pageBar = { left: 8, top: 8, width: 200, height: 40 };
     expect(cardSpot(page, pageBar, size, v, [pageBar])).toEqual({ left: 220, top: 8, side: "bar" });
+    // The content beside a 200 px sidebar: the card narrows into the sidebar's strip, left of the frame.
+    const main = { left: 196, top: 20, width: 1080, height: 780 };
+    const mainBar = { left: 202, top: 26, width: 240, height: 40 };
+    const strip = cardSpot(main, mainBar, size, v, [mainBar]);
+    expect(strip).toMatchObject({ left: 8, side: "left", width: 196 - 12 - 8 });
+    expect(strip.top).toBe(26);
+    // A strip narrower than CARD_MIN_W is no room: beside the bar.
+    const wider = { ...main, left: 120 };
+    expect(cardSpot(wider, mainBar, size, v, [mainBar]).side).toBe("bar");
   });
 
   it("keeps clear of the bars and the panel, and stays inside the viewport", () => {
@@ -476,13 +485,20 @@ describe("the card of a take's note (T-030)", () => {
     const other = { left: 712, top: 252, width: 200, height: 40 };
     const below = cardSpot(frame, bar, size, v, [bar, other]);
     expect(below).toEqual({ left: 712, top: 300, side: "right" });
-    // A narrow window with the panel open: no side has room, so the card goes beside the bar, off the panel.
+    // A narrow window with the panel open: no side has room for the whole card, so it narrows into the
+    // strip left of the frame, and stays off the frame and the panel.
     const narrow = { w: 900, h: 600 };
     const h1 = { left: 264, top: 120, width: 320, height: 50 };
     const h1Bar = { left: 264, top: 72, width: 200, height: 40 };
     const side = { left: 477, top: 124, width: 400, height: 400 };
     const spot = cardSpot(h1, h1Bar, { w: 320, h: 460 }, narrow, [h1Bar, side]);
-    expect(spot).toEqual({ left: 145, top: 124, side: "bar" });
+    expect(spot).toEqual({ left: 8, top: 8, side: "left", width: 264 - 12 - 8 });
+    // With a strip too narrow too, the card goes beside the bar, off the panel.
+    const tight = cardSpot({ ...h1, left: 150 }, { ...h1Bar, left: 150 }, { w: 320, h: 460 }, narrow, [
+      { ...h1Bar, left: 150 },
+      side,
+    ]);
+    expect(tight.side).toBe("bar");
     // A tall card scrolls inside: it is never taller than the viewport allows.
     const tall = cardSpot(frame, bar, { w: 320, h: 2000 }, v, []);
     expect(tall.top).toBe(8);

@@ -128,7 +128,7 @@ The agent leaves a note on each take. It shows as a card outside the frame, next
 - **Refine** from the line at the bottom. It shows a chip for each option you moved. Type what else to change, or only send the chips: the ask reads "Refine take 2. Speed: 320 ms." and then your words. It builds on that take, shows in the chat like any ask, and waits in the queue while a run works.
 - **Close** the card with ✕ in its corner, or press Escape in it. It stays closed for every bar, also after a reload in this tab, until you open a card again with the note icon on the bar.
 - While **[O]** shows your code on disk, the card stays, but its options are off.
-- The card sits right of the frame, else left of it, below it or above it. It keeps clear of the bars and the chat. Only when none of those has room does it sit beside the bar. A tall card scrolls inside.
+- The card sits right of the frame, else left of it, below it or above it. It keeps clear of the bars and the chat. When only a narrow strip is left beside the frame, such as over a sidebar, the card narrows into it. Only when none of those has room does it sit beside the bar. A tall card scrolls inside.
 
 ### Compare, keep or skip
 

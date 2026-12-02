@@ -879,8 +879,12 @@ export class PageLayer {
     const avoid = panel
       ? [...placed, { left: panel.left, top: panel.top, width: panel.width, height: panel.height }]
       : placed;
+    // Measure the card at its own width: a card that narrowed into a strip last time is taller.
+    c.el.style.width = "";
     const size = { w: c.el.offsetWidth || CARD_W, h: c.el.offsetHeight || 240 };
     const at = cardSpot(frameBox, bars.get(c.run) ?? null, size, v, avoid);
+    if (at.width) c.el.style.width = `${at.width}px`;
+    c.el.classList.toggle("narrow", Boolean(at.width));
     c.el.style.left = `${at.left}px`;
     c.el.style.top = `${at.top}px`;
     c.el.dataset.side = at.side;

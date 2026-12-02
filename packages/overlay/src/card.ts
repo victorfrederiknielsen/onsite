@@ -17,6 +17,8 @@ export const CARD_W = 320;
 export const CARD_GAP = 12;
 /** The least space between the card and the viewport's edge, in pixels. */
 export const CARD_EDGE = 8;
+/** The narrowest card, in pixels: in a strip beside the frame, such as over a sidebar, the card narrows to this. */
+export const CARD_MIN_W = 160;
 
 /** What the card asks the overlay to do. */
 export interface CardActions {
@@ -325,8 +327,11 @@ export type CardSide = "right" | "left" | "below" | "above" | "bar";
  * else below it, else above it. A side has room when the whole card fits
  * there inside the viewport and clear of the boxes to avoid: the bars and
  * the panel. Right and left line the card up with the bar's top, else with
- * the frame's top. Only when no side has room does it go beside the bar.
- * The card is at most as tall as the viewport allows; it scrolls inside.
+ * the frame's top. Then, when the strip right or left of the frame is
+ * narrower than the card but at least CARD_MIN_W, such as a sidebar beside
+ * a frame on the whole page, the card narrows into it: `width` says how
+ * wide. Only when no side has room does it go beside the bar. The card is
+ * at most as tall as the viewport allows; it scrolls inside.
  */
 export function cardSpot(
   frame: Box,
@@ -334,7 +339,7 @@ export function cardSpot(
   size: { w: number; h: number },
   v: Viewport,
   avoid: Box[],
-): { left: number; top: number; side: CardSide } {
+): { left: number; top: number; side: CardSide; width?: number } {
   const g = CARD_GAP;
   const m = CARD_EDGE;
   const w = Math.min(size.w, v.w - m * 2);
@@ -353,6 +358,20 @@ export function cardSpot(
     [clampX(frame.left), frame.top - g - ht, "above"],
   ];
   for (const [left, top, side] of tries) if (fits(left, top)) return { left, top, side };
+  // A narrow strip beside the frame: the card narrows to fit it, and grows taller as its text wraps.
+  for (const side of ["right", "left"] as const) {
+    const room = side === "right" ? v.w - m - (frame.left + frame.width + g) : frame.left - g - m;
+    if (room < CARD_MIN_W || room >= w) continue;
+    const nw = Math.floor(room);
+    const nh = Math.min(Math.ceil((size.h * w) / nw), v.h - m * 2);
+    const x = side === "right" ? frame.left + frame.width + g : frame.left - g - nw;
+    const clampNY = (y: number) => Math.max(m, Math.min(y, v.h - nh - m));
+    for (const y of new Set([clampNY(bar?.top ?? frame.top), clampNY(frame.top)])) {
+      const b = { left: x, top: y, width: nw, height: nh };
+      if (x >= m && x + nw <= v.w - m && !avoid.some((a) => overlaps(b, a)))
+        return { left: x, top: y, side, width: nw };
+    }
+  }
   // Beside the bar: right of it, else left of it, below it or above it. A spot that hits a box to
   // avoid, such as the panel, moves left off it when there is room.
   const b = bar ?? frame;

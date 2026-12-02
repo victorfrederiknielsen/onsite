@@ -622,6 +622,9 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .tcard .op label, .tcard .oplabel { overflow-wrap: anywhere; }
 .tcard .op output { min-width: 46px; font: 500 12px/1 ${MONO}; color: var(--os-muted); text-align: right; }
 .tcard .op output.moved { color: var(--os-mark); }
+/* A card narrowed into a strip beside the frame: each option's label goes above its control. */
+.tcard.narrow .op { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+.tcard.narrow .op > :first-child { grid-column: 1 / -1; }
 .tcard input[type="range"] { width: 100%; margin: 0; accent-color: var(--os-mark); }
 .tcard .choices { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 4px; }
 .tcard .choices button { padding: 3px 9px; border: 1px solid var(--os-line); border-radius: 7px; background: transparent; color: var(--os-ink);
