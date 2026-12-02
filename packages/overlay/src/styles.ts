@@ -179,6 +179,8 @@ button { font: inherit; color: inherit; }
   box-shadow: var(--os-shadow); color: var(--os-ink); overflow: hidden; pointer-events: auto; }
 .smenu.opening { animation: os-pop ${MOTION.panel}ms ${EASE}; }
 .mover[data-row="top"] ~ .smenu.opening { animation-name: os-drop; }
+/* Over the open panel, the menu drops from the ⋯ button in the panel's header (T-035). */
+.smenu[data-over].opening { animation-name: os-drop; }
 .mbrand { display: flex; align-items: center; gap: 7px; padding: 12px 14px 6px; font: 700 13px/1 ${SANS}; letter-spacing: -.01em; }
 .mbrand .mhint { margin-left: auto; font-weight: 500; }
 .mlist { display: flex; flex-direction: column; padding: 4px 6px 6px; }
@@ -268,7 +270,12 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* The grip is the header's empty space (T-029): it fills the row between the icons. */
 .grip { align-self: stretch; min-width: 24px; padding: 0; border: 0; border-radius: 6px;
   background: transparent; cursor: grab; flex: 1 1 auto; touch-action: none; }
-.body { flex: 1 1 auto; min-height: 220px; max-height: 420px; overflow-y: auto; padding: 14px; }
+/* The panel has one height (overlay.ts, place): the body takes the room that the other rows leave, and scrolls (T-035). */
+.panel > * { flex: 0 0 auto; }
+.panel > .body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 14px; }
+.panel > .body > * { flex: 0 0 auto; }
+/* A short thread sits at the bottom, by the composer. So when a run ends and its steps fold, the reply stays where it was. */
+.panel > .body > .thread { margin-top: auto; }
 .scroll { scrollbar-width: thin; scrollbar-color: var(--os-line) transparent; }
 .empty { display: flex; flex-direction: column; gap: 10px; padding: 18px 6px; color: var(--os-muted); font-size: 13px; line-height: 20px; }
 .empty p { margin: 0; }

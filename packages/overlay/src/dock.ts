@@ -28,6 +28,12 @@ export const GAP = 12;
 export const TIP_GAP = 8;
 /** The panel's width when the viewport has room, in pixels. */
 export const PANEL_W = 400;
+/**
+ * The panel's height when the viewport has room, in pixels. The panel keeps
+ * this one height for every view, so its header, its composer and the dock
+ * stay in place while the thread grows or the view changes (T-035).
+ */
+export const PANEL_H = 560;
 /** The tooltip's width, in pixels. */
 export const TIP_W = 220;
 /** A move shorter than this, in pixels, is a click, not a drag. */
@@ -100,6 +106,25 @@ export function besideBox(a: DockAnchor, v: Viewport, want: number, gap = GAP): 
   const off = EDGE + DOCK + gap;
   const maxHeight = Math.max(0, v.h - off - EDGE);
   return rowOf(a) === "top" ? { left, width, top: off, maxHeight } : { left, width, bottom: off, maxHeight };
+}
+
+/** The panel's height in a viewport: PANEL_H, or less when the viewport has less room beside the dock. */
+export function panelHeight(a: DockAnchor, v: Viewport): number {
+  return Math.min(PANEL_H, besideBox(a, v, PANEL_W).maxHeight);
+}
+
+/**
+ * Where the menu goes while the panel is open: over the panel, just under
+ * the ⋯ button in the panel's header, with its right edge at the button's
+ * right edge (T-035). It stays inside the panel, so it never covers the
+ * dock or the page.
+ */
+export function overPanel(panel: Box, button: Box, want: number, gap = 4): Box {
+  const width = Math.max(0, Math.min(want, panel.width));
+  const right = button.left + button.width;
+  const left = Math.max(panel.left, Math.min(right - width, panel.left + panel.width - width));
+  const top = button.top + button.height + gap;
+  return { left, top, width, height: Math.max(0, panel.top + panel.height - gap - top) };
 }
 
 /** The box beside the dock as a rect, for a content height. */
