@@ -1,6 +1,6 @@
 # 0008. Each take carries a note from the agent, through a sixth tool
 
-- **Status:** Accepted. Amends ADR 0001 (four tools) and ADR 0003 (the fifth tool, skill_read).
+- **Status:** Accepted. Amends ADR 0001 (four tools) and ADR 0003 (the fifth tool, skill_read). ADR 0012 makes the note a card with options, in place of the text and the pin.
 - **Date:** 2026-11-29
 - **Deciders:** the person ("I would actually like if any take we have leaves a comment with the idea we have in mind. Not too long not too short. No technical details, except files names/component names. Never include long paths."); the lead for the tool and the checks.
 

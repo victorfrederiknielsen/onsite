@@ -353,9 +353,29 @@ export function cardSpot(
     [clampX(frame.left), frame.top - g - ht, "above"],
   ];
   for (const [left, top, side] of tries) if (fits(left, top)) return { left, top, side };
-  // Beside the bar: right of it, else left of it, inside the viewport.
+  // Beside the bar: right of it, else left of it, below it or above it. A spot that hits a box to
+  // avoid, such as the panel, moves left off it when there is room.
   const b = bar ?? frame;
-  const right = b.left + b.width + g;
-  const left = right + w <= v.w - m ? right : b.left - g - w >= m ? b.left - g - w : clampX(right);
-  return { left, top: clampY(b.top), side: "bar" };
+  const near: Array<[number, number]> = [
+    [b.left + b.width + g, clampY(b.top)],
+    [b.left - g - w, clampY(b.top)],
+    [clampX(b.left), b.top + b.height + g],
+    [clampX(b.left), b.top - g - ht],
+  ];
+  const shift = (left: number, top: number): number | null => {
+    let x = left;
+    for (let k = 0; k < 4; k++) {
+      const hit = avoid.find((a) => overlaps({ left: x, top, width: w, height: ht }, a));
+      if (!hit) return x;
+      x = hit.left - g - w;
+    }
+    return null;
+  };
+  for (const [left, top] of near) if (fits(left, top)) return { left, top, side: "bar" };
+  for (const [left, top] of near) {
+    const x = shift(clampX(left), clampY(top));
+    if (x !== null && fits(x, clampY(top))) return { left: x, top: clampY(top), side: "bar" };
+  }
+  const [left, top] = near[0]!;
+  return { left: clampX(left), top, side: "bar" };
 }

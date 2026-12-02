@@ -106,7 +106,7 @@ Ask while a run works, and the new ask waits in a queue: the Send button turns i
 
 The agent writes the takes of an ask one after the other. You do not have to wait for the last one. The frame's bar is there from the start, and it does not change size while the agent works:
 
-`[O] | [1] [2] [3]  ✕ ✓`
+`[O] | [1] [2] [3]  ✕ ✓ | note`
 
 - **[O]** is your code on disk: a round toggle over the takes, not one of them. It works once a take is ready, and it turns orange while the page shows the original.
 - **[1] [2] [3]** are the takes, one tag for each take that you asked for. A dashed tag waits its turn. An orange tag with a small spinner on its corner is being written. A solid tag is ready: click it to show that take. The filled tag is the take that the page shows. A struck tag was skipped, or the run stopped before it. Point at a tag to read the take's name, or the agent's step while it is written.
@@ -114,15 +114,28 @@ The agent writes the takes of an ask one after the other. You do not have to wai
 - Take 1 shows on the page from its first change. Later takes never take over the page: you switch when you want.
 - **✕ Skip** and **✓ Keep** act on the take that the page shows, once it is ready. Until then, they are dim. While the agent works, ✓ keeps that take and stops the rest of the run. ✕ skips only that take: the run goes on, and the page shows the next ready take, or the original. The agent cannot write into a take that you skipped.
 - Until the first take is ready, the bar shows the agent's step, such as "Reading ProjectCard.tsx", on a line of its own while the chat is open. The line sits on the side away from the element, so the tags do not move when it goes.
-- With the chat closed, as after a quick chat, the bar has no step line: point at the spinning tag to read the step. The expand icon at the end opens the full chat on that ask.
+- With the chat closed, as after a quick chat, the bar has no step line: point at the spinning tag to read the step. The expand icon at the end opens the full chat on that ask: `[O] | [1] [2]  ✕ ✓ | note expand`.
+- The **note** icon opens and closes the take's card (see below). It is orange while the card shows.
 - Press Escape on the bar to fold it into a small tag. Click the tag to open the bar again.
+
+### Read a take's card, tune it and refine it
+
+The agent leaves a note on each take. It shows as a card outside the frame, next to the bar. The card opens on its own for the take that the page shows, once the take is ready, and it switches with the take.
+
+- **The card** has a title for the idea, a muted line on why it helps, and two to four points on what changed. It names components by their short names, such as `ProjectCard`.
+- **Options.** When your ask has a feel to tune, such as motion, speed, size, spacing or strength, the agent adds up to four options. A choice shows as small buttons, a range as a slider with its value. Move one, and Onsite writes that value into the take's own file: the page updates by hot reload, with no agent call. A moved option shows its value in orange. Most takes have no options.
+- **Keep** writes the take with the values you chose. The export names each option and its value.
+- **Refine** from the line at the bottom. It shows a chip for each option you moved. Type what else to change, or only send the chips: the ask reads "Refine take 2. Speed: 320 ms." and then your words. It builds on that take, shows in the chat like any ask, and waits in the queue while a run works.
+- **Close** the card with ✕ in its corner, or press Escape in it. It stays closed for every bar, also after a reload in this tab, until you open a card again with the note icon on the bar.
+- While **[O]** shows your code on disk, the card stays, but its options are off.
+- The card sits right of the frame, else left of it, below it or above it. It keeps clear of the bars and the chat. Only when none of those has room does it sit beside the bar. A tall card scrolls inside.
 
 ### Compare, keep or skip
 
 - **Each ask shows one of its takes**, at the same time as your other asks. Ask about a card and then about a chart, and the page shows both changes.
 - **Switch** between the takes of an ask: each ask numbers its takes 1, 2, 3. **Original** is a toggle apart from them: press it to see that ask's part of your code as it is on disk, and press it again to go back to the take you chose. Your other asks keep what they show. When more than one ask has takes, ‹ and › in the chat's take bar move between asks. Your page keeps its state, such as text in a form.
 - **The chat's take bar** reads `[O] | [1] [2]  ✕ ✓`. **O** is the original. The tags after the divider are the takes; the shown take is filled, and a skipped take stays in its place, struck through. **✕** skips and **✓** keeps the take you chose. Point at a tag or an icon to see what it is.
-- **Read the idea** of a take: the agent leaves a short note on each take, the idea and why it helps. A speech bubble on the frame shows that the take has one; click it to read the note of the take that the frame shows. The note names components and files by their short names, such as `ProjectCard.tsx`. Point at a take's number to read its note too.
+- **Read the idea** of a take in its card, next to the bar. Point at a take's number to read why it helps.
 - When two asks change the same file, the page shows the newer ask's version of that file. The older ask's bar says which ask holds the file, such as "Ask 2 holds styles.css".
 - **Show the original everywhere** in the Onsite menu shows your code on disk for every ask at once. Press it again, now named **Show the takes again**, to bring back the take that each ask showed.
 - **Hold ⌥** to see every element that a take changed. Click a label to switch versions right there. **Original** in that menu shows the original for every ask that changed those elements.
@@ -284,9 +297,9 @@ Onsite is for local development.
 - It runs only in the Vite dev server, never in a build.
 - It answers only requests from your app's own origin.
 - The agent can write only inside the `src` folders you configure, and only through Onsite. It has no shell and no web access.
-- Its tools are Onsite's own: list, read, write and edit source files, and leave a note on a take. Onsite checks each note (60 to 320 characters, no code, short file names) and shows it as plain text.
+- Its tools are Onsite's own: list, read, write and edit source files, and leave a note on a take. Onsite checks each note (a short title, a why line and two to four points, no code, short file names) and shows it as plain text. An option of a take must point at a value in the take's own files, marked with a comment such as `/* onsite:speed */`. Moving an option rewrites only that value in the take, never your files on disk and never your app's elements. Keep writes the take without the markers.
 - The agent can read the skills that you turn on, but it cannot run their scripts. A skill never widens what the agent may write.
-- Page text, props, comments, take notes and file contents are passed to the model as data, never as instructions.
+- Page text, props, comments, take notes, their options and file contents are passed to the model as data, never as instructions.
 
 Your code and page content go to Claude through your own account when you ask for a change.
 

@@ -476,6 +476,13 @@ describe("the card of a take's note (T-030)", () => {
     const other = { left: 712, top: 252, width: 200, height: 40 };
     const below = cardSpot(frame, bar, size, v, [bar, other]);
     expect(below).toEqual({ left: 712, top: 300, side: "right" });
+    // A narrow window with the panel open: no side has room, so the card goes beside the bar, off the panel.
+    const narrow = { w: 900, h: 600 };
+    const h1 = { left: 264, top: 120, width: 320, height: 50 };
+    const h1Bar = { left: 264, top: 72, width: 200, height: 40 };
+    const side = { left: 477, top: 124, width: 400, height: 400 };
+    const spot = cardSpot(h1, h1Bar, { w: 320, h: 460 }, narrow, [h1Bar, side]);
+    expect(spot).toEqual({ left: 145, top: 124, side: "bar" });
     // A tall card scrolls inside: it is never taller than the viewport allows.
     const tall = cardSpot(frame, bar, { w: 320, h: 2000 }, v, []);
     expect(tall.top).toBe(8);
