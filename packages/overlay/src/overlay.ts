@@ -16,6 +16,7 @@ import type {
   ExportResponse,
   FlashEvent,
   Marks,
+  OptionValue,
   Prefs,
   RunId,
   Scheme,
@@ -245,6 +246,12 @@ export class Overlay {
    * is nothing to go back to.
    */
   beforeOriginal: { showing: TakeId[]; shown: TakeId | "" } | null = null;
+  /**
+   * The person closed the cards of the takes' notes (T-030): with ✕ or
+   * Escape in a card, or the note icon. It holds for every bar until they
+   * open a card again, and it lasts across reloads in the tab.
+   */
+  cardsClosed = store.get("cards") === "closed";
 
   /** Keys of the thread lines already drawn, so only new lines animate in. */
   readonly drawn = new Set<string>();
@@ -338,6 +345,11 @@ export class Overlay {
         this.setTab("thread");
         this.setOpen(true);
       },
+      // The cards of the takes' notes (T-030).
+      toggleCard: () => this.setCardsClosed(!this.cardsClosed),
+      closeCard: () => this.setCardsClosed(true),
+      setOption: (take, option, value) => this.setOption(take, option, value),
+      refine: (take, message) => this.refine(take, message),
       // After the draw that changed them: the panel checks its targets again.
       framesChanged: () => queueMicrotask(() => this.avoid()),
       // The quick chat follows its element as the page scrolls and changes.
@@ -1405,6 +1417,59 @@ export class Overlay {
     }
   }
 
+  /** Opens or closes the cards of the takes' notes, for every bar; the tab remembers it (T-030). */
+  setCardsClosed(closed: boolean) {
+    this.cardsClosed = closed;
+    store.set("cards", closed ? "closed" : null);
+    this.layer.draw();
+  }
+
+  /**
+   * Moves an option of a take from its card (T-030). Onsite rewrites the
+   * value in the take's file, and the page updates by HMR. No agent call.
+   * Resolves false when the move did not land.
+   */
+  async setOption(take: TakeView, option: string, value: OptionValue): Promise<boolean> {
+    if (this.busy) return false;
+    try {
+      await this.client.call("POST option", { take: take.id, option, value });
+      return true;
+    } catch (e) {
+      this.showToast((e as Error).message);
+      return false;
+    }
+  }
+
+  /**
+   * Sends an ask from a take's card that refines the take (T-030): one
+   * take, with the take as its base, on the elements that its ask
+   * selected. It shows in the thread like any ask, and waits in the queue
+   * while a run works. The composer's selection and draft stay as they are.
+   */
+  async refine(take: TakeView, message: string): Promise<boolean> {
+    if (this.busy || message.trim() === "") return false;
+    if (this.queueFull()) {
+      this.showToast(`${MAX_QUEUE} asks wait already. Wait for one to start, or cancel one.`);
+      return false;
+    }
+    const ask = this.thread.entries.find((e) => e.id === take.of && e.who === "person");
+    const els = findMarked({ stamps: (ask?.selection ?? []).map((s) => s.src) }, this.host);
+    const context = pageContext(els, { host: this.host, scheme: this.pageScheme });
+    this.busy = "ask";
+    this.render();
+    try {
+      const out = await this.client.call("POST ask", { message, count: 1, base: take.id, context });
+      if (out.queued) this.showToast(`Queued: ${message}`);
+      return true;
+    } catch (e) {
+      this.showToast((e as Error).message);
+      return false;
+    } finally {
+      this.busy = "";
+      this.render();
+    }
+  }
+
   /** Cancels an ask that waits in the queue. It never started, so nothing changes. */
   async cancel(run: RunId) {
     try {
@@ -1927,6 +1992,7 @@ export class Overlay {
       busy: Boolean(this.busy),
       picked: this.picked,
       asks: this.thread.entries.filter((e) => e.who === "person").map((e) => e.id),
+      cardOpen: !this.cardsClosed,
     };
   }
 

@@ -29,7 +29,10 @@ const NOTES = [
 /** A run of three takes on one line of Customers.tsx that waits at a gate after each step. The gates are named "<id>:<step>": an opened gate stays open. */
 function script(id: string, old: string, news: string[]): Script {
   const edit = (n: number) => ({ tool: "src_edit" as const, input: { path: FILE, old, new: news[n - 1], take: n } });
-  const note = (n: number) => ({ tool: "take_note" as const, input: { take: n, text: NOTES[n - 1] } });
+  const note = (n: number) => ({
+    tool: "take_note" as const,
+    input: { take: n, title: `Heading ${n}`, why: NOTES[n - 1], points: ["A new heading", "Same form"] },
+  });
   return {
     steps: [
       { text: "Take 1: Short\nTake 2: Friendly\nTake 3: With a hint\n\n" },
@@ -190,9 +193,9 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
       ]),
     );
     const first = await stage("1-read", ["writing", "wait", "wait"], "h1");
-    // The chat is closed after a quick chat: no status line, and expand after a divider.
+    // The chat is closed after a quick chat: no status line, and the note icon and expand after a divider (T-030).
     expect(first.status).toBe("");
-    expect(first.row).toHaveLength(9);
+    expect(first.row).toHaveLength(10);
     expect(await tag(1).getAttribute("aria-label")).toContain("Reading Customers.tsx");
     expect(await o("[data-original]").getAttribute("aria-disabled")).toBe("true");
     expect(await o("[data-frame-keep]").getAttribute("aria-disabled")).toBe("true");

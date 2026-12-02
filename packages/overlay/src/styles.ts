@@ -596,15 +596,50 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .framebar .btn { min-height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12.5px; }
 .framebar[aria-busy="true"], .framebar[aria-busy="true"] button { cursor: progress; }
 .framebar:focus-visible, .framefold:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
-/* The note of a take (T-024): a speech-bubble pin in the mark colour, the shape of a comment pin, and its card */
-.notepin { position: fixed; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
-  border-radius: 12px 12px 12px 3px; background: var(--os-mark); border: 1px solid var(--os-mark); color: var(--os-on-mark);
-  box-shadow: var(--os-shadow-sm); cursor: pointer; pointer-events: auto; }
-.notepin svg { width: 13px; height: 13px; }
-.notepin:hover, .notepin.on { box-shadow: 0 0 0 3px var(--os-mark-tint), var(--os-shadow-sm); }
-.notepin:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
-.notehead { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; line-height: 16px; overflow-wrap: anywhere; }
-.notehead::before { content: ""; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--os-mark); }
+/* The note icon on the bar (T-030): muted, and orange while the card shows. */
+.fib.note { color: var(--os-muted); }
+.fib.note[aria-pressed="true"] { color: var(--os-mark); }
+/* The card of a take's note (T-030): outside the frame, next to the bar. 320 px wide, 14 px text; it scrolls inside
+   when it is taller than the viewport allows. */
+.tcard { position: fixed; z-index: 1; display: flex; flex-direction: column; width: 320px; max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px); border-radius: 12px; background: var(--os-panel); border: 1px solid var(--os-line);
+  box-shadow: var(--os-shadow-md); color: var(--os-ink); font: 400 14px/1.5 ${SANS}; pointer-events: auto;
+  animation: os-in ${MOTION.step}ms ${EASE}; }
+.tcard .tch { display: flex; align-items: flex-start; gap: 8px; padding: 12px 8px 0 14px; }
+.tcard h3 { flex: 1; min-width: 0; margin: 3px 0 0; font: 650 15px/1.3 ${SANS}; overflow-wrap: anywhere; }
+.tcard .tclose { color: var(--os-muted); }
+.tcard .tcb { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 14px 12px; }
+.tcard p, .tcard li { overflow-wrap: anywhere; }
+.tcard .why { margin: 0 0 8px; color: var(--os-muted); }
+.tcard .text { margin: 0; }
+.tcard ul { margin: 0; padding-left: 18px; }
+.tcard li { margin: 2px 0; }
+.tcard li::marker { color: var(--os-mark); }
+.tcard strong { font-weight: 650; }
+.tcard .opts { display: flex; flex-direction: column; gap: 10px; margin: 12px -14px 0; padding: 10px 14px 0; border-top: 1px solid var(--os-line); }
+.tcard h4 { margin: 0; font: 600 12px/1.3 ${SANS}; color: var(--os-muted); }
+.tcard .op { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; }
+.tcard .op label, .tcard .oplabel { overflow-wrap: anywhere; }
+.tcard .op output { min-width: 46px; font: 500 12px/1 ${MONO}; color: var(--os-muted); text-align: right; }
+.tcard .op output.moved { color: var(--os-mark); }
+.tcard input[type="range"] { width: 100%; margin: 0; accent-color: var(--os-mark); }
+.tcard .choices { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 4px; }
+.tcard .choices button { padding: 3px 9px; border: 1px solid var(--os-line); border-radius: 7px; background: transparent; color: var(--os-ink);
+  font: 500 12.5px/1.3 ${SANS}; cursor: pointer; }
+.tcard .choices button[aria-pressed="true"] { border-color: var(--os-mark); background: var(--os-mark-tint); color: var(--os-mark); }
+/* While the page shows the original, the options are off. */
+.tcard.off .opts { opacity: .5; }
+.tcard [disabled] { cursor: default; }
+.tcard .tcf { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 12px; border-top: 1px solid var(--os-line); }
+.tcard .tchips { display: flex; flex-wrap: wrap; gap: 4px; }
+.tcard .tchip { padding: 2px 6px; border-radius: 6px; background: var(--os-mark-tint); color: var(--os-mark); font: 500 11px/1.4 ${MONO}; }
+.tcard .tin { display: flex; align-items: center; gap: 6px; margin: 0; }
+.tcard .tin input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--os-line); border-radius: 9px; background: var(--os-surface);
+  color: var(--os-ink); font: 400 13.5px/1.3 ${SANS}; outline: none; }
+.tcard .tin input::placeholder { color: var(--os-muted); }
+.tcard .tin input:focus-visible { border-color: var(--os-accent); box-shadow: 0 0 0 2px var(--os-mark-tint); }
+.tcard .send { color: var(--os-mark); }
+.tcard button:focus-visible, .tcard input[type="range"]:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
 /* The question card (question.ts): asks before a stale take shows */
 .question { position: fixed; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 10px; background: var(--os-panel);
   border: 1px solid var(--os-line); box-shadow: var(--os-shadow); color: var(--os-ink); pointer-events: auto; z-index: 1;
@@ -651,5 +686,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   /* The bar of a run (T-028) */
   .ftag, .fib { transition: none; }
   .ftag.pulse { animation: none; }
+  /* The card of a take's note (T-030) */
+  .tcard { animation: none; }
 }
 `;

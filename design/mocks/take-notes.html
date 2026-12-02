@@ -103,7 +103,7 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:
     <div id="layer"></div>
   </div>
   <div class="under">
-    <div class="panel"><h2>What the take changed</h2><p>The frame decides where “outside” is: left of it, else right, else above, else below.</p><div class="seg" id="target"></div>
+    <div class="panel"><h2>What the take changed</h2><p>The frame decides where “outside” is: right of it, else left, else below, else above, else beside the bar.</p><div class="seg" id="target"></div>
       <h2 style="margin-top:14px">Text size</h2><div class="seg" id="size"></div></div>
     <div class="panel"><h2>What the agent sends</h2><p>The note in Markdown, and its options. Each option names a value in the take's own code.</p><pre id="md"></pre></div>
     <div class="panel d"><h3>Options change the take, not the page</h3><p>Onsite writes the chosen value into the take's file and the page updates, as for any take. No agent call, and nothing set on your app's elements. Keep writes what you see.</p>
@@ -174,7 +174,7 @@ function draw(){
 }
 function placeCard(fr){
   const c=document.getElementById('card'),bar=L.querySelector('.bar');if(!c)return;
-  // Outside the frame: left of it, else right, else above, else below; then beside the bar.
+  // Outside the frame: right of it, else left, else below, else above; then beside the bar (T-030).
   const SW=S.clientWidth,SH=S.clientHeight,G=12,M=8,W=320;
   const b={x:bar.offsetLeft,y:bar.offsetTop,w:bar.offsetWidth,h:bar.offsetHeight};
   const H=()=>c.offsetHeight;

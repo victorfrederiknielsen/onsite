@@ -1,5 +1,6 @@
 // The tools of one run: the four file tools src_list, src_read, src_write
-// and src_edit; take_note, which notes a take's idea (T-024, ADR 0008); and
+// and src_edit; take_note, which notes a take's idea as a card with its
+// options (T-024, T-030, ADRs 0008 and 0012); and
 // skill_read when the run has turned-on skills. Each file tool and
 // take_note runs one Workspace method; skill_read runs the core's
 // SkillReader. A refused call is a result that the model reads, never a
@@ -8,9 +9,13 @@
 import {
   fence,
   MAX_FILE,
+  MAX_OPTIONS,
   MAX_TAKES,
-  NOTE_MAX,
-  NOTE_MIN,
+  NOTE_POINT_MAX,
+  NOTE_POINTS_MAX,
+  NOTE_POINTS_MIN,
+  NOTE_TITLE_MAX,
+  NOTE_WHY_MAX,
   OnsiteError,
   type SkillReader,
   type Tool,
@@ -24,8 +29,8 @@ const MAX_PATH = 300;
 const MAX_OLD = 20_000;
 /** The longest `new` text of an edit. */
 const MAX_NEW = 40_000;
-/** The longest note text that the tool reads. The core's check then holds it to NOTE_MAX after it shortens paths. */
-const MAX_NOTE_INPUT = 2000;
+/** The longest field of a note that the tool reads. The core's check then holds each field to its limit after it shortens paths. */
+const MAX_FIELD = 1000;
 
 const pathProp = (description: string) => ({ type: "string", minLength: 1, maxLength: MAX_PATH, description });
 
@@ -175,26 +180,92 @@ function fileTools(ws: Workspace): Tool[] {
     },
     {
       name: "take_note",
-      description: `Leave a short note on a take, after its writes: the idea of the take and why it helps, in plain words for a designer. One to three sentences, ${NOTE_MIN} to ${NOTE_MAX} characters. Name a component or a file by its short name only, such as ProjectCard. No code, no paths, no class names. The developer reads the note on the take's frame in the page. A second note for the take replaces the first.`,
+      description: `Leave a note card on a take, after its writes. The developer reads it in a card next to the take's frame. Write in plain words for a designer: title, a short name for the idea (at most ${NOTE_TITLE_MAX} characters); why, one sentence on why it helps (at most ${NOTE_WHY_MAX} characters); points, ${NOTE_POINTS_MIN} to ${NOTE_POINTS_MAX} short points on what changed (at most ${NOTE_POINT_MAX} characters each, **bold** allowed for a lead word). Name a component by its short name only, such as ProjectCard. No code, no paths, no class names. Options, only when the request has a feel to tune, such as motion, speed, size, spacing or strength: 0 to ${MAX_OPTIONS} options, each one value in the take's files with the marker /* onsite:<id> */ right after it, such as 320ms /* onsite:speed */ or "rise" /* onsite:enter */. A choice has 2 to 4 values (the text in the code, and a label); a range has min, max, step and unit. The default is the value in the file. Most takes have no options. A second note for the take replaces the first.`,
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        required: many ? ["take", "text"] : ["text"],
+        required: many ? ["take", "title", "why", "points"] : ["title", "why", "points"],
         properties: {
           take: { ...writeTake, description: "The take that the note is about." },
-          text: { type: "string", minLength: 1, maxLength: MAX_NOTE_INPUT, description: "The note." },
+          title: {
+            type: "string",
+            minLength: 1,
+            maxLength: MAX_FIELD,
+            description: "A short name for the idea, such as Plan cards first.",
+          },
+          why: { type: "string", minLength: 1, maxLength: MAX_FIELD, description: "One sentence on why it helps." },
+          points: {
+            type: "array",
+            minItems: NOTE_POINTS_MIN,
+            maxItems: NOTE_POINTS_MAX,
+            items: { type: "string", minLength: 1, maxLength: MAX_FIELD },
+            description: "Short points on what changed. **bold** is allowed for a lead word.",
+          },
+          options: {
+            type: "array",
+            maxItems: MAX_OPTIONS,
+            description: "Optional. Values that the developer can tune in the card. Leave it out for most takes.",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["id", "label", "kind", "default"],
+              properties: {
+                id: {
+                  type: "string",
+                  pattern: "^[a-z][a-z0-9-]{0,23}$",
+                  description: "The id in the marker /* onsite:<id> */, such as speed.",
+                },
+                label: {
+                  type: "string",
+                  minLength: 1,
+                  maxLength: 30,
+                  description: "The name in the card, such as Speed.",
+                },
+                kind: { type: "string", enum: ["choice", "range"] },
+                values: {
+                  type: "array",
+                  minItems: 2,
+                  maxItems: 4,
+                  description: "A choice's values.",
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["value", "label"],
+                    properties: {
+                      value: { type: "string", description: "The text in the code, such as rise." },
+                      label: { type: "string", description: "The name in the card, such as Rise." },
+                    },
+                  },
+                },
+                min: { type: "number", description: "A range's lowest value." },
+                max: { type: "number", description: "A range's highest value." },
+                step: { type: "number", description: "A range's step." },
+                unit: { type: "string", description: 'A range\'s unit, such as ms or px, or "".' },
+                default: {
+                  type: ["string", "number"],
+                  description: "The value in the file now: one of a choice's values, or a range's number.",
+                },
+              },
+            },
+          },
         },
       },
       call: (input, signal) =>
         guard(signal, async () => {
-          const raw = field(input, "text");
-          if (typeof raw !== "string") throw new BadInput("text must be a string.");
-          if (raw.length > MAX_NOTE_INPUT)
-            throw new BadInput(`text is too long; write ${NOTE_MIN} to ${NOTE_MAX} characters.`);
           const take = many ? needTake(input, count, "Name the take that the note is about") : 1;
-          const text = await ws.note(take, raw);
+          for (const key of ["title", "why"]) {
+            const v = field(input, key);
+            if (typeof v === "string" && v.length > MAX_FIELD) throw new BadInput(`${key} is too long.`);
+          }
+          const { card, options } = await ws.note(take, {
+            title: field(input, "title"),
+            why: field(input, "why"),
+            points: field(input, "points"),
+            options: field(input, "options"),
+          });
+          const opts = options.length > 0 ? ` Options: ${options.map((o) => `${o.id} in ${o.path}`).join(", ")}.` : "";
           const later = ws.takes().some((t) => t.n === take) ? "" : ` It shows once take ${take} has a write.`;
-          return { text: `Noted take ${take}: ${text}${later}` };
+          return { text: `Noted take ${take}: ${card.title}.${opts}${later}` };
         }),
     },
   ];

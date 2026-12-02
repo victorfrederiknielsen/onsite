@@ -19,6 +19,10 @@ import type {
   ErrorBody,
   ExportRequest,
   ExportResponse,
+  NoteCard,
+  OptionRequest,
+  OptionResponse,
+  OptionView,
   PageSnapshot,
   Prefs,
   ResolveRequest,
@@ -77,6 +81,53 @@ export const FAKE_NOTES: readonly string[] = [
   "A bar in ProjectCard fills as the budget is used, so you see at a glance how much is left before you read a number.",
   "A ring with the amount left in the middle puts the one number that matters first, and keeps the card calm.",
   "A bigger title on the Projects page makes the page easier to scan, so each card reads as part of one list.",
+];
+
+/** The note card of each take of a scripted run (T-030): the why line is the take's plain note. */
+export const FAKE_CARDS: readonly NoteCard[] = [
+  {
+    title: "A budget bar",
+    why: FAKE_NOTES[0]!,
+    points: ["**A bar** under the budget fills as it is used", "The amount left sits next to the bar"],
+  },
+  {
+    title: "A ring with the amount left",
+    why: FAKE_NOTES[1]!,
+    points: ["**A ring** around the amount left", "The total moves to a quiet line below"],
+  },
+  {
+    title: "A bigger title",
+    why: FAKE_NOTES[2]!,
+    points: ["**Bigger** page title", "Less space above the cards"],
+  },
+];
+
+/** The options of take 1 of a scripted run (T-030): one choice and one range. Takes 2 and 3 have none. */
+export const FAKE_OPTIONS: readonly OptionView[] = [
+  {
+    id: "fill",
+    label: "Bar fill",
+    kind: "choice",
+    values: [
+      { value: "solid", label: "Solid" },
+      { value: "striped", label: "Striped" },
+    ],
+    default: "solid",
+    path: "src/styles.css",
+    value: "solid",
+  },
+  {
+    id: "height",
+    label: "Bar height",
+    kind: "range",
+    min: 4,
+    max: 16,
+    step: 2,
+    unit: "px",
+    default: 8,
+    path: "src/styles.css",
+    value: 8,
+  },
 ];
 
 /** The concept of each take of a scripted run, from its "Take N: …" line. */
@@ -273,6 +324,7 @@ export class FakeOnsite {
   readonly routes: { [K in RouteKey]: Handler<K> } = {
     "GET state": () => structuredClone(this.state),
     "POST ask": (req: AskRequest) => {
+      this.asks.push({ message: req.message, count: req.count, base: req.base });
       // While a run works, the ask waits its turn, as in the core (T-016).
       const queued = Boolean(this.state.running) || (this.state.queue?.length ?? 0) > 0;
       if (queued && (this.state.queue?.length ?? 0) >= MAX_QUEUE)
@@ -518,7 +570,28 @@ export class FakeOnsite {
       this.presets.splice(i, 1);
       return {};
     },
+    // The person moved an option in a take's card (T-030): the core would rewrite the value in the take's file.
+    "POST option": (req: OptionRequest): OptionResponse => {
+      this.moves.push({ ...req });
+      const take = this.state.takes.find((t) => t.id === req.take && t.state === "open");
+      if (!take) throw refuse(409, "not_open", "That take is not open.");
+      const o = take.options?.find((x) => x.id === req.option);
+      if (!o) throw refuse(404, "not_found", `Take ${take.no} has no option ${req.option}.`);
+      const ok =
+        o.kind === "choice"
+          ? o.values.some((v) => v.value === req.value)
+          : typeof req.value === "number" && req.value >= o.min && req.value <= o.max;
+      if (!ok) throw refuse(400, "bad_request", "That value is not one of the option's values.");
+      take.options = take.options!.map((x) => (x.id === o.id ? { ...x, value: req.value } : x));
+      this.push();
+      return { value: req.value, path: o.path };
+    },
   };
+
+  /** Each option move that the overlay sent, in order (T-030). */
+  readonly moves: OptionRequest[] = [];
+  /** Each ask that the overlay sent: its message, count and base, in order. */
+  readonly asks: Array<Pick<AskRequest, "message" | "count" | "base">> = [];
 
   /** True when a take is ready, by the core's rule (takeReady): noted, or its run no longer works (T-028). */
   private ready(t: TakeView) {
@@ -619,6 +692,9 @@ export class FakeOnsite {
       const take = this.state.takes.find((t) => t.id === takeIds[n - 1]);
       if (take?.state !== "open") return;
       take.note = FAKE_NOTES[n - 1];
+      // The note card, and take 1's options (T-030).
+      take.card = structuredClone(FAKE_CARDS[n - 1]!);
+      if (n === 1) take.options = structuredClone([...FAKE_OPTIONS]);
       this.push();
     };
     // A string is a gate: a test can hold the run there (hold, release).

@@ -324,6 +324,13 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
 
   const onWrote = (e: Extract<CoreEvent, { type: "wrote" }>) => {
     if (!core || !inScope(e.path)) return;
+    // The person moved an option (T-030): the page updates by HMR, and nothing flashes.
+    if (e.by === "person") {
+      if (!shown.ids.includes(e.take)) return;
+      const changed = serveShown(shown.ids);
+      enqueue(() => update(changed));
+      return;
+    }
     // The marks come from the content that this write wrote, now, before a
     // later write can shift its lines (fixes the T-196 rough edge).
     const content = core.take(e.take)?.files.find((f) => f.path === e.path)?.after;
@@ -473,6 +480,8 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
         await c.deletePreset(r.id);
         return {};
       }),
+    // The person moved an option in a take's card (T-030): the core rewrites the value, HMR shows it.
+    "POST option": (r) => withCore((c) => c.setOption(r)),
   };
 
   // ─── The plugin ───────────────────────────────────────────────────────

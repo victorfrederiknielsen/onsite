@@ -526,4 +526,50 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     expect(code).toMatch(/core\/src\/contracts\.ts/);
     expect(code).not.toMatch(/core\/src\/index\.ts/);
   });
+
+  it("moves an option of the shown take by HMR, with no flash and no agent call (T-030)", async () => {
+    byMessage.Option = {
+      steps: [
+        {
+          tool: "src_edit",
+          input: {
+            path: "src/Other.tsx",
+            old: "<p>Other A</p>",
+            new: "<p style={{ opacity: 0.5 /* onsite:fade */ }}>Other A</p>",
+          },
+        },
+        {
+          tool: "take_note",
+          input: {
+            title: "A faded line",
+            why: "A faded line, so the card reads first.",
+            points: ["Faded line", "Same text"],
+            options: [{ id: "fade", label: "Fade", kind: "range", min: 0, max: 1, step: 0.1, unit: "", default: 0.5 }],
+          },
+        },
+      ],
+    };
+    const { run } = await ok<{ run: string }>(post("ask", { message: "Option", context }));
+    await until("the run", () => core.state().running === "");
+    const take = `${run}-1`;
+    expect(core.state().showing).toContain(take);
+    await new Promise((r) => setTimeout(r, 300));
+    msgs.length = 0;
+    expect(await ok(post("option", { take, option: "fade", value: 0.8 }))).toEqual({
+      value: 0.8,
+      path: "src/Other.tsx",
+    });
+    await until("the update", () => hmr().length > 0);
+    expect(paths()).toEqual(["/src/Other.tsx"]);
+    // The transform may write 0.8 as .8.
+    expect(await code("/src/Other.tsx")).toMatch(/opacity: 0?\.8\b/);
+    expect(core.take(take)?.files.find((f) => f.path === "src/Other.tsx")?.after).toContain(
+      "opacity: 0.8 /* onsite:fade */",
+    );
+    await new Promise((r) => setTimeout(r, 200));
+    expect(custom("onsite:flash")).toEqual([]);
+    // The route checks the shape before the core sees it.
+    expect((await post("option", { take, option: "fade", value: { a: 1 } })).status).toBe(400);
+    expect((await post("option", { take, option: "fade", value: "high" })).status).toBe(400);
+  });
 });

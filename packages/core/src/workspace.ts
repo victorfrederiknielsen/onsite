@@ -8,15 +8,19 @@ import {
   type LogPayloads,
   MAX_FILE,
   MAX_TAKES,
+  type NoteCard,
+  type NoteInput,
   type RunId,
   type Scope,
   type Take,
+  type TakeOption,
   type Workspace,
   type Write,
 } from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
 import { changedLines } from "./export/diff.ts";
-import { cleanNote } from "./note.ts";
+import { cleanCard } from "./note.ts";
+import { cleanOptions } from "./options.ts";
 import { cleanPath } from "./scope.ts";
 
 export interface WorkspaceOptions {
@@ -185,19 +189,50 @@ export class TakeWorkspace implements Workspace {
   }
 
   /**
-   * Notes take n's idea. A take with no write yet may get its note: the
-   * agent may note a take before or between its writes, and the note
-   * applies once the take exists. A take that never gets a write never
-   * shows, so its note never shows either.
+   * Notes take n's idea as a card, with its options (T-030). A take with
+   * no write yet may get its note: the agent may note a take before or
+   * between its writes, and the note applies once the take exists. A take
+   * that never gets a write never shows, so its note never shows either.
+   * An option needs its marker in the take's files, so a note with options
+   * comes after the writes.
    */
-  note(take: number, text: string): Promise<string> {
+  note(take: number, input: NoteInput): Promise<{ card: NoteCard; options: TakeOption[] }> {
     return this.call(async () => {
       const n = this.takeNo(take, true);
       this.open(n);
-      const clean = cleanNote(text);
-      this.opts.note({ run: this.run, take: takeId(this.run, n), n, text: clean });
-      return clean;
+      const card = cleanCard(input);
+      const options = cleanOptions(input.options, this.filesOf(n));
+      const p: LogPayloads["noted"] = { run: this.run, take: takeId(this.run, n), n, text: card.why, card };
+      if (options.length > 0) p.options = options;
+      this.opts.note(p);
+      return { card, options };
     });
+  }
+
+  /** The files of take n as it sees them now, in the order the run first touched them; none for a deleted file. */
+  private filesOf(n: number): Array<{ path: string; content: string }> {
+    const out: Array<{ path: string; content: string }> = [];
+    for (const p of this.order) {
+      const c = this.files[n - 1]!.get(p) ?? this.base.get(p);
+      if (c !== undefined) out.push({ path: p, content: c });
+    }
+    return out;
+  }
+
+  /**
+   * The person moved an option of take n (T-030): `write` logs the new
+   * file and returns it, and the take holds it from now on. It runs
+   * between the agent's tool calls, so a later write of the agent starts
+   * from the person's value. It counts as no tool call, and it runs after
+   * the run's end too.
+   */
+  adopt(n: number, write: () => { path: string; content: string }): Promise<void> {
+    const next = this.queue.then(() => {
+      const w = write();
+      if (n >= 1 && n <= this.count) this.files[n - 1]!.set(w.path, w.content);
+    });
+    this.queue = next.catch(() => {});
+    return next;
   }
 
   /** Refuses a call into take n when the person skipped it (T-028). */

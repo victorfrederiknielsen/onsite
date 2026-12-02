@@ -24,6 +24,8 @@ import {
 import { OnsiteError } from "../errors.ts";
 import { type FenceKind, fence } from "../fence.ts";
 import { type Fold, parseStamp } from "../fold.ts";
+import { cardText } from "../note.ts";
+import { stripMarks, valueText } from "../options.ts";
 import { cleanPath, docsIn } from "../scope.ts";
 import { unifiedDiff } from "./diff.ts";
 
@@ -278,7 +280,15 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
       // note: a run of one take replies with a summary; a run of several
       // takes replies with one concept line per take, which is the label.
       const took = fold.reply(view.of);
-      if (view.note) {
+      if (view.card) {
+        // The card and the options' labels are agent text: they go inside the fence (T-030).
+        md.push(
+          "The idea of this take, in the drafting agent's words:",
+          "",
+          block("note", take.id, cardText(view.card), "text"),
+          "",
+        );
+      } else if (view.note) {
         // The label is agent text too: it goes inside the fence, as the note's title.
         const idea = view.label ? `${view.label}\n\n${view.note}` : view.note;
         md.push("The idea of this take, in the drafting agent's words:", "", block("note", take.id, idea, "text"), "");
@@ -286,9 +296,23 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
         const summary = view.label ?? ((took?.takeIds.length ?? 0) > 1 ? "" : (took?.reply ?? ""));
         if (summary) md.push("The drafting agent's summary:", "", block("reply", take.id, summary, "text"), "");
       }
+      // Each option and the value the person chose; the diffs hold those values (T-030).
+      if (view.options?.length) {
+        const lines = view.options.map((o) => {
+          const moved = o.value === o.default ? "" : ` (the draft had ${valueText(o, o.default)})`;
+          return `- ${o.label}: ${valueText(o, o.value)}${moved}`;
+        });
+        md.push(
+          "The person tuned these options in the card. Build the chosen values:",
+          "",
+          block("options", take.id, lines.join("\n"), "text"),
+          "",
+        );
+      }
       md.push("Its files, each with its diff against the disk version that the take started from:", "");
       for (const f of take.files) {
-        const d = unifiedDiff(f.path, f.before, f.after);
+        // The options' markers are Onsite's, not the design's.
+        const d = unifiedDiff(f.path, f.before, f.after === null ? null : stripMarks(f.after));
         md.push(
           `#### ${code(f.path)} (+${d.added} -${d.removed})`,
           "",

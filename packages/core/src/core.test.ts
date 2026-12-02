@@ -822,17 +822,21 @@ describe("comments", () => {
     });
   });
 
-  it("logs each take's note, which survives a restart and goes, fenced, to an ask that refines the take (T-024)", async () => {
+  it("logs each take's note card, which survives a restart and goes, fenced, to an ask that refines the take (T-024)", async () => {
     const dir = app();
-    const idea = "A bigger title in src/components/Hero.tsx, so the page says what it is at once.";
+    const card = {
+      title: "A bigger title",
+      why: "A bigger title in src/components/Hero.tsx, so the page says what it is at once.",
+      points: ["**Bigger** title", "Less space above it"],
+    };
     const agent = new FakeAgent((ask) =>
       ask.message === "refine"
         ? { steps: [{ tool: "src_edit", input: { path: "src/App.tsx", old: "Big", new: "Bigger" } }], reply: "" }
         : {
             steps: [
               { tool: "src_write", input: { path: "src/App.tsx", content: "<h1>Big</h1>\n", take: 1 } },
-              { tool: "take_note", input: { take: 1, text: "Too short." } },
-              { tool: "take_note", input: { take: 1, text: idea } },
+              { tool: "take_note", input: { take: 1, ...card, why: "Too short." } },
+              { tool: "take_note", input: { take: 1, ...card } },
               { tool: "src_write", input: { path: "src/App.tsx", content: "<h1>Small</h1>\n", take: 2 } },
             ],
             reply: "Take 1: big\nTake 2: small",
@@ -842,27 +846,27 @@ describe("comments", () => {
     const { run } = await core.ask({ message: "Two titles", count: 2, context: pageContext() });
     const s = await idle(core);
     expect(agent.calls[0]!.tools).toContain("take_note");
-    // The short note is refused with a reason; the second lands, with the path shortened.
+    // The short why line is refused with a reason; the second note lands, with the path shortened.
     expect(agent.calls[0]!.results.filter((r) => r.tool === "take_note").map((r) => r.result)).toEqual([
-      { text: expect.stringContaining("write 60 to 320"), isError: true },
-      { text: "Noted take 1: A bigger title in Hero.tsx, so the page says what it is at once." },
+      { text: expect.stringContaining("why is 10 characters; write 20 to 160."), isError: true },
+      { text: "Noted take 1: A bigger title." },
     ]);
-    const note = "A bigger title in Hero.tsx, so the page says what it is at once.";
-    expect(s.takes.map((t) => [t.no, t.note])).toEqual([
-      [1, note],
-      [2, undefined],
+    const why = "A bigger title in Hero.tsx, so the page says what it is at once.";
+    expect(s.takes.map((t) => [t.no, t.note, t.card?.title])).toEqual([
+      [1, why, "A bigger title"],
+      [2, undefined, undefined],
     ]);
     // A note is a logged event, so a state follows it.
-    expect(events.some((e) => e.type === "state" && e.state.takes[0]?.note === note)).toBe(true);
+    expect(events.some((e) => e.type === "state" && e.state.takes[0]?.note === why)).toBe(true);
 
     await core.close();
     const { core: again } = await open(dir, agent);
-    expect(again.state().takes.map((t) => t.note)).toEqual([note, undefined]);
-    // A new ask on take 1 refines it: the agent gets its note.
+    expect(again.state().takes.map((t) => t.card?.why)).toEqual([why, undefined]);
+    // A new ask on take 1 refines it: the agent gets its note card.
     await again.show(`${run}-1`);
     await again.ask({ message: "refine", context: pageContext() });
     await idle(again);
-    expect(agent.calls[1]!.ask).toMatchObject({ baseNo: 1, baseNote: note });
+    expect(agent.calls[1]!.ask).toMatchObject({ baseNo: 1, baseNote: why, baseCard: { ...card, why } });
   });
 });
 
@@ -1059,7 +1063,10 @@ describe("takes as they land (T-028)", () => {
     tool: "src_write" as const,
     input: { path: "src/App.tsx", content, take: n },
   });
-  const noteOf = (n: number) => ({ tool: "take_note" as const, input: { take: n, text: IDEAS[n - 1] } });
+  const noteOf = (n: number) => ({
+    tool: "take_note" as const,
+    input: { take: n, title: `Title ${n}`, why: IDEAS[n - 1], points: ["A title", "No line"] },
+  });
   /** A run of three takes that waits at "after-1" once take 1 is noted, and at "after-2" once take 2 is noted. */
   const three: Script = {
     steps: [
@@ -1206,5 +1213,129 @@ describe("takes as they land (T-028)", () => {
     expect(core.state().running).toBe(run);
     agent.open("go");
     await idle(core);
+  });
+});
+
+describe("options (T-030)", () => {
+  const CSS = ".hero { animation: rise 320ms /* onsite:speed */ ease both; }\n";
+  const TSX = 'export const enter = "rise" /* onsite:enter */;\n';
+  const SPEED = { id: "speed", label: "Speed", kind: "range", min: 120, max: 600, step: 20, unit: "ms", default: 320 };
+  const ENTER = {
+    id: "enter",
+    label: "Hero entrance",
+    kind: "choice",
+    values: [
+      { value: "fade", label: "Fade" },
+      { value: "rise", label: "Rise" },
+      { value: "none", label: "None" },
+    ],
+    default: "rise",
+  };
+  const NOTE = {
+    title: "Hero rises in",
+    why: "The hero rises in on load, so the page feels alive at once.",
+    points: ["**Rise** on load", "A short ease"],
+  };
+  const steps = (gate?: string): Script["steps"] => [
+    { tool: "src_write", input: { path: "src/hero.css", content: CSS } },
+    { tool: "src_write", input: { path: "src/enter.ts", content: TSX } },
+    { tool: "take_note", input: { ...NOTE, options: [SPEED, ENTER] } },
+    ...(gate
+      ? [
+          { gate },
+          { tool: "src_edit" as const, input: { path: "src/hero.css", old: "ease both", new: "ease-out both" } },
+        ]
+      : []),
+  ];
+
+  it("rewrites an option's value in the take as the person's write, and keeps the take without markers", async () => {
+    const dir = app();
+    const agent = new FakeAgent({ steps: steps(), reply: "A rise." });
+    const { core, events } = await open(dir, agent);
+    const { run } = await core.ask({ message: "Animate the hero", context: pageContext() });
+    const s = await idle(core);
+    const take = `${run}-1`;
+    expect(s.takes[0]!.options?.map((o) => [o.id, o.path, o.value])).toEqual([
+      ["speed", "src/hero.css", 320],
+      ["enter", "src/enter.ts", "rise"],
+    ]);
+    const steps0 = s.entries[0]!.steps!.length;
+    events.length = 0;
+
+    expect(await core.setOption({ take, option: "speed", value: 473 })).toEqual({ value: 480, path: "src/hero.css" });
+    expect(await core.setOption({ take, option: "enter", value: "fade" })).toEqual({
+      value: "fade",
+      path: "src/enter.ts",
+    });
+    expect(core.take(take)?.files.map((f) => f.after)).toEqual([
+      CSS.replace("320ms", "480ms"),
+      TSX.replace('"rise"', '"fade"'),
+    ]);
+    // The served files follow; the page updates by HMR, with no flash and no step of the agent.
+    expect(core.shownFiles().get("src/hero.css")).toBe(CSS.replace("320ms", "480ms"));
+    expect(events.filter((e) => e.type === "wrote")).toEqual([
+      { type: "wrote", take, path: "src/hero.css", from: 1, to: 1, by: "person" },
+      { type: "wrote", take, path: "src/enter.ts", from: 1, to: 1, by: "person" },
+    ]);
+    expect(core.state().entries[0]!.steps).toHaveLength(steps0);
+    expect(core.state().takes[0]!.options?.map((o) => o.value)).toEqual([480, "fade"]);
+    // The log has the person's writes, so they survive a restart.
+    const lines = readApp(dir, ".onsite/log.jsonl")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(lines.filter((l) => l.type === "tuned").map((l) => [l.payload.option, l.payload.value])).toEqual([
+      ["speed", 480],
+      ["enter", "fade"],
+    ]);
+
+    // Bad moves are refused with a reason.
+    await expect(core.setOption({ take, option: "speed", value: 900 })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(core.setOption({ take, option: "enter", value: "jump" })).rejects.toMatchObject({
+      code: "bad_request",
+    });
+    await expect(core.setOption({ take, option: "size", value: 1 })).rejects.toMatchObject({ code: "not_found" });
+
+    // Keep writes the chosen values, without the markers.
+    await core.keep(take);
+    expect(readApp(dir, "src/hero.css")).toBe(".hero { animation: rise 480ms ease both; }\n");
+    expect(readApp(dir, "src/enter.ts")).toBe('export const enter = "fade";\n');
+    await expect(core.setOption({ take, option: "speed", value: 400 })).rejects.toMatchObject({ code: "not_open" });
+  });
+
+  it("takes a move into a take of the run that works, so the agent's next write keeps it", async () => {
+    const dir = app();
+    const agent = new FakeAgent({ steps: steps("go"), reply: "A rise." });
+    const { core } = await open(dir, agent);
+    const { run } = await core.ask({ message: "Animate the hero", context: pageContext() });
+    for (let t = 0; t < 5000 && !agent.waitsAt("go"); t += 5) await new Promise((r) => setTimeout(r, 5));
+    await core.setOption({ take: `${run}-1`, option: "speed", value: 200 });
+    agent.open("go");
+    await idle(core);
+    expect(core.take(`${run}-1`)?.files[0]?.after).toBe(
+      ".hero { animation: rise 200ms /* onsite:speed */ ease-out both; }\n",
+    );
+  });
+
+  it("gives a refine the base take's options with their values now, and the files hold those values", async () => {
+    const dir = app();
+    const agent = new FakeAgent((ask) =>
+      ask.message === "Slower"
+        ? { steps: [{ tool: "src_read", input: { path: "src/hero.css" } }] }
+        : { steps: steps() },
+    );
+    const { core } = await open(dir, agent);
+    const { run } = await core.ask({ message: "Animate the hero", context: pageContext() });
+    await idle(core);
+    await core.setOption({ take: `${run}-1`, option: "speed", value: 560 });
+    await core.ask({ message: "Slower", base: `${run}-1`, context: pageContext() });
+    await idle(core);
+    const call = agent.calls[1]!;
+    expect(call.ask.baseCard).toEqual(NOTE);
+    expect(call.ask.baseOptions?.map((o) => [o.id, o.value])).toEqual([
+      ["speed", 560],
+      ["enter", "rise"],
+    ]);
+    expect(call.results[0]!.result.text).toContain("rise 560ms /* onsite:speed */");
   });
 });

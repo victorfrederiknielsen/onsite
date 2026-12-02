@@ -98,6 +98,18 @@ export function parseStamp(src: string): { file: string; line: number } {
 export const takeReady = (t: Pick<TakeView, "of" | "note">, running: RunId | ""): boolean =>
   t.of !== running || t.note !== undefined;
 
+/**
+ * Puts a note on a take's view: the plain text, and since T-030 the card
+ * and the options, each at its default. A later note replaces all three.
+ */
+function putNote(view: TakeView, p: LogPayloads["noted"]): void {
+  view.note = p.text;
+  if (p.card) view.card = p.card;
+  else delete view.card;
+  if (p.options?.length) view.options = p.options.map((o) => ({ ...o, value: o.default }));
+  else delete view.options;
+}
+
 const same = (a: string | null, b: string | null) => a === b;
 
 function result(b: Building): Take {
@@ -128,7 +140,7 @@ export class Fold {
   private asks = new Map<RunId, LogPayloads["asked"]>();
   private tooks = new Map<RunId, LogPayloads["took"]>();
   /** The newest note of each take, also of a take that has no write yet (T-024). */
-  private notes = new Map<TakeId, string>();
+  private notes = new Map<TakeId, LogPayloads["noted"]>();
   private openRuns = new Set<RunId>();
   private started = new Map<ChangeId, Changing>();
   private done = new Map<ChangeId, Changing>();
@@ -165,11 +177,14 @@ export class Fold {
       case "noted": {
         if (typeof e.payload.text !== "string") break;
         // A note may come before the take's first write: wrote() puts it on the take.
-        this.notes.set(e.payload.take, e.payload.text);
+        this.notes.set(e.payload.take, e.payload);
         const i = this.tv.get(e.payload.take);
-        if (i !== undefined) this.takes[i]!.note = e.payload.text;
+        if (i !== undefined) putNote(this.takes[i]!, e.payload);
         break;
       }
+      case "tuned":
+        this.tuned(e.payload);
+        break;
       case "took":
         this.took(e.at, e.payload);
         break;
@@ -263,7 +278,7 @@ export class Fold {
       // Each run numbers its takes from 1: the run's frame and bar name them 1, 2, 3.
       const view: TakeView = { id: p.take, no: b.n, of: p.run, state: "open", files: [] };
       const note = this.notes.get(p.take);
-      if (note !== undefined) view.note = note;
+      if (note !== undefined) putNote(view, note);
       this.takes.push(view);
     }
     const old = b.files.get(p.path);
@@ -273,6 +288,23 @@ export class Fold {
     b.stats = undefined;
     const no = this.takes[this.tv.get(p.take)!]!.no;
     this.step(p.run, { tool: "src_write", path: p.path, take: no, from: p.from, to: p.to });
+  }
+
+  /**
+   * The person moved an option (T-030): the take's file holds the new
+   * value. It is no write of the agent: no step, and no write range.
+   */
+  private tuned(p: LogPayloads["tuned"]): void {
+    const b = this.builds.get(p.take);
+    const i = this.tv.get(p.take);
+    if (!b || i === undefined) return;
+    const old = b.files.get(p.path);
+    if (!old) return;
+    b.files.set(p.path, { ...old, after: p.content });
+    b.stats = undefined;
+    // A new list, so a state read before stays as it was.
+    const view = this.takes[i]!;
+    if (view.options) view.options = view.options.map((o) => (o.id === p.option ? { ...o, value: p.value } : o));
   }
 
   private took(at: string, p: LogPayloads["took"]): void {
