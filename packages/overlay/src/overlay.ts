@@ -1155,6 +1155,8 @@ export class Overlay {
     this.drag = null;
     this.mover.style.transform = "";
     this.place();
+    // The card of a take's note moves off the panel's new place now, in the same frame (T-032).
+    this.layer.position();
     this.recheckScheme();
     const moves = els.flatMap((el, i) => {
       const a = before[i];
@@ -1228,6 +1230,16 @@ export class Overlay {
     const height = this.mover.querySelector<HTMLElement>(".panel")?.offsetHeight || PANEL_GUESS;
     const next = chooseAnchor(this.saved, (a) => [besideRect(a, v, PANEL_W, height), dockBox(a, v)], rects);
     if (next !== this.anchor) this.snapTo(next, "avoid");
+  }
+
+  /**
+   * The open panel's box at its anchor: where it ends up, not where a snap
+   * or its opening animation shows it now. The card of a take's note keeps
+   * clear of this box, so it moves once when the panel moves (T-032).
+   */
+  private panelBox(): Box | null {
+    const panel = this.ui.querySelector<HTMLElement>(".panel");
+    return panel ? besideRect(this.anchor, viewport(), PANEL_W, panel.offsetHeight) : null;
   }
 
   /** Back to the saved anchor when the panel closes or the targets clear. */
@@ -1984,7 +1996,7 @@ export class Overlay {
       alt: this.alt,
       altMarks: this.altMarks,
       altMenu: this.altMenu,
-      avoid: this.ui.querySelector(".panel")?.getBoundingClientRect() ?? null,
+      avoid: this.panelBox(),
       frames,
       barRun: barRun(frames, this.chosenBar),
       frameMarks: this.frameMarks,

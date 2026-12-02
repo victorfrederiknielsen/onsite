@@ -1,9 +1,10 @@
 import type { Entry, TakeView, ThreadState } from "@onsite/core";
 import { describe, expect, it } from "vitest";
-import { cardSpot } from "./card.ts";
+import { CARD_GAP, CARD_MIN_W, type CardRoom, cardSpot } from "./card.ts";
 import {
   actTake,
   anyReady,
+  BAR_EXPAND_W,
   BAR_GAP,
   barRun,
   barSpot,
@@ -14,6 +15,7 @@ import {
   frameRuns,
   LABEL_GAP,
   labelSpots,
+  placeBar,
   readyTakes,
   runMarks,
   showingOf,
@@ -337,6 +339,91 @@ describe("where the bar sits", () => {
     expect(wide.left).toBe(100);
     expect(wide.top).toBeGreaterThanOrEqual(134);
   });
+
+  it("keeps the side it opened on while it fits, and comes back to it after a scroll (T-032, A5 and B4)", () => {
+    // It opened above. A scroll takes the room above away: it goes below for now.
+    const near = { left: 100, top: 30, width: 200, height: 50 };
+    expect(barSpot(near, size, v, "above").side).toBe("below");
+    // The scroll back gives the room back: above again, as when it opened.
+    expect(barSpot({ ...near, top: 300 }, size, v, "above").side).toBe("above");
+    // A bar that opened below stays below while it fits, though there is room above.
+    expect(barSpot({ ...near, top: 300 }, size, v, "below").side).toBe("below");
+  });
+
+  it("keeps off another ask's element when another side has room (T-032, A6)", () => {
+    // Ask 1 frames the heading; ask 2 the lead paragraph right under it.
+    const heading = { left: 100, top: 100, width: 400, height: 40 };
+    const lead = { left: 100, top: 146, width: 600, height: 30 };
+    const at = barSpot(lead, size, v, undefined, [heading]);
+    expect(at).toEqual({ left: 100, top: 146 + 30 + BAR_GAP, side: "below" });
+    // The side it opened on gives way too, but only while another side is clear.
+    expect(barSpot(lead, size, v, "above", [heading]).side).toBe("below");
+    // No side is clear: the side it would take anyway.
+    const all = { left: 0, top: 0, width: 1000, height: 800 };
+    expect(barSpot(lead, size, v, undefined, [all]).side).toBe("above");
+  });
+
+  it("moves a tag off an open bar to another side, before it slides along a row (T-032, A6b)", () => {
+    // The open bar of the run that works sits above the Save button, wider than the button.
+    const save = { left: 285, top: 532, width: 152, height: 46 };
+    const open = { left: 285, top: 484, width: 228, height: 40 };
+    const clear = { left: 437, top: 532, width: 82, height: 46 };
+    const tag = barSpot(clear, { w: 120, h: 24 }, v, undefined, [save, open]);
+    expect(tag.side).toBe("below");
+    expect(tag.top).toBe(532 + 46 + BAR_GAP);
+  });
+});
+
+describe("where the bar's row sits, with its status line and expand (T-032)", () => {
+  const v = { w: 1280, h: 700 };
+  const el = { left: 264, top: 66, width: 195, height: 41 };
+
+  it("puts the status line above the row when it fits, and the row stays where it was", () => {
+    const tall = { left: 264, top: 300, width: 195, height: 41 };
+    const plain = placeBar({ el: tall, w: 228, h: 40, stat: 0, slot: BAR_EXPAND_W }, v);
+    const busy = placeBar({ el: tall, w: 228, h: 62, stat: 22, slot: BAR_EXPAND_W }, v);
+    expect(busy.side).toBe("above");
+    expect(busy.stat).toBe(true);
+    expect(busy.box.top).toBe(plain.box.top - 22);
+    expect(busy.box.top + busy.box.height).toBe(plain.box.top + plain.box.height);
+  });
+
+  it("hides the status line, not the side, when there is no room for it (A5)", () => {
+    // A heading near the top: the row fits above it, the row and the status line do not.
+    const plain = placeBar({ el, w: 262, h: 40, stat: 0, slot: 0 }, v, "above");
+    const busy = placeBar({ el, w: 228, h: 62, stat: 22, slot: BAR_EXPAND_W }, v, "above");
+    expect(plain.side).toBe("above");
+    // The box is the bar at its widest: with the slot of expand, which shows while the chat is closed.
+    expect(busy).toEqual({
+      box: { left: 264, top: plain.box.top, width: 228 + BAR_EXPAND_W, height: 40 },
+      side: "above",
+      stat: false,
+    });
+  });
+
+  it("puts the status line below the row when the bar sits below the element", () => {
+    const top = { ...el, top: 10 };
+    const busy = placeBar({ el: top, w: 228, h: 62, stat: 22, slot: BAR_EXPAND_W }, v);
+    expect(busy.side).toBe("below");
+    expect(busy.stat).toBe(true);
+    expect(busy.box.top).toBe(10 + 41 + BAR_GAP);
+  });
+
+  it("keeps the row of tags in place when expand comes and goes on a bar left of its element (A10)", () => {
+    // A form that fills a short window: the bar sits left of it, lined up with its right edge.
+    const form = { left: 264, top: 3, width: 528, height: 396 };
+    const short = { w: 1280, h: 400 };
+    const closed = placeBar({ el: form, w: 228, h: 40, stat: 0, slot: 0 }, short);
+    const open = placeBar({ el: form, w: 194, h: 40, stat: 0, slot: BAR_EXPAND_W }, short);
+    expect(closed.side).toBe("left");
+    expect(open.side).toBe("left");
+    expect(open.box).toEqual(closed.box);
+    // At the right edge of the viewport, the same.
+    const edge = { left: 1150, top: 300, width: 100, height: 40 };
+    expect(placeBar({ el: edge, w: 194, h: 40, stat: 0, slot: BAR_EXPAND_W }, v).box.left).toBe(
+      placeBar({ el: edge, w: 228, h: 40, stat: 0, slot: 0 }, v).box.left,
+    );
+  });
 });
 
 describe("where the hold-Alt labels sit", () => {
@@ -443,33 +530,41 @@ describe("the card of a take's note (T-030)", () => {
     expect(cardTake(working, ["r1-1"], new Map())).toBeUndefined();
   });
 
-  it("goes right of the frame, else left, else below, else above, else beside the bar", () => {
+  /** The room around a frame: bars, the frames of other asks, and the panel. */
+  const room = (bars: B[] = [], panel: B | null = null, frames: B[] = []): CardRoom => ({ bars, frames, panel });
+  type B = { left: number; top: number; width: number; height: number };
+  const inside = (a: B, b: B) =>
+    a.left <= b.left && a.top <= b.top && a.left + a.width >= b.left + b.width && a.top + a.height >= b.top + b.height;
+
+  it("goes right of the frame, else left, else below, else above, else where it covers the least", () => {
     const bar = { left: 300, top: 252, width: 220, height: 40 };
     // Room on the right: lined up with the bar's top.
-    const right = cardSpot({ left: 300, top: 300, width: 400, height: 200 }, bar, size, v, [bar]);
-    expect(right).toEqual({ left: 712, top: 252, side: "right" });
+    const right = cardSpot({ left: 300, top: 300, width: 400, height: 200 }, bar, size, v, room([bar]));
+    expect(right).toEqual({ left: 712, top: 252, side: "right", key: "block/block" });
     // No room on the right: left of the frame.
     const wide = { left: 400, top: 300, width: 600, height: 200 };
-    expect(cardSpot(wide, { ...bar, left: 400 }, size, v, []).side).toBe("left");
-    expect(cardSpot(wide, { ...bar, left: 400 }, size, v, []).left).toBe(400 - 12 - 320);
+    expect(cardSpot(wide, { ...bar, left: 400 }, size, v, room()).side).toBe("left");
+    expect(cardSpot(wide, { ...bar, left: 400 }, size, v, room()).left).toBe(400 - 12 - 320);
     // No room on either side: below the frame, then above it.
     const full = { left: 100, top: 80, width: 1080, height: 300 };
-    expect(cardSpot(full, null, size, v, [])).toEqual({ left: 100, top: 392, side: "below" });
+    expect(cardSpot(full, null, size, v, room())).toEqual({ left: 100, top: 392, side: "below", key: "block" });
     const low = { left: 100, top: 420, width: 1080, height: 300 };
-    expect(cardSpot(low, null, size, v, [])).toEqual({ left: 100, top: 108, side: "above" });
-    // The whole page: beside the bar.
+    expect(cardSpot(low, null, size, v, room())).toEqual({ left: 100, top: 108, side: "above", key: "block" });
+    // The whole page: nothing is free, and every spot is inside the frame. Beside the bar, off it.
     const page = { left: 0, top: 0, width: 1280, height: 800 };
     const pageBar = { left: 8, top: 8, width: 200, height: 40 };
-    expect(cardSpot(page, pageBar, size, v, [pageBar])).toEqual({ left: 220, top: 8, side: "bar" });
+    expect(cardSpot(page, pageBar, size, v, room([pageBar]))).toEqual({ left: 220, top: 8, side: "least" });
     // The content beside a 200 px sidebar: the card narrows into the sidebar's strip, left of the frame.
     const main = { left: 196, top: 20, width: 1080, height: 780 };
     const mainBar = { left: 202, top: 26, width: 240, height: 40 };
-    const strip = cardSpot(main, mainBar, size, v, [mainBar]);
-    expect(strip).toMatchObject({ left: 8, side: "left", width: 196 - 12 - 8 });
-    expect(strip.top).toBe(26);
-    // A strip narrower than CARD_MIN_W is no room: beside the bar.
+    const strip = cardSpot(main, mainBar, size, v, room([mainBar]));
+    expect(strip).toEqual({ left: 8, top: 20, side: "left", width: 196 - 12 - 8, key: "block/block" });
+    // A strip narrower than CARD_MIN_W is no room: the card covers what it must, but not the bar.
     const wider = { ...main, left: 120 };
-    expect(cardSpot(wider, mainBar, size, v, [mainBar]).side).toBe("bar");
+    const least = cardSpot(wider, mainBar, size, v, room([mainBar]));
+    expect(least.side).toBe("least");
+    expect(hit(box(least), mainBar)).toBe(false);
+    expect(inside(wider, box(least))).toBe(false);
   });
 
   it("keeps clear of the bars and the panel, and stays inside the viewport", () => {
@@ -478,29 +573,144 @@ describe("the card of a take's note (T-030)", () => {
     const bar = { left: 300, top: 252, width: 220, height: 40 };
     // The panel takes the right side: the card goes left of the frame.
     const moved = { ...frame, left: 400 };
-    const at = cardSpot(moved, { ...bar, left: 400 }, size, v, [{ ...bar, left: 400 }, panel]);
-    expect(at).toEqual({ left: 68, top: 252, side: "left" });
+    const at = cardSpot(moved, { ...bar, left: 400 }, size, v, room([{ ...bar, left: 400 }], panel));
+    expect(at).toEqual({ left: 68, top: 252, side: "left", key: "block/block" });
     expect(hit(box(at), panel)).toBe(false);
     // An older run's bar right of the frame: the card goes below the bar's line, by the frame's top.
     const other = { left: 712, top: 252, width: 200, height: 40 };
-    const below = cardSpot(frame, bar, size, v, [bar, other]);
-    expect(below).toEqual({ left: 712, top: 300, side: "right" });
+    const below = cardSpot(frame, bar, size, v, room([bar, other]));
+    expect(below).toEqual({ left: 712, top: 300, side: "right", key: "block/frame" });
     // A narrow window with the panel open: no side has room for the whole card, so it narrows into the
     // strip left of the frame, and stays off the frame and the panel.
     const narrow = { w: 900, h: 600 };
     const h1 = { left: 264, top: 120, width: 320, height: 50 };
     const h1Bar = { left: 264, top: 72, width: 200, height: 40 };
     const side = { left: 477, top: 124, width: 400, height: 400 };
-    const spot = cardSpot(h1, h1Bar, { w: 320, h: 460 }, narrow, [h1Bar, side]);
-    expect(spot).toEqual({ left: 8, top: 8, side: "left", width: 264 - 12 - 8 });
-    // With a strip too narrow too, the card goes beside the bar, off the panel.
-    const tight = cardSpot({ ...h1, left: 150 }, { ...h1Bar, left: 150 }, { w: 320, h: 460 }, narrow, [
-      { ...h1Bar, left: 150 },
-      side,
-    ]);
-    expect(tight.side).toBe("bar");
+    const spot = cardSpot(h1, h1Bar, { w: 320, h: 460 }, narrow, room([h1Bar], side));
+    expect(spot).toEqual({ left: 8, top: 8, side: "left", width: 264 - 12 - 8, key: "block/block" });
+    // With a strip too narrow too, the card covers what it must, off the panel and the bar.
+    const tightBar = { ...h1Bar, left: 150 };
+    const tight = cardSpot({ ...h1, left: 150 }, tightBar, { w: 320, h: 460 }, narrow, room([tightBar], side));
+    expect(tight.side).toBe("least");
+    expect(hit({ ...tight, width: 320, height: 460 }, side)).toBe(false);
+    expect(hit({ ...tight, width: 320, height: 460 }, tightBar)).toBe(false);
     // A tall card scrolls inside: it is never taller than the viewport allows.
-    const tall = cardSpot(frame, bar, { w: 320, h: 2000 }, v, []);
+    const tall = cardSpot(frame, bar, { w: 320, h: 2000 }, v, room());
     expect(tall.top).toBe(8);
+  });
+
+  it("starts the right spot right of the frame and its bar, so the element's width does not move it (T-032, A1)", () => {
+    // The Save button, 152 px with its frame, under a bar 228 px wide, near the bottom of a short window.
+    const short = { w: 1280, h: 620 };
+    const card = { w: 320, h: 392 };
+    const bar = { left: 285, top: 484, width: 228, height: 40 };
+    const frame = (width: number) => ({ left: 285, top: 532, width, height: 46 });
+    const first = cardSpot(frame(152), bar, card, short, room([bar]));
+    expect(first).toEqual({ left: 285 + 228 + CARD_GAP, top: 620 - 8 - 392, side: "right", key: "block/block" });
+    expect(hit(box(first), bar)).toBe(false);
+    // The element grows by the bar's overhang, as on a slider's release: the card stays.
+    for (const w of [160, 200, 228]) expect(cardSpot(frame(w), bar, card, short, room([bar]))).toEqual(first);
+    // Wider than the bar, it moves with the frame's edge, on the same side.
+    expect(cardSpot(frame(252), bar, card, short, room([bar]))).toEqual({ ...first, left: 285 + 252 + CARD_GAP });
+  });
+
+  it("starts the left spot left of both, and the above spot above the bar", () => {
+    // An element at the right edge: its bar is pushed in from the edge, so it sticks out on the left.
+    const frame = { left: 1100, top: 300, width: 172, height: 60 };
+    const bar = { left: 1044, top: 252, width: 228, height: 40 };
+    const left = cardSpot(frame, bar, size, v, room([bar]));
+    expect(left).toEqual({ left: 1044 - CARD_GAP - 320, top: 252, side: "left", key: "block/block" });
+    // A row as wide as a narrow window: the card goes above the bar, not over it (the 800×600 resize).
+    const row = { left: 31, top: 419, width: 738, height: 41 };
+    const rowBar = { left: 31, top: 371, width: 228, height: 40 };
+    const above = cardSpot(row, rowBar, { w: 320, h: 228 }, { w: 800, h: 600 }, room([rowBar]));
+    expect(above).toEqual({ left: 31, top: 371 - CARD_GAP - 228, side: "above", key: "block" });
+  });
+
+  it("keeps off the frames of other asks (T-032, A7)", () => {
+    // The Save button with its bar, and the Clear button of another ask right of it.
+    const save = { left: 285, top: 532, width: 152, height: 46 };
+    const bar = { left: 285, top: 484, width: 228, height: 40 };
+    const clear = { left: 437, top: 532, width: 103, height: 46 };
+    const at = cardSpot(save, bar, { w: 320, h: 184 }, { w: 1280, h: 860 }, room([bar], null, [clear]));
+    expect(hit({ ...at, width: 320, height: 184 }, clear)).toBe(false);
+    // Right of the bar is on the Clear button: the card goes below.
+    expect(at).toEqual({ left: 285, top: 578 + CARD_GAP, side: "below", key: "block" });
+  });
+
+  it("keeps the side it opened on while that side has room, also narrowed (T-032, A8)", () => {
+    // A form that fills a short window; its bar sits left of it. With the panel on the right, the card
+    // opened in the strip left of the form, under the bar.
+    const short = { w: 1280, h: 400 };
+    const card = { w: 320, h: 184 };
+    const form = { left: 264, top: 3, width: 528, height: 396 };
+    const bar = { left: 28, top: 11, width: 228, height: 40 };
+    const panel = { left: 860, top: 37, width: 392, height: 286 };
+    const opened = cardSpot(form, bar, card, short, room([bar], panel));
+    expect(opened).toEqual({
+      left: 8,
+      top: 11 + 40 + CARD_GAP,
+      side: "left",
+      width: 264 - CARD_GAP - 8,
+      key: "frame/bar",
+    });
+    // The chat closes: right of the form is free now, but the card keeps its spot.
+    expect(cardSpot(form, bar, card, short, room([bar]), { prefer: opened })).toEqual(opened);
+    // Without the spot it opened on, it goes right.
+    expect(cardSpot(form, bar, card, short, room([bar])).side).toBe("right");
+  });
+
+  it("keeps the spot it opened on, not only the side, while it is free (T-032)", () => {
+    // A heading under a bar that is wider than it. The panel takes the right edge of the window, so
+    // the spot right of the bar has no room: the card opened right of the heading, under the bar.
+    const h1 = { left: 264, top: 66, width: 211, height: 41 };
+    const bar = { left: 264, top: 18, width: 262, height: 40 };
+    const card = { w: 320, h: 205 };
+    const panel = { left: 856, top: 83, width: 400, height: 393 };
+    const opened = cardSpot(h1, bar, card, { w: 1280, h: 520 }, room([bar], panel));
+    expect(opened).toEqual({ left: 264 + 211 + CARD_GAP, top: 66, side: "right", key: "frame/frame" });
+    // The chat closes: the spot right of the bar is free now, but the card stays where it is.
+    expect(cardSpot(h1, bar, card, { w: 1280, h: 520 }, room([bar]), { prefer: opened })).toEqual(opened);
+  });
+
+  it("narrows into the strip under a bar beside a tall element, not over its own frame (T-032, B5)", () => {
+    // A table taller than the viewport, scrolled: the bar sits left of it, over the sidebar.
+    const short = { w: 1280, h: 520 };
+    const table = { left: 264, top: -200, width: 1008, height: 1400 };
+    const bar = { left: 28, top: 42, width: 228, height: 40 };
+    const at = cardSpot(table, bar, { w: 320, h: 272 }, short, room([bar]), { heightAt: () => 335 });
+    expect(at).toEqual({ left: 8, top: 42 + 40 + CARD_GAP, side: "left", width: 264 - CARD_GAP - 8, key: "frame/bar" });
+  });
+
+  it("places a strip card at its height as measured at the strip's width (T-032, A2)", () => {
+    const main = { left: 196, top: 20, width: 1080, height: 780 };
+    const widths: number[] = [];
+    const at = cardSpot(main, null, { w: 320, h: 300 }, { w: 1280, h: 600 }, room(), {
+      heightAt: (w) => {
+        widths.push(w);
+        return 580;
+      },
+    });
+    // Measured once: 580 px tall, so it moves up from the frame's top to stay inside the viewport.
+    expect(widths).toEqual([196 - CARD_GAP - 8]);
+    expect(at).toEqual({ left: 8, top: 600 - 8 - 580, side: "left", width: 176, key: "block/block" });
+  });
+
+  it("goes where it covers the least when nothing is free: off the panel, never inside its own frame (T-032, B11)", () => {
+    // A 700×600 window: a stat as wide as the content, its bar, and the panel over the right half.
+    const small = { w: 700, h: 600 };
+    const card = { w: 320, h: 228 };
+    const frame = { left: 31, top: 419, width: 638, height: 41 };
+    const bar = { left: 31, top: 371, width: 228, height: 40 };
+    const panel = { left: 277, top: 123, width: 400, height: 392 };
+    const at = cardSpot(frame, bar, card, small, room([bar], panel), { heightAt: () => 284 });
+    // It narrows into the space left of the panel, above the bar, and covers nothing.
+    expect(at).toEqual({ left: 8, top: 371 - CARD_GAP - 284, side: "least", width: 277 - CARD_GAP - 8 });
+    expect(at.width).toBeGreaterThanOrEqual(CARD_MIN_W);
+    // A frame that fills the viewport but for a corner: the card does not sit inside the frame.
+    const big = { left: 0, top: 0, width: 1280, height: 600 };
+    const bigBar = { left: 8, top: 8, width: 228, height: 40 };
+    const far = cardSpot(big, bigBar, size, v, room([bigBar]));
+    expect(inside(big, box(far))).toBe(false);
   });
 });
