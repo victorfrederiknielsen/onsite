@@ -78,6 +78,8 @@ export const MOTION = {
   press: 80,
   /** The dock and the panel glide into a new anchor. */
   snap: 240,
+  /** The thread glides down to an ask that the person sent (T-043). */
+  glide: 240,
   /** The dock's tooltip fades and lifts in. */
   tip: 140,
   /** With reduced motion, the flash is a still outline for this long. */

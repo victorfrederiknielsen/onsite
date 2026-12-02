@@ -1,7 +1,7 @@
 ---
 id: T-043
 title: The thread shows what the person is working on, and the panel's views fit their buttons
-status: next
+status: doing
 owner: agent
 adr:
 ---

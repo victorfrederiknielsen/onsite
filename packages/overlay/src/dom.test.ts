@@ -11,6 +11,26 @@ describe("update in place (morph, T-031)", () => {
     expect(live.textContent).toBe("Reading Card.tsx");
   });
 
+  it("adds only the new piece to a text that grows, so a selection in it holds (T-043)", () => {
+    const live = h("p", { class: "reply" }, "I look at the heading");
+    document.body.append(live);
+    const text = live.firstChild as Text;
+    const word = document.createRange();
+    word.setStart(text, 14);
+    word.setEnd(text, 21);
+    expect(word.toString()).toBe("heading");
+    // Setting the whole text would collapse the selection in a browser. happy-dom keeps it either way, so check the call.
+    const add = vi.spyOn(text, "appendData");
+    morph(live, h("p", { class: "reply" }, "I look at the heading and the button."));
+    expect(add).toHaveBeenCalledWith(" and the button.");
+    expect(live.firstChild).toBe(text);
+    expect(word.toString()).toBe("heading");
+    // Text that changes in another way is set whole.
+    morph(live, h("p", { class: "reply" }, "Done."));
+    expect(live.textContent).toBe("Done.");
+    live.remove();
+  });
+
   it("follows the newer attributes, and keeps the ones that code set after the render", () => {
     const live = h("button", { class: "ib", "aria-pressed": "true", title: "Old" });
     live.style.left = "12px";
