@@ -2,6 +2,7 @@
 import type { ThreadState, WsEventName, WsEvents } from "@onsite/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../src/client.ts";
+import { PANEL_H } from "../src/dock.ts";
 import { altKey } from "../src/dom.ts";
 import { Overlay } from "../src/overlay.ts";
 import { css, MOTION } from "../src/styles.ts";
@@ -663,6 +664,30 @@ describe("the dock's place", () => {
     expect(dock().style.transform).toBe("");
     expect(dock().style.transition).toBe("");
   });
+
+  it("opens the panel off the selection at once: the dock fades in there, with no glide across the page (T-035)", async () => {
+    fakeLayout();
+    mount();
+    await sleep(20);
+    // A selected element under the dock at the bottom right: the panel opens at the bottom centre.
+    const el = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
+    el.getBoundingClientRect = () => new DOMRect(innerWidth - 200, innerHeight - 60, 180, 40);
+    o!.togglePin(el);
+    o!.setOpen(true);
+    expect(o!.anchor).toBe("bottom-center");
+    const panel = $("[data-panel]")!;
+    for (const part of [dock(), panel]) {
+      expect(part.classList.contains("snapping")).toBe(false);
+      expect(part.style.transform).toBe("");
+    }
+    expect(dock().classList.contains("in")).toBe(true);
+    // Once the panel's entrance ends, they glide together again: back to the saved anchor when the selection clears.
+    panel.dispatchEvent(new Event("animationend", { bubbles: true }));
+    dock().dispatchEvent(new Event("animationend", { bubbles: true }));
+    o!.togglePin(el);
+    expect(o!.anchor).toBe("bottom-right");
+    for (const part of [dock(), panel]) expect(part.classList.contains("snapping")).toBe(true);
+  });
 });
 
 describe("the dock's tooltip", () => {
@@ -767,6 +792,57 @@ describe("the panel keeps off the selection", () => {
     await until(() => fake.prefs.dock === "top-center");
     o!.setOpen(false);
     expect(o!.anchor).toBe("top-center");
+  });
+});
+
+describe("the open panel keeps its header in place (T-035)", () => {
+  /** The panel's place: one height, and its top and bottom edges as the overlay sets them. */
+  const box = () => {
+    const s = $("[data-panel]")!.style;
+    return { height: s.height, top: s.top, bottom: s.bottom };
+  };
+
+  it("keeps one height while a run adds lines and the take bar, and when the view changes", async () => {
+    mount();
+    o!.setOpen(true);
+    const panel = $("[data-panel]");
+    const head = $("[data-head]");
+    const first = box();
+    // A bottom anchor: the panel's bottom edge and its height are set, so its top edge stays.
+    expect(first).toEqual({ height: `${PANEL_H}px`, top: "", bottom: `${24 + 48 + 12}px` });
+    o!.textarea.value = "Make the budget easier to read";
+    o!.textarea.dispatchEvent(new Event("input"));
+    await o!.send();
+    await until(() => $("[data-live]") !== null);
+    expect(box()).toEqual(first);
+    await until(() => o!.thread.running === "" && $("[data-takebar]") !== null);
+    expect(box()).toEqual(first);
+    for (const tab of ["changes", "export", "thread"] as const) {
+      o!.setTab(tab);
+      expect(box(), tab).toEqual(first);
+    }
+    // The same panel and header throughout: nothing opened again.
+    expect($("[data-panel]")).toBe(panel);
+    expect($("[data-head]")).toBe(head);
+    // The body takes the room the other rows leave, and scrolls; the panel sets no height of its own on it.
+    expect($(".panel .body")!.style.maxHeight).toBe("");
+    expect(css).toMatch(/\.panel > \.body \{[^}]*flex: 1 1 0; min-height: 0; overflow-y: auto;/);
+    expect(css).not.toMatch(/\.body \{[^}]*max-height/);
+  });
+
+  it("has the same height at a top anchor, and less in a short window", async () => {
+    mount();
+    o!.moveDock("top-left");
+    o!.setOpen(true);
+    expect(box()).toEqual({ height: `${PANEL_H}px`, top: `${24 + 48 + 12}px`, bottom: "" });
+    const h = innerHeight;
+    Object.defineProperty(window, "innerHeight", { value: 500, configurable: true });
+    try {
+      window.dispatchEvent(new Event("resize"));
+      expect(box().height).toBe(`${500 - 24 - 48 - 12 - 24}px`);
+    } finally {
+      Object.defineProperty(window, "innerHeight", { value: h, configurable: true });
+    }
   });
 });
 
