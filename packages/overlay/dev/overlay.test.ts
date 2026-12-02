@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { ThreadState, WsEventName, WsEvents } from "@onsite/core";
+import type { ChangeId, ThreadState, WsEventName, WsEvents } from "@onsite/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../src/client.ts";
 import { PANEL_H } from "../src/dock.ts";
@@ -31,14 +31,14 @@ let fake: FakeOnsite;
 let hot: FakeHot;
 
 /** Mounts the overlay on the fake server. `pace` is the time of each scripted step of a run, in milliseconds. */
-function mount(initial?: ThreadState, pace = 2) {
+function mount(initial?: ThreadState, pace = 2, opts: { toastMs?: number } = {}) {
   hot = new FakeHot();
   fake = new FakeOnsite(
     <E extends WsEventName>(event: E, data: WsEvents[E]) => queueMicrotask(() => hot.emit(event, data)),
     pace,
     initial,
   );
-  o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20 });
+  o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20, ...opts });
   return o;
 }
 
@@ -2260,13 +2260,16 @@ describe("updates in place (T-031)", () => {
     expect($$(".panel .step").map((li) => li.classList.contains("in"))).toEqual([true, true]);
   });
 
-  it("slides a toast in once: a render keeps it, and a new toast is a new element", () => {
+  it("keeps a toast's pill and words through a render; a new toast gives the same pill new words (T-037)", () => {
     mount();
     o!.showToast("Kept take 1");
+    const pill = $("[data-dockpill]");
     const toast = $(".toast");
     o!.render();
+    expect($("[data-dockpill]")).toBe(pill);
     expect($(".toast")).toBe(toast);
     o!.showToast("Take 2 skipped");
+    expect($("[data-dockpill]")).toBe(pill);
     expect($(".toast")).not.toBe(toast);
     expect($(".toast")?.textContent).toContain("Take 2 skipped");
   });
@@ -2301,5 +2304,130 @@ describe("updates in place (T-031)", () => {
     expect($$(".altlabel")).toHaveLength(1);
     expect($(".altlabel")).not.toBe(label);
     expect($(".altlabel")?.textContent).toContain("3 versions");
+  });
+});
+
+describe("the toast grows out of the dock (T-037)", () => {
+  const pill = () => $("[data-dockpill]");
+  const dock = () => $("[data-dock]")!;
+  const marked = () => o!.mover.hasAttribute("data-pill");
+  const pointer = (el: Element, type: string, x = 0, y = 0) =>
+    el.dispatchEvent(
+      new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId: 7, pointerType: "mouse", bubbles: true }),
+    );
+
+  it("lies under the dock as a pill that holds the words, and the dock drops its circle", () => {
+    mount();
+    o!.showToast("Kept take 1", "c1" as ChangeId);
+    const p = pill()!;
+    // Under the dock: the dock comes after it, so the logo is on top, at the pill's end.
+    expect(p.nextElementSibling).toBe(dock());
+    expect(p.dataset.side).toBe("left");
+    expect(marked()).toBe(true);
+    const words = p.querySelector(".toast")!;
+    expect(words.getAttribute("role")).toBe("status");
+    expect(words.textContent).toBe("Kept take 1Undo");
+    // Not at the bottom centre: that is the toast while the icon is hidden.
+    expect($("[data-toast] > .toast")).toBeNull();
+    // The badge and the ⋯ hide by the mover's mark; the dock keeps no circle of its own.
+    expect(css).toContain(".mover[data-pill] > .dock .badge { visibility: hidden; }");
+    expect(css).toContain(".mover[data-pill] > .dockmore { opacity: 0; visibility: hidden;");
+    expect(css).toContain(".mover[data-pill] > .dock { background-color: transparent; border-color: transparent;");
+  });
+
+  it("grows to the right at a left or centre anchor", async () => {
+    sessionStorage.setItem("onsite:dock", "bottom-center");
+    mount();
+    o!.showToast("Saved");
+    expect(pill()!.dataset.side).toBe("right");
+    expect(pill()!.style.left).toBe(dock().style.left);
+  });
+
+  it("does the dock's click on a click of its logo, and Undo on the pill undoes the change", () => {
+    mount();
+    const undo = vi.spyOn(o!, "undo").mockResolvedValue();
+    o!.showToast("Kept take 1", "c1" as ChangeId);
+    // The logo at the pill's end is the dock itself.
+    dock().click();
+    expect(o!.open).toBe(true);
+    expect(pill()).not.toBeNull();
+    pill()!.querySelector<HTMLElement>(".toast button")!.click();
+    expect(undo).toHaveBeenCalledWith("c1");
+  });
+
+  it("folds back and goes when its time is over, and the dock is round again", async () => {
+    mount(undefined, 2, { toastMs: 60 });
+    o!.showToast("Saved");
+    await until(() => o!.toast === null);
+    // It folds first: the pill stays until the fold ends.
+    expect(pill()).not.toBeNull();
+    await until(() => pill() === null);
+    expect(marked()).toBe(false);
+  });
+
+  it("stays while the pointer is on it or on the logo, and goes after the pointer leaves", async () => {
+    mount(undefined, 2, { toastMs: 60 });
+    o!.showToast("Saved");
+    const move = (from: Element | null, to: Element) => {
+      from?.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: to }));
+      to.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, relatedTarget: from }));
+    };
+    move(document.body, pill()!.querySelector(".toast")!);
+    await sleep(150);
+    expect(o!.toast?.text).toBe("Saved");
+    // From the pill to the logo: the dock holds it too.
+    move(pill()!.querySelector(".toast"), dock());
+    await sleep(150);
+    expect(o!.toast?.text).toBe("Saved");
+    move(dock(), document.body);
+    await until(() => o!.toast === null);
+  });
+
+  it("stays while the focus is in it, and goes after the focus leaves", async () => {
+    mount(undefined, 2, { toastMs: 60 });
+    o!.showToast("Kept take 1", "c1" as ChangeId);
+    const undo = pill()!.querySelector<HTMLElement>(".toast button")!;
+    undo.focus();
+    await sleep(150);
+    expect(o!.toast?.text).toBe("Kept take 1");
+    undo.blur();
+    await until(() => o!.toast === null);
+  });
+
+  it("never shows the dock's tooltip over the pill", () => {
+    mount();
+    o!.showToast("Saved");
+    dock().focus();
+    expect($("[data-tip]")!.hidden).toBe(true);
+    o!.setTip(true);
+    expect($("[data-tip]")!.hidden).toBe(true);
+  });
+
+  it("goes at once when a drag of the dock starts, and grows again at the new anchor after the snap", async () => {
+    mount();
+    await sleep(20);
+    o!.showToast("Saved");
+    expect(pill()!.dataset.side).toBe("left");
+    pointer(dock(), "pointerdown", 970, 720);
+    pointer(dock(), "pointermove", 600, 700);
+    expect(pill()).toBeNull();
+    expect(marked()).toBe(false);
+    pointer(dock(), "pointermove", 40, innerHeight - 40);
+    pointer(dock(), "pointerup", 40, innerHeight - 40);
+    expect(o!.anchor).toBe("bottom-left");
+    await until(() => pill() !== null);
+    expect(pill()!.dataset.side).toBe("right");
+    expect(pill()!.querySelector(".toast")?.textContent).toBe("Saved");
+  });
+
+  it("shows as before at the bottom centre while the icon is hidden", () => {
+    mount();
+    o!.showToast("Saved");
+    expect(pill()).not.toBeNull();
+    o!.hidden = true;
+    o!.render();
+    expect(pill()).toBeNull();
+    expect(marked()).toBe(false);
+    expect($("[data-toast] > .toast")?.textContent).toBe("Saved");
   });
 });
