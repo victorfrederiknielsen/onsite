@@ -49,8 +49,15 @@ Line: **"Onsite: design in your running app."**
 - `npm run dev` starts the example app with Onsite.
 - `npm run dev:overlay` starts the overlay alone, against the fake server.
 - `npm run release:pack` builds and packs `@useonsite/vite` into `packages/vite/.pack/`. A plain `npm pack` in `packages/vite` refuses: it would pack the source form.
-- `npm run release:publish` releases the plugin in one step. Only the person decides when. Bump `version` in `packages/vite/package.json`, commit and push, then run it in a real terminal: npm asks to confirm in the browser.
-  1. It refuses when the version is on npm or tagged already, when files under `packages/` or the root manifest or lockfile have uncommitted changes, or when HEAD is not pushed.
+- `npm run release -- patch` releases the plugin with one command. Only the person decides when. Use `patch`, `minor`, `major` or an exact version. Run it in a real terminal: npm may ask you to log in or confirm in the browser.
+  1. It refuses when files under `packages/` or the root manifest or lockfile have uncommitted changes, when the remote has commits you do not have, or when the new version is on npm or tagged already. It starts `npm login` when npm has no login.
+  2. It runs `npm run check` in a clean copy of HEAD (a temporary git worktree), so other uncommitted files do not change the result.
+  3. It sets the version in `packages/vite/package.json` and the lockfile, commits only those two files, and pushes.
+  4. It runs `npm run release:publish`.
+
+  With no bump, it publishes the current version when npm does not have it yet: use that to try again after a failed publish. Add `--no-check` to skip step 2, or `--dry-run` to check everything without a commit, a publish or a tag.
+- `npm run release:publish` is step 4 alone, for a version that is committed and pushed already.
+  1. It refuses when the version is on npm or tagged already, when files under `packages/` or the root manifest or lockfile have uncommitted changes, or when HEAD is not pushed. It starts `npm login` when npm has no login.
   2. It runs the `check:pack` smoke test.
   3. It packs without `private` and publishes.
   4. It tags `v<version>` and pushes the tag.
