@@ -1,6 +1,6 @@
 # 0013. The take card and the frame bar keep the place they opened in
 
-- **Status:** Accepted. Amends ADR 0011 (the bar's status line) and ADR 0012 (where the card sits). Amended by T-042 (see the end).
+- **Status:** Accepted. Amends ADR 0011 (the bar's status line) and ADR 0012 (where the card sits). Amended by T-042 and T-044 (see the end).
 - **Date:** 2026-12-02
 - **Deciders:** the lead, from the glitch hunt of 2026-12-02 (T-032). The person asked for tests that find "UI moving from one place to another".
 
@@ -57,3 +57,25 @@ The second glitch hunt found the card still moving with the panel open. The stri
 - **On a resize**, the card keeps off the place that the panel goes to when the resize rests, so the card moves once, with the panel (B10).
 
 The cost: with the panel open, a card can be narrow where a whole card fits on another side. While the page scrolls, a card can cover the panel's edge for up to 300 ms. A bar over a tall element covers the element's top row.
+
+## Amendment (T-044, 2026-12-03): the card and the quick chat share the room
+
+The third glitch hunt found the card and the quick chat chasing each other. The card kept off the quick chat's box from the last frame. Then the quick chat kept off the card's new box. On the next frame the card answered that move. With both open, each scroll tick moved both: the card took 7 places in one probe, the quick chat 5 (B3-1). An Alt-click near a take's card sent the card 517 px across the screen (A3-2). The quick chat also covered the frame bar, so Keep and Skip were out of reach (B3-2). When a tall element's top left the screen, the quick chat jumped 318 px to its right side (B3-3).
+
+The options:
+
+1. **Both in one pass, as equals.** Place the quick chat first against the bars, then the card against that, then the quick chat again against the card. Each still moves when the other must.
+2. **The quick chat first.** The person types in it, so it never moves; the card keeps off it. Each Alt-click near the card moves the card, as in A3-2.
+3. **The card first.** The card does not count the quick chat. The quick chat comes after, in the same placement, and keeps off the card's new box and the bars.
+
+Decision: option 3.
+
+- **The card goes first and never moves for the quick chat.** `cardSpot` no longer has the quick chat in its room. The T-042 rule "the card counts the quick chat as a bar" goes.
+- **The quick chat comes last in `position()`**, after the bars and the card. It keeps off their boxes from that same pass (`quickRoom()`). The card's box comes from its style, which holds viewport pixels: its box on screen is still off by the scroll until the page spaces are fit, later in the pass.
+- **The quick chat keeps off every bar and tag, and the card.** It takes the first side whose spot is clear. When none is, it tries the spots just past the boxes in the way, within `QUICK_REACH` (120 px): above moves up, below moves down, beside moves up or down. So it sits above the bar that sits above its element. When no spot is clear, it takes the one that covers the least: a covered pixel of a bar counts 4, of the card 1.
+- **The quick chat keeps the side it opened on** beside its element, while that side fits. That side comes first, with its spots past the boxes in the way.
+- **At the edge, the quick chat stays on its side**, as the bar does (B5). When the element and the quick chat do not fit the viewport together and the kept side above or below has no clear spot, the quick chat stops at the viewport's edge, over the element, or just past the bar there.
+- **The card keeps off the dock** (A3-7). A covered pixel of the dock counts as much as one of the panel.
+- **The card covers a bar only when every spot covers one** (B14). At 390 px wide with the chat open, the card goes under the panel's top, not over Keep and Skip.
+
+The cost: a card that shows while the quick chat is open can push the quick chat to another side once. The quick chat over a tall element can hop on its side by the bar's height plus a gap, once, when the bar reaches the top edge. When the panel covers the card's spot, opening the chat still moves the card (A3-6): the panel's place comes from the target check, which does not count the card. A card under the panel at a phone's width shows only its head.

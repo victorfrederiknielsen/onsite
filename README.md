@@ -67,7 +67,7 @@ npm i -D @useonsite/vite
 
 The chat is one round box. Its buttons show only an icon: takes, **Pin as comment**, **Stop** while a run works, and **Send** (the arrow) or **Queue**. Point at a button, or move to it with <kbd>Tab</kbd>, to see its name, its keys, and what it acts on, such as the take your ask builds on.
 
-The quick chat sits just under the element, or above it when there is no room below. With two or more elements, or a comment you added to the ask, their chips ride on a tab that joins the element's outline. Choose × on a chip to leave it out.
+The quick chat sits just under the element, or above it when there is no room below. It keeps off the bars of your asks and the card of a take's note: the card stays where it is, and the quick chat finds another side. It keeps the side it opened on while you type and scroll. With two or more elements, or a comment you added to the ask, their chips ride on a tab that joins the element's outline. Choose × on a chip to leave it out.
 
 A frame on the element carries the ask's bar from the moment you send it (see [Look at each take as it lands](#look-at-each-take-as-it-lands)). For more room, open the quick chat in the full chat with <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧ Shift</kbd> + <kbd>Enter</kbd>, or tap <kbd>⌥</kbd> twice. Your draft and selection come along. <kbd>Esc</kbd> or a click outside closes the quick chat; the draft stays. With the panel open, <kbd>⌥</kbd>-click adds elements to the panel.
 
@@ -153,7 +153,7 @@ The agent leaves a note on each take. It shows as a card outside the frame, next
 - **Refine** from the line at the bottom. It shows a chip for each option you moved. Type what else to change, or only send the chips: the ask reads "Refine take 2. Speed: 320 ms." and then your words. It builds on that take, shows in the chat like any ask, and waits in the queue while a run works.
 - **Close** the card with ✕ in its corner, or press Escape in it. It stays closed for every bar, also after a reload in this tab, until you open a card again with the note icon on the bar.
 - While **[O]** shows your code on disk, the card stays, but its options are off.
-- The card sits right of the frame and its bar, else left of them, below them or above them. It keeps clear of the bars, the frames of your other asks and the chat. When only a narrow strip is left beside the frame, such as over a sidebar, the card narrows into it. It stays where it opened while there is room there, so an option that widens the element, [O] or the chat that opens does not move it. When nothing has room, it sits where it covers the least, off the chat and the bars, and never over its own frame while another place exists. A tall card scrolls inside.
+- The card sits right of the frame and its bar, else left of them, below them or above them. It keeps clear of the bars, the frames of your other asks, the chat and the Onsite button. The quick chat does not move it. When only a narrow strip is left beside the frame, such as over a sidebar, the card narrows into it. It stays where it opened while there is room there, so an option that widens the element, [O] or the chat that opens does not move it. When nothing has room, it sits where it covers the least, off the chat and the bars, never over a bar's Keep and Skip while another place exists, and never over its own frame while another place exists. A tall card scrolls inside.
 
 ### Compare, keep or skip
 

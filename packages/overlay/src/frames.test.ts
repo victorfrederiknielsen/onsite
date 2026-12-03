@@ -12,6 +12,7 @@ import {
   keptSpot,
   nextCardMemory,
 } from "./card.ts";
+import { dockBox } from "./dock.ts";
 import {
   actTake,
   anyReady,
@@ -783,19 +784,33 @@ describe("the card of a take's note (T-030)", () => {
     expect(cardSpot(a, bar, card, { w: 1280, h: 860 }, room([bar, tag], null, [b]))).toEqual(at);
   });
 
-  it("keeps off the quick chat (T-042, B2-6)", () => {
-    const frame = { left: 516, top: 396, width: 168, height: 98 };
-    const bar = { left: 516, top: 348, width: 228, height: 40 };
-    const quick = { left: 516, top: 500, width: 360, height: 44 };
+  it("keeps off the dock (T-044, A3-7)", () => {
+    const wide = { w: 1280, h: 860 };
+    const frame = { left: 700, top: 700, width: 160, height: 90 };
+    const bar = { left: 700, top: 652, width: 228, height: 40 };
     const card = { w: 320, h: 184 };
-    // The card opened right of the bar, before the person selected the element again.
-    const prefer = { side: "right" as const, key: "block/block" };
-    const before = cardSpot(frame, bar, card, { w: 1280, h: 860 }, room([bar]), { prefer });
-    // The quick chat below the element covers the bottom of that spot: the card moves up on its side.
-    expect(hit({ ...before, width: 320, height: 184 }, quick)).toBe(true);
-    const at = cardSpot(frame, bar, card, { w: 1280, h: 860 }, { ...room([bar]), quick }, { prefer });
-    expect(at).toEqual({ left: before.left, top: 500 - CARD_GAP - 184, side: "right", key: "block/clear" });
-    expect(hit({ ...at, width: 320, height: 184 }, quick)).toBe(false);
+    const dock = dockBox("bottom-right", wide);
+    // Without the dock in its room, the card goes right of the block, over the dock.
+    const over = cardSpot(frame, bar, card, wide, room([bar]));
+    expect(over.side).toBe("right");
+    expect(hit({ ...over, width: 320, height: 184 }, dock)).toBe(true);
+    const at = cardSpot(frame, bar, card, wide, { ...room([bar]), dock });
+    expect(at.side).toBe("left");
+    expect(hit({ ...at, width: 320, height: 184 }, dock)).toBe(false);
+  });
+
+  it("covers a bar only when every spot covers one (T-044, B14)", () => {
+    // 390 × 844 with the chat open: the panel takes the middle, the bar sits above the button.
+    const phone = { w: 390, h: 844 };
+    const frame = { left: 33, top: 742, width: 152, height: 46 };
+    const bar = { left: 33, top: 694, width: 228, height: 40 };
+    const panel = { left: 25, top: 80, width: 340, height: 556 };
+    const card = { w: 320, h: 374 };
+    const at = cardSpot(frame, bar, card, phone, room([bar], panel));
+    expect(at.side).toBe("least");
+    // The bar's Keep and Skip stay in reach; the card's head shows above the panel.
+    expect(hit({ ...at, width: 320, height: 374 }, bar)).toBe(false);
+    expect(at.top).toBeLessThan(panel.top);
   });
 });
 

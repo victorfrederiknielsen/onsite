@@ -401,8 +401,8 @@ export interface CardRoom {
   frames: Box[];
   /** The panel at the place where it ends up, while it is open. */
   panel: Box | null;
-  /** The quick chat while it shows (T-042). A covered pixel of it counts as much as one of a bar. */
-  quick?: Box | null;
+  /** The dock at its anchor (T-044). A covered pixel of it counts as much as one of the panel. */
+  dock?: Box | null;
 }
 
 /** What else decides the card's place (T-032). */
@@ -428,17 +428,18 @@ const COVER = { panel: 8, bar: 4, own: 2, frame: 1 };
  * Right and left line the card up with the block's top, else the frame's
  * top, else just under the bar; then they try the frame's own edge, next
  * to a bar that sticks out. A spot is free when the whole card fits inside
- * the viewport, off its own frame, the bars, the frames of other asks and
- * the panel. When the strip right or left is narrower than the card but at
- * least CARD_MIN_W, such as a sidebar beside a frame on the whole page, the
- * card narrows into it: `width` says how wide. The spot and the side that
- * the card opened on (`prefer`) come first, so a change on the page, such
- * as the panel that closes, does not move the card while it has room
- * there. When no spot is
- * free, the card goes where it covers the least: the panel and the bars
- * count most, and it never sits inside its own frame while another spot
- * exists. The card is at most as tall as the viewport allows; it scrolls
- * inside.
+ * the viewport, off its own frame, the bars, the frames of other asks, the
+ * panel and the dock. The quick chat does not count: the card goes first,
+ * and the quick chat keeps off it (T-044). When the strip right or left is
+ * narrower than the card but at least CARD_MIN_W, such as a sidebar beside
+ * a frame on the whole page, the card narrows into it: `width` says how
+ * wide. The spot and the side that the card opened on (`prefer`) come
+ * first, so a change on the page, such as the panel that closes, does not
+ * move the card while it has room there. When no spot is free, the card
+ * goes where it covers the least: the panel and the bars count most, it
+ * covers a bar only when every spot covers one, and it never sits inside
+ * its own frame while another spot exists. The card is at most as tall as
+ * the viewport allows; it scrolls inside.
  */
 export function cardSpot(
   frame: Box,
@@ -455,8 +456,9 @@ export function cardSpot(
   // The frame and its bar as one block.
   const c = bar ? union(frame, bar) : frame;
   const panel = room.panel;
-  const bars = room.quick ? [...room.bars, room.quick] : room.bars;
-  const hard = [...bars, ...room.frames, ...(panel ? [panel] : [])];
+  const bars = room.bars;
+  const dock = room.dock ?? null;
+  const hard = [...bars, ...room.frames, ...(panel ? [panel] : []), ...(dock ? [dock] : [])];
   const heights = new Map<number, number>();
   /** The card's height at a width: its own at its own width, else measured or estimated. */
   const tall = (cw: number): number => {
@@ -610,9 +612,12 @@ export function cardSpot(
     if (lw >= CARD_MIN_W) for (const y of ys(tall(lw))) add(panel.left - g - lw, y, lw);
     if (rw >= CARD_MIN_W) for (const y of ys(tall(rw))) add(panel.left + panel.width + g, y, rw);
   }
+  // A spot that covers a bar's buttons, such as Keep and Skip, counts only when every spot covers one (T-044, B14).
   const cost = (b: Box) =>
     (holds(frame, b) ? 1e12 : 0) +
+    (bars.some((a) => overlaps(b, a)) ? 1e9 : 0) +
     (panel ? COVER.panel * shared(b, panel) : 0) +
+    (dock ? COVER.panel * shared(b, dock) : 0) +
     COVER.bar * bars.reduce((n, a) => n + shared(b, a), 0) +
     COVER.frame * room.frames.reduce((n, a) => n + shared(b, a), 0) +
     COVER.own * shared(b, frame) +

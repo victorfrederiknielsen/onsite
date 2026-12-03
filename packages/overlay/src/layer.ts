@@ -43,6 +43,7 @@ import {
   renderWorkTag,
   runMarks,
 } from "./frames.ts";
+import type { QuickRoom } from "./quick.ts";
 import {
   fit,
   fitLane,
@@ -296,8 +297,8 @@ export interface LayerState {
   altMenu: string;
   /** The panel's box at the place where it ends up, which cards keep clear of, or null when it is closed. */
   avoid: Box | null;
-  /** The quick chat's box while it shows, which the card of a take's note keeps clear of (T-042). */
-  quick?: Box | null;
+  /** The dock's box at the place where it ends up, which the card of a take's note keeps clear of (T-044). */
+  dock?: Box | null;
   /** The runs that show a frame, oldest first. */
   frames: FrameRun[];
   /** The run whose bar is open, or "". */
@@ -410,6 +411,8 @@ export class PageLayer {
   private cardHoldTimer = 0;
   /** Where the frame of the card's run was from its bar, at the last placement with its elements on screen (T-042). */
   private cardGone: ({ run: RunId } & Box) | null = null;
+  /** Each bar and tag that shows, as placed last, and whether it stays put while the window scrolls (T-044). */
+  private barsPlaced: Array<{ box: Box; still: boolean }> = [];
   /** The elements each run's frame has outlined, so only new ones fade in. */
   private readonly seen = new Map<RunId, WeakSet<Element>>();
   /** A draw runs because the frames no longer matched the page (T-033): its own placing does not check again. */
@@ -1163,7 +1166,8 @@ export class PageLayer {
       hold,
       (el) => (el?.isConnected ? seatOf(el).sticky : undefined),
     );
-    // The quick chat places itself here: each space then knows whether anything in it shows.
+    // The quick chat places itself here: each space then knows whether anything in it shows. It comes after the
+    // bars and the card, and keeps off their boxes from this pass (quickRoom, T-044).
     this.act.positioned?.();
     for (const s of this.spaces) {
       const el = s.anchor?.();
@@ -1422,6 +1426,9 @@ export class PageLayer {
         this.setGround(f.run, f.main);
       }
     }
+    // The quick chat keeps off the bars that show (T-044).
+    const shown = new Set(this.frames.flatMap((f) => (f.ctl.hidden ? [] : [bars.get(f.run)])));
+    this.barsPlaced = placed.filter((b) => shown.has(b)).map((box) => ({ box, still: still.has(box) }));
     this.positionCard(rect, bars, v, { rect: rectAt, placed: placedAt, others: othersAt, still, hold });
   }
 
@@ -1512,7 +1519,7 @@ export class PageLayer {
    * right of the frame and its bar, else left, below or above them, else
    * where it covers the least. It keeps clear of every bar and tag in
    * `placed`, of the frames of the other asks, of the panel and of the
-   * quick chat, and keeps the side it opened on while that side has room
+   * dock, and keeps the side it opened on while that side has room
    * (T-032). While the page scrolls, it keeps the side where it is, and
    * holds its place for a moment when that side has no room (T-042). The
    * frame is the selected elements' box, 4 px around them, as drawn. When
@@ -1574,12 +1581,15 @@ export class PageLayer {
     const frameBox = frameAt(0);
     c.el.hidden = false;
     const s = this.read();
-    /** What the card keeps clear of, if the page were `dy` pixels lower. The panel stays put. */
+    /**
+     * What the card keeps clear of, if the page were `dy` pixels lower. The panel and the dock stay put. The
+     * quick chat is not in it: the card goes first, and the quick chat keeps off the card (T-044).
+     */
     const roomAt = (dy: number): CardRoom => ({
       bars: near.placed(dy),
       frames: near.others(c.run, dy),
       panel: s.avoid,
-      quick: s.quick ? lower(s.quick, dy) : null,
+      dock: s.dock ?? null,
     });
     // Measure the card at its own width and layout: a card that narrowed into a strip last time is taller.
     c.el.style.width = "";
@@ -1647,12 +1657,38 @@ export class PageLayer {
     return this.takeCard?.el.style.position === "fixed";
   }
 
-  /** The card of a take's note as it shows now, or null (T-042): the quick chat keeps off it. */
+  /**
+   * The card of a take's note as placed last, in viewport pixels, or null
+   * (T-042, T-044): the quick chat keeps off it. It comes from the card's
+   * style, not its box on screen: in position(), the page spaces are fit
+   * after the quick chat is placed, so the box on screen is still off by
+   * the scroll since the last fit.
+   */
   cardBox(): Box | null {
     const el = this.takeCard?.el;
-    if (!el || el.hidden || !el.isConnected) return null;
-    const r = el.getBoundingClientRect();
-    return r.width > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+    if (!el || el.hidden || !el.isConnected || el.offsetWidth === 0) return null;
+    const left = Number.parseFloat(el.style.left);
+    const top = Number.parseFloat(el.style.top);
+    if (Number.isNaN(left) || Number.isNaN(top)) return null;
+    return { left, top, width: el.offsetWidth, height: el.offsetHeight };
+  }
+
+  /**
+   * What the quick chat keeps off, if the page were `dy` pixels lower
+   * (T-044): the bars and tags that show and the card of a take's note, as
+   * placed in this frame. The card and the bars are placed before the
+   * quick chat (position()), so the quick chat never reads a box from an
+   * earlier frame. A part that stays put while the window scrolls does not
+   * move.
+   */
+  quickRoom(): (dy: number) => QuickRoom {
+    const card = this.cardBox();
+    const cardStill = this.cardFixed();
+    const bars = this.barsPlaced;
+    return (dy) => ({
+      bars: bars.map((b) => (b.still || dy === 0 ? b.box : lower(b.box, dy))),
+      card: card && !cardStill && dy !== 0 ? lower(card, dy) : card,
+    });
   }
 
   /**
