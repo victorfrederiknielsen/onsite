@@ -1,7 +1,7 @@
 ---
 id: T-045
 title: The toast's pill finishes its growth and keeps off the card, the quick chat and the selection
-status: next
+status: doing
 owner: agent
 adr:
 ---

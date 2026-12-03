@@ -140,11 +140,21 @@ export type PillSide = "left" | "right";
 
 /**
  * The pill grows away from the nearest screen edge: to the left for a dock
- * at the right, and to the right for a dock at the left or the centre.
+ * at the right, and to the right for a dock at the left. A dock at the
+ * centre can grow either way (pillSides); this is its side when both sides
+ * are as good.
  */
 export function pillSide(a: DockAnchor): PillSide {
   return colOf(a) === "right" ? "left" : "right";
 }
+
+/** The sides that the pill can grow to at an anchor, the first side first (T-045). */
+export function pillSides(a: DockAnchor): PillSide[] {
+  return colOf(a) === "center" ? ["right", "left"] : [pillSide(a)];
+}
+
+/** The space that the pill keeps from the parts it keeps off (T-045), in pixels. */
+export const PILL_GAP = 8;
 
 /** The toast's pill: its box and the side it grows to. */
 export interface PillBox extends Box {
@@ -162,10 +172,22 @@ export interface PillBox extends Box {
  * cover the open panel, it stops at the panel's edge: a panel above or below
  * the dock's row limits its height, and a panel on the dock's row limits
  * its width.
+ *
+ * `parts` are the other parts that the pill keeps off (T-045): the card of
+ * a take's note, the quick chat and the selected elements. A part on the
+ * pill's row, on its side, stops it PILL_GAP short of the part. A part that
+ * reaches the dock leaves the pill the dock's size.
  */
-export function pillBox(a: DockAnchor, v: Viewport, want: number, tall = DOCK, panel: Box | null = null): PillBox {
+export function pillBox(
+  a: DockAnchor,
+  v: Viewport,
+  want: number,
+  tall = DOCK,
+  panel: Box | null = null,
+  side: PillSide = pillSide(a),
+  parts: readonly Box[] = [],
+): PillBox {
   const dock = dockBox(a, v);
-  const side = pillSide(a);
   const end = side === "left" ? dock.left + DOCK : dock.left;
   const mid = dock.top + DOCK / 2;
   const least = DOCK / 2;
@@ -181,6 +203,12 @@ export function pillBox(a: DockAnchor, v: Viewport, want: number, tall = DOCK, p
     if (below) half = Math.max(least, Math.min(half, panel.top - mid));
     else if (above) half = Math.max(least, Math.min(half, mid - panel.top - panel.height));
     else room = Math.min(room, side === "left" ? end - panel.left - panel.width : panel.left - end);
+  }
+  for (const p of parts) {
+    // Only a part on the pill's row, with the gap, and on the pill's side of the dock's end.
+    if (p.top - PILL_GAP >= mid + half || p.top + p.height + PILL_GAP <= mid - half) continue;
+    if (side === "right" && p.left + p.width > end) room = Math.min(room, p.left - PILL_GAP - end);
+    if (side === "left" && p.left < end) room = Math.min(room, end - p.left - p.width - PILL_GAP);
   }
   return box();
 }

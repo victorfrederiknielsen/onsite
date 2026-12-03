@@ -5,6 +5,8 @@
 // pill that shows. The pointer on the pill keeps it, and Undo on the pill
 // undoes a keep. Under reduced motion the pill only fades. A drag of the
 // dock folds the pill at once; at a left anchor the pill grows to the right.
+// The panel or a resize in the middle of the growth does not cut it short,
+// and the pill keeps off the selected element and the quick chat (T-045).
 // The fake agent runs the ask; nothing leaves this machine.
 
 import { readFileSync } from "node:fs";
@@ -37,7 +39,21 @@ interface Sample {
   badge: boolean;
   /** The ⋯ beside the dock shows. */
   more: boolean;
+  /** The panel is on the page. */
+  panel: boolean;
 }
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The area that two boxes share. */
+const overlap = (a: Box, b: Box) =>
+  Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+  Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 
 describe.skipIf(!chrome)("the toast grows out of the dock (real Chrome, fake agent)", () => {
   let app: App;
@@ -102,6 +118,7 @@ describe.skipIf(!chrome)("the toast grows out of the dock (real Chrome, fake age
           circle: !root.querySelector(".mover")!.hasAttribute("data-pill"),
           badge: shows(root.querySelector(".dock .badge")),
           more: Boolean(more && shows(more) && Number(getComputedStyle(more).opacity) > 0),
+          panel: root.querySelector(".panel") !== null,
         });
         w.__raf = requestAnimationFrame(tick);
       };
@@ -377,6 +394,165 @@ describe.skipIf(!chrome)("the toast grows out of the dock (real Chrome, fake age
       const end = s.pill!.left < s.dock!.left ? s.pill!.right - s.dock!.right : s.pill!.left - s.dock!.left;
       expect(Math.abs(end), `pill end at ${Math.round(s.t)}`).toBeLessThan(0.6);
     }
+    expect(errors).toEqual([]);
+  });
+
+  // ─── T-045 ───────────────────────────────────────────────────────────
+
+  /** A fresh page at this size, with the dock at this anchor and the panel closed. */
+  const fresh = async (dock: string, width = 1280, height = 860) => {
+    await page.setViewportSize({ width, height });
+    await route(page, "POST", "prefs", { dock });
+    // The tab keeps the panel open and the dock's anchor over a reload.
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await page.waitForSelector("input[name=company]");
+    await o("[data-dock]").waitFor();
+    await sleep(300);
+  };
+
+  /** The server refuses every pin with this message: the overlay says it in a toast, and the quick chat stays. */
+  const refuse = (message: string) =>
+    page.route("**/__onsite/comment", (r) =>
+      r.fulfill({
+        status: 400,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "bad_request", message } }),
+      }),
+    );
+
+  /** Selects an app element with an Alt-click on its middle, and types in the quick chat. The pointer leaves the element after it. */
+  const select = async (sel: string) => {
+    const b = (await page.locator(sel).first().boundingBox())!;
+    await page.keyboard.down("Alt");
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    await page.keyboard.up("Alt");
+    await o("[data-quick]").waitFor();
+    await settled(o("[data-quick]"));
+    await o("[data-quick] textarea").fill("Pin me");
+    await page.mouse.move(b.x + b.width / 2, 400);
+    return b;
+  };
+
+  /** The browser logs each refused pin's answer: those errors are the test's own. */
+  const dropRefused = () => {
+    for (let i = errors.length - 1; i >= 0; i--)
+      if (errors[i]!.includes("status of 400") && errors[i]!.includes("/__onsite/comment")) errors.splice(i, 1);
+  };
+
+  /**
+   * The pill's width and its words never jump: from one frame to the next,
+   * the width changes by at most one frame's growth, and the words' opacity
+   * never rises by more than half. A frame that came late, under load, is
+   * not counted.
+   */
+  const smooth = (samples: Sample[]) => {
+    let grew = 0;
+    for (let i = 1; i < samples.length; i++) {
+      const a = samples[i - 1]!.pill;
+      const b = samples[i]!.pill;
+      if (!a || !b || a.id !== b.id || samples[i]!.t - samples[i - 1]!.t > 25) continue;
+      const at = `at ${Math.round(samples[i]!.t - samples[0]!.t)} ms`;
+      expect(Math.abs(b.width - a.width), `width step ${at}`).toBeLessThanOrEqual(70);
+      expect(b.words - a.words, `words step ${at}`).toBeLessThanOrEqual(0.5);
+      grew++;
+    }
+    expect(grew).toBeGreaterThan(10);
+  };
+
+  it("goes on with its growth when the panel opens or the window resizes in the middle of it", async () => {
+    await fresh("bottom-right");
+    await refuse("Could not pin: the element moved");
+    try {
+      await select("h1");
+      const dock = (await o("[data-dock]").boundingBox())!;
+      await startSampling();
+      await o("[data-quick] textarea").press("Alt+Enter");
+      await o(".dockpill").waitFor();
+      await sleep(30);
+      // The panel opens while the pill grows: the pill grows on to its box, and its words fade in.
+      await page.mouse.click(dock.x + 24, dock.y + 24);
+      await o("[data-panel]").waitFor();
+      await sleep(500);
+      let samples = await stopSampling();
+      smooth(samples);
+      const open = samples.findIndex((s) => s.panel);
+      const widest = Math.max(...samples.map((s) => s.pill?.width ?? 0));
+      expect(samples[open]!.pill!.width, "the panel opened in the middle of the growth").toBeLessThan(widest - 20);
+      expect(samples[open]!.pill!.words).toBeLessThan(1);
+      expect(samples.at(-1)!.pill!.words).toBe(1);
+
+      // The window gets narrow while the pill grows: the words wrap, and the pill grows on to its new box.
+      await fresh("bottom-right");
+      await select("h1");
+      await startSampling();
+      await o("[data-quick] textarea").press("Alt+Enter");
+      await o(".dockpill").waitFor();
+      await sleep(40);
+      await page.setViewportSize({ width: 300, height: 760 });
+      await sleep(500);
+      samples = await stopSampling();
+      smooth(samples);
+      const last = samples.at(-1)!.pill!;
+      expect(last.width).toBeCloseTo(300 - 2 * 24, 0);
+      expect(last.height).toBeGreaterThan(48);
+      expect(last.words).toBe(1);
+    } finally {
+      await page.unroute("**/__onsite/comment");
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width: 1280, height: 860 });
+    }
+    dropRefused();
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps off the selected element and the quick chat, and grows from a centre dock to the side with room", async () => {
+    const long =
+      "The comment could not be pinned because the element changed while you typed, and Onsite could not find it again on the page. Select the element again, then pin the comment once more.";
+    await fresh("top-left");
+    await refuse(long);
+    try {
+      // At the top left, the search field and the quick chat under it lie on the dock's row.
+      const field = await select("input[type=search], header input");
+      await o("[data-quick] textarea").press("Alt+Enter");
+      await expect.poll(() => o(".dockpill .toast").textContent()).toBe(long);
+      await sleep(500);
+      let pill = (await o(".dockpill").boundingBox())!;
+      let quick = (await o("[data-quick]").boundingBox())!;
+      expect(overlap(pill, field), "over the selected field").toBe(0);
+      expect(overlap(pill, quick), "over the quick chat").toBe(0);
+      expect(pill.x).toBe(24);
+      // The words wrap to two lines at that width and end with "…", and they are not too narrow to read.
+      const text = await o(".dockpill .toast > span").evaluate((el) => ({
+        width: el.getBoundingClientRect().width,
+        more: el.scrollHeight > el.clientHeight + 1,
+      }));
+      expect(text.more).toBe(true);
+      expect(text.width).toBeGreaterThan(150);
+      await page.keyboard.press("Escape");
+      await page.unroute("**/__onsite/comment");
+
+      // A centre dock with a selection on its right: the pill grows to the left, on one line.
+      await fresh("top-center");
+      await refuse("Could not pin: the element moved");
+      const key = await select("kbd");
+      await o("[data-quick] textarea").press("Alt+Enter");
+      await expect.poll(() => o(".dockpill .toast").textContent()).toBe("Could not pin: the element moved");
+      await sleep(500);
+      pill = (await o(".dockpill").boundingBox())!;
+      quick = (await o("[data-quick]").boundingBox())!;
+      const dock = (await o("[data-dock]").boundingBox())!;
+      expect(await o(".dockpill").getAttribute("data-side")).toBe("left");
+      expect(Math.abs(pill.x + pill.width - (dock.x + dock.width))).toBeLessThan(0.6);
+      expect(pill.height).toBeCloseTo(48, 0);
+      expect(overlap(pill, key)).toBe(0);
+      expect(overlap(pill, quick)).toBe(0);
+    } finally {
+      await page.unroute("**/__onsite/comment");
+      await page.keyboard.press("Escape");
+      await route(page, "POST", "prefs", { dock: null });
+    }
+    dropRefused();
     expect(errors).toEqual([]);
   });
 });
