@@ -310,6 +310,9 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .panel > * { flex: 0 0 auto; }
 .panel > .body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 14px; }
 .panel > .body > * { flex: 0 0 auto; }
+/* The body's padding is the least it can shrink to. In a short window it gives up most of it, so Changes and Export
+   with the take bar leave the composer room (T-049). */
+@media (max-height: 400px) { .panel > .body { padding-block: 4px; } }
 /* A short thread sits at the bottom, by the composer. So when a run ends and its steps fold, the reply stays where it was. */
 .panel > .body > .thread { margin-top: auto; }
 .scroll { scrollbar-width: thin; scrollbar-color: var(--os-line) transparent; }
@@ -344,7 +347,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .status .square { width: 10px; height: 10px; border-radius: 2px; background: var(--os-muted); }
 .system { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--os-muted); }
 .system.error { color: var(--os-del); }
-.caret { display: inline-block; width: 7px; height: 14px; margin-left: 2px; vertical-align: -2px; background: var(--os-accent);
+/* The caret takes no room on its line, so no line wraps for it and none moves when it goes (T-049). */
+.caret { display: inline-block; width: 7px; height: 14px; margin: 0 -9px 0 2px; vertical-align: -2px; background: var(--os-accent);
   animation: os-blink 1s steps(1) infinite; }
 .spin { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--os-line); border-top-color: var(--os-accent);
   animation: os-rot .7s linear infinite; }

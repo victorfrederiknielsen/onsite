@@ -158,6 +158,40 @@ describe("the overlay", () => {
     await until(() => $("[data-live]")?.textContent === "Half a reply");
   });
 
+  it("streams the reply in the final reply's paragraphs and lines, and keeps it one element when the run ends (T-049)", async () => {
+    const s = emptyState();
+    s.entries = [{ id: "r9", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Hi", steps: [] }];
+    s.running = "r9";
+    s.live = { run: "r9", text: "First paragraph." };
+    mount(s);
+    o!.setOpen(true);
+    await until(() => $("[data-live] p") !== null);
+    const reply = $("[data-live]")!;
+    const first = reply.querySelector("p")!.firstChild;
+    const full = "First paragraph.\n\n- item one\n- item two\n\nLast `code`.";
+    hot.emit("onsite:text", { run: "r9", text: full.slice(0, 30) });
+    hot.emit("onsite:text", { run: "r9", text: full });
+    await until(() => reply.querySelectorAll("p").length === 3);
+    const paras = () => [...reply.querySelectorAll("p")].map((p) => p.textContent);
+    expect(paras()).toEqual(["First paragraph.", "- item one\n- item two", "Last code."]);
+    expect(reply.querySelector("p code")?.textContent).toBe("code");
+    // One caret, at the end of the last paragraph.
+    expect($$(".caret")).toHaveLength(1);
+    expect(reply.querySelector("p:last-child > .caret:last-child")).not.toBeNull();
+    // The run ends with the same text: the reply, its paragraphs and their text stay.
+    const next = structuredClone(s);
+    next.running = "";
+    delete next.live;
+    next.seq += 1;
+    next.entries.push({ id: "r9", at: "2026-11-28T10:00:05Z", who: "agent", kind: "ask", text: full });
+    hot.emit("onsite:state", next);
+    await until(() => $("[data-live]") === null);
+    expect($(".turn .reply")).toBe(reply);
+    expect(reply.querySelector("p")!.firstChild).toBe(first);
+    expect(paras()).toEqual(["First paragraph.", "- item one\n- item two", "Last code."]);
+    expect($(".caret")).toBeNull();
+  });
+
   it("flashes the marked elements after Vite's update", async () => {
     mount();
     await sleep(30); // The overlay attaches its listeners once the hot context resolves.
@@ -490,6 +524,8 @@ describe("the quiet panel (T-029)", () => {
     expect(o!.open).toBe(true);
     esc();
     expect(o!.open).toBe(false);
+    // The focus goes to the dock, not to the page, so Enter opens the panel again (T-049).
+    expect(o!.shadow.activeElement).toBe($("[data-dock]"));
   });
 
   it("shows no file chip under the person's message: the frame on the page shows the element", async () => {

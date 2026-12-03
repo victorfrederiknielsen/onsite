@@ -346,20 +346,10 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
   if (running && steps.length) turn.append(stepList(true));
 
   const text = running ? (o.live?.run === ask.id ? o.live.text : "") : (reply?.text ?? "");
-  if (running) {
-    turn.append(
-      h(
-        "p",
-        { class: "reply", "data-live": "", "aria-live": "off" },
-        text,
-        h("span", { class: "caret", "aria-hidden": "true" }),
-      ),
-    );
-  } else if (text) {
-    const p = h("div", { class: "reply" });
-    p.append(renderReply(text));
-    turn.append(p);
-  }
+  // The live reply has the final reply's shape, so the end of the run moves no line,
+  // and the reply stays one element: a selection in it holds (T-049).
+  if (running) turn.append(h("div", { class: "reply", "data-live": "", "aria-live": "off" }, liveReply(text)));
+  else if (text) turn.append(h("div", { class: "reply" }, renderReply(text)));
 
   const status = h("div", { class: "status", role: running ? "status" : null });
   const place = o.thread.queue?.indexOf(ask.id) ?? -1;
@@ -415,6 +405,20 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
   if (status.childNodes.length) turn.append(status);
   if (!running && o.openSteps.has(ask.id)) turn.append(stepList(true));
   return turn;
+}
+
+/**
+ * The blocks of the reply so far: the same paragraphs, lines and code
+ * blocks as the final reply (text.ts, renderReply), with the caret at the
+ * end of the last block (T-049).
+ */
+export function liveReply(text: string): Node[] {
+  const blocks = [...renderReply(text).childNodes];
+  const caret = h("span", { class: "caret", "aria-hidden": "true" });
+  const last = blocks.at(-1);
+  if (last) last.appendChild(caret);
+  else blocks.push(h("p", null, caret));
+  return blocks;
 }
 
 /** The number of the take that the running run writes now: each run numbers its takes from 1. */

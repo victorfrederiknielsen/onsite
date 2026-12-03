@@ -135,7 +135,13 @@ export function morph(old: Node, next: Node) {
     const now = next.nodeValue ?? "";
     // Text that only grows takes the new piece at its end: a selection in it holds (T-043).
     if (now.length > was.length && now.startsWith(was)) (old as Text).appendData(now.slice(was.length));
-    else if (was !== now) old.nodeValue = now;
+    else if (was !== now) {
+      // Other text changes only after the start that it keeps, such as a reply that loses its last space at the
+      // run's end: a selection in that start holds (T-049).
+      let kept = 0;
+      while (kept < was.length && kept < now.length && was[kept] === now[kept]) kept++;
+      (old as Text).replaceData(kept, was.length - kept, now.slice(kept));
+    }
     return;
   }
   if (!(old instanceof Element) || !(next instanceof Element)) return;

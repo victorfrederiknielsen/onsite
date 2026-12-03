@@ -191,7 +191,8 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
     await gate("word");
     await sleep(300);
     const word = await page.evaluate((h) => {
-      const t = document.querySelector(h)!.shadowRoot!.querySelector(".panel [data-live]")!.firstChild as Text;
+      // The live reply has paragraphs (T-049): the text is in its first one.
+      const t = document.querySelector(h)!.shadowRoot!.querySelector(".panel [data-live] p")!.firstChild as Text;
       const i = t.data.indexOf("heading");
       const r = document.createRange();
       r.setStart(t, i);
@@ -214,10 +215,15 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
     const after = await selected();
     app.agent.open("more");
     await idle();
+    await sleep(200);
+    const ended = await selected();
     expect(first).toBe("heading");
     expect(live).toContain("Now the labels.");
     // Before T-043 each new piece of text dropped the selection.
     expect(after).toBe("heading");
+    // Before T-049 the end of the run dropped it: the live reply became a new element.
+    expect(await o(".panel [data-live]").count()).toBe(0);
+    expect(ended).toBe("heading");
   });
 
   it("keeps the clicked row in place when a diff opens in Changes, and opens another diff at its top", async () => {

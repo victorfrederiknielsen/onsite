@@ -1,7 +1,7 @@
 ---
 id: T-049
 title: The live reply keeps its paragraphs, and the panel's small edges hold
-status: next
+status: doing
 owner: agent
 adr:
 ---
