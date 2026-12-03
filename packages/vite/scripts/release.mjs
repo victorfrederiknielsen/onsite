@@ -25,7 +25,14 @@ import { ensureLogin } from "./npm-login.mjs";
 const pkgDir = fileURLToPath(new URL("..", import.meta.url));
 const repo = path.resolve(pkgDir, "../..");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-const dry = process.argv.includes("--dry-run");
+// npm keeps the flags before a `--` (`npm run release:publish --dry-run`) and
+// sets them as npm_config_* variables, so read both forms. Then take them out
+// of the environment: the steps below get them as explicit flags.
+const env = process.env;
+const dry = process.argv.includes("--dry-run") || env.npm_config_dry_run === "true";
+const otp =
+  process.argv.find((a) => a.startsWith("--otp=")) ?? (env.npm_config_otp ? `--otp=${env.npm_config_otp}` : undefined);
+for (const k of ["npm_config_dry_run", "npm_config_otp"]) delete env[k];
 const pkg = JSON.parse(readFileSync(path.join(pkgDir, "package.json"), "utf8"));
 
 /** A command's output, untrimmed (git status lines start with a space), or null when it fails. */
@@ -68,7 +75,6 @@ try {
   step(process.execPath, [path.join(pkgDir, "scripts/smoke.mjs")]);
   // 3. Pack and publish.
   console.log(`\nOnsite: publishing ${pkg.name}@${pkg.version}${dry ? " (dry run)" : ""}…`);
-  const otp = process.argv.find((a) => a.startsWith("--otp="));
   step(process.execPath, [
     path.join(pkgDir, "scripts/pack.mjs"),
     "--publish",

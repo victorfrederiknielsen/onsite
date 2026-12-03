@@ -29,10 +29,17 @@ const pkgDir = fileURLToPath(new URL("..", import.meta.url));
 const repo = path.resolve(pkgDir, "../..");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const args = process.argv.slice(2);
-const dry = args.includes("--dry-run");
-const check = !args.includes("--no-check");
-const otp = args.find((a) => a.startsWith("--otp="));
+// npm keeps the flags before a `--` (`npm run release --dry-run`) and sets
+// them as npm_config_* variables, so read both forms.
+const env = process.env;
+const dry = args.includes("--dry-run") || env.npm_config_dry_run === "true";
+const check = !args.includes("--no-check") && env.npm_config_check !== "" && env.npm_config_check !== "false";
+const otp =
+  args.find((a) => a.startsWith("--otp=")) ?? (env.npm_config_otp ? `--otp=${env.npm_config_otp}` : undefined);
 const bump = args.find((a) => !a.startsWith("--"));
+// The steps below get these as explicit flags. Left in the environment,
+// npm_config_dry_run would also make `npm ci` in the clean copy a dry run.
+for (const k of ["npm_config_dry_run", "npm_config_check", "npm_config_otp"]) delete env[k];
 
 const pkgFile = path.join(pkgDir, "package.json");
 const lockFile = path.join(repo, "package-lock.json");
