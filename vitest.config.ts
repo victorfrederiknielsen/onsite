@@ -7,5 +7,8 @@ export default defineConfig({
   test: {
     include: ["packages/*/src/**/*.test.ts", "packages/*/dev/**/*.test.ts", "test/e2e/**/*.test.ts"],
     testTimeout: 20_000,
+    // The e2e hooks start and close Chrome and a Vite server. On a busy
+    // machine a close alone can take over 10 seconds (the default).
+    hookTimeout: 30_000,
   },
 });
