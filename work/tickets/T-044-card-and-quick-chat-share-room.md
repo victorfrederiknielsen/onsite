@@ -1,7 +1,7 @@
 ---
 id: T-044
 title: The card and the quick chat share the room, and the quick chat never covers a frame bar
-status: doing
+status: done
 owner: agent
 adr: 0013
 ---
@@ -63,6 +63,7 @@ Probe results (round-3 probes, before → after, 1280 × 860 unless named):
 - `packages/overlay/src/frames.test.ts`: the T-042 test "keeps off the quick chat" goes (the rule went). New: the card keeps off the dock (A3-7); covers a bar only when every spot covers one, at 390 × 844 with the panel (B14).
 - `test/e2e/share-room.test.ts` (new, real Chrome, 4 tests): screencast with the card and the quick chat open, 6 ticks down and up at 60 and 100 px: the bar, the card and the quick chat each keep one place from the block while the block is clear of the top edge (B3-1); Alt-clicks on four fields near a tall card leave the card's box the same and keep the quick chat off it and off the bar (A3-2); over a tall block, the quick chat sits above the bar and stays over the block's left edge in every painted frame of a 14-tick scroll, never on the bar (B3-2, B3-3); at 390 × 844 with the chat open, the card is off the bar (B14). All 4 fail on the code before T-044.
 - `test/e2e/placement-panel.test.ts` B2-6 (the quick chat and the card do not overlap) passes unchanged: the quick chat keeps off the card now.
+- `npm run check` on the branch with main merged (2c6629b), twice, at a load average of 60 to 85: the first run had 800 tests pass and `page-space.test.ts` fail to start, because Chrome did not launch (a library of a Chrome update was missing); that file passes alone (5 of 5). The second run: 805 tests pass, 1 skipped. Before the merge, one run had `beforeAll` hook timeouts in 9 e2e files and no failed test; the 9 files pass when run again (30 tests).
 
 ### Rough edges
 
