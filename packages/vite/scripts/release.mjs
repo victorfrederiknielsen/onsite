@@ -1,9 +1,13 @@
 // Publishes @useonsite/vite in one step: `npm run release:publish`.
 // Run it in a real terminal: npm asks you to confirm in the browser.
 //
+// `npm run release -- <bump>` (scripts/release-all.mjs) runs the full check,
+// sets the version, commits and pushes, then runs this script.
+//
 // 1. Refuses when the release cannot go (src/release.ts, releaseProblems):
 //    the version is on npm or tagged already, the package's files have
-//    uncommitted changes, or HEAD is not pushed.
+//    uncommitted changes, or HEAD is not pushed. Then makes sure npm has a
+//    login, and starts `npm login` when it has none.
 // 2. Runs the smoke test (scripts/smoke.mjs): the packed plugin in a fresh app.
 // 3. Packs without `private` and publishes (scripts/pack.mjs --publish).
 // 4. Tags v<version> and pushes the tag.
@@ -16,6 +20,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { releaseProblems } from "../src/release.ts";
+import { ensureLogin } from "./npm-login.mjs";
 
 const pkgDir = fileURLToPath(new URL("..", import.meta.url));
 const repo = path.resolve(pkgDir, "../..");
@@ -53,6 +58,9 @@ if (problems.length) {
   for (const p of problems) console.error(`- ${p}`);
   if (!dry) process.exit(1);
 }
+
+// Without a login, npm refuses the publish with a 404 that hides the cause.
+if (!dry) ensureLogin(repo);
 
 try {
   // 2. The smoke test.
