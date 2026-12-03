@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   type Manifest,
+  nextVersion,
   PUBLISHED_EXPORTS,
   packedFiles,
   publishedManifest,
@@ -86,5 +87,28 @@ describe("the checks before a publish (releaseProblems)", () => {
 
   it("refuses when HEAD is not pushed", () => {
     expect(releaseProblems({ ...ready, unpushed: true })[0]).toContain("Push");
+  });
+});
+
+describe("the version that a release sets (nextVersion)", () => {
+  it("bumps patch, minor and major", () => {
+    expect(nextVersion("0.1.2", "patch")).toBe("0.1.3");
+    expect(nextVersion("0.1.2", "minor")).toBe("0.2.0");
+    expect(nextVersion("0.1.2", "major")).toBe("1.0.0");
+  });
+
+  it("takes an exact version only when it is above the current one", () => {
+    expect(nextVersion("0.1.2", "0.1.10")).toBe("0.1.10");
+    expect(nextVersion("0.1.2", "1.0.0")).toBe("1.0.0");
+    expect(nextVersion("0.1.2", "0.1.2")).toBeNull();
+    expect(nextVersion("0.1.2", "0.1.1")).toBeNull();
+    expect(nextVersion("0.1.2", "0.0.9")).toBeNull();
+  });
+
+  it("refuses other words and versions that are not major.minor.patch", () => {
+    expect(nextVersion("0.1.2", "next")).toBeNull();
+    expect(nextVersion("0.1.2", "1.0")).toBeNull();
+    expect(nextVersion("0.1.2", "1.0.0-beta.1")).toBeNull();
+    expect(nextVersion("0.0.0-stage", "patch")).toBeNull();
   });
 });
