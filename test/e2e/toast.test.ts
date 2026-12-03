@@ -520,6 +520,7 @@ describe.skipIf(!chrome)("the toast grows out of the dock (real Chrome, fake age
       let pill = (await o(".dockpill").boundingBox())!;
       let quick = (await o("[data-quick]").boundingBox())!;
       expect(overlap(pill, field), "over the selected field").toBe(0);
+      expect(overlap(pill, (await o(".pinno").boundingBox())!), "over the selection's number").toBe(0);
       expect(overlap(pill, quick), "over the quick chat").toBe(0);
       expect(pill.x).toBe(24);
       // The words wrap to two lines at that width and end with "…", and they are not too narrow to read.

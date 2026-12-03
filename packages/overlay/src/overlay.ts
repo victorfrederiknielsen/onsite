@@ -1681,9 +1681,11 @@ export class Overlay {
     if (card) parts.push(card);
     const quick = this.quickNow();
     if (quick) parts.push(quick);
+    // A selection's outline lies 4 px out from its element, and its number 11 px further out at the top-left corner (layer.ts).
     for (const el of this.pins) {
       const r = el.getBoundingClientRect();
-      if (r.width > 0 || r.height > 0) parts.push({ left: r.left, top: r.top, width: r.width, height: r.height });
+      if (r.width > 0 || r.height > 0)
+        parts.push({ left: r.left - 15, top: r.top - 15, width: r.width + 19, height: r.height + 19 });
     }
     const panel = this.mover.querySelector(".panel") ? this.panelBox() : null;
     this.pill.place(this.anchor, viewport(), panel, parts);
