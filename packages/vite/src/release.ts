@@ -64,6 +64,31 @@ export function releaseProblems(s: ReleaseState): string[] {
   return out;
 }
 
+/** A release version's three numbers, or null when the text is not `major.minor.patch`. */
+function parts(v: string): [number, number, number] | null {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/**
+ * The version that `npm run release -- <bump>` sets (scripts/release-all.mjs).
+ * The bump is `patch`, `minor`, `major` or an exact `x.y.z` above the
+ * current version. Null when the bump is none of these.
+ */
+export function nextVersion(current: string, bump: string): string | null {
+  const now = parts(current);
+  if (!now) return null;
+  const [major, minor, patch] = now;
+  if (bump === "patch") return `${major}.${minor}.${patch + 1}`;
+  if (bump === "minor") return `${major}.${minor + 1}.0`;
+  if (bump === "major") return `${major + 1}.0.0`;
+  const exact = parts(bump);
+  if (!exact) return null;
+  const [a, b, c] = exact;
+  const above = a !== major ? a > major : b !== minor ? b > minor : c > patch;
+  return above ? bump : null;
+}
+
 /** The files that the tarball holds, from the manifest's `files`, plus the README and the license. */
 export function packedFiles(pkg: Manifest): string[] {
   const files = Array.isArray(pkg.files) ? pkg.files.filter((f): f is string => typeof f === "string") : [];
