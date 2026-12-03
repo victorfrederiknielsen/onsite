@@ -1,8 +1,10 @@
 // Selections and frames on lists, where many elements share one stamp, the
-// gone bar and the motion the layer follows (T-041, ADR 0015), in a real
-// Chrome with the fake agent. Each test starts on its own page with no
+// gone bar and the motion the layer follows (T-041, T-046, ADR 0015), in a
+// real Chrome with the fake agent. Each test starts on its own page with no
 // open take and no quick chat.
 
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ThreadState } from "@onsite/core";
 import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -10,6 +12,70 @@ import { type App, chrome, HOST, launch, route, settled, startApp } from "./harn
 
 const BADGE = "src/components/StatusBadge.tsx";
 const MODAL = "src/components/ui/Modal.tsx";
+/** A list page that the tests add to the app copy only, at #/t046 (T-046). The page calls its controls through `window.__list`. */
+const LIST = "src/pages/T046List.tsx";
+const LIST_PAGE = `import { useEffect, useState } from "react";
+
+const START = Array.from({ length: 15 }, (_, i) => ({ id: i + 1, name: "Item " + String.fromCharCode(65 + i) }));
+
+export function T046List() {
+  const [items, setItems] = useState(START);
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(0);
+  const [size, setSize] = useState(100);
+  const [byIndex, setByIndex] = useState(false);
+  useEffect(() => {
+    (window as unknown as { __list: unknown }).__list = {
+      sort: (dir: number) => setItems((xs) => [...xs].sort((a, b) => dir * a.name.localeCompare(b.name))),
+      add: (name: string, at: number) =>
+        setItems((xs) => [...xs.slice(0, at), { id: 1000 + xs.length, name }, ...xs.slice(at)]),
+      filter: setQ,
+      page: setPage,
+      size: setSize,
+      byIndex: setByIndex,
+      reset: () => {
+        setItems(START);
+        setQ("");
+        setPage(0);
+        setSize(100);
+        setByIndex(false);
+      },
+    };
+  }, []);
+  const shown = items.filter((x) => x.name.includes(q)).slice(page * size, page * size + size);
+  return (
+    <>
+      <header className="page-head">
+        <h1>List</h1>
+      </header>
+      <ul className="t046-list" style={{ listStyle: "none", padding: 0 }}>
+        {shown.map((it, i) => (
+          <li key={byIndex ? i : it.id} className="t046-item" style={{ padding: "6px 12px", width: 300 }}>
+            {it.name}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+`;
+/** Adds the list page to the app copy, at #/t046. */
+const addList = (root: string) => {
+  writeFileSync(join(root, LIST), LIST_PAGE);
+  const file = join(root, "src", "App.tsx");
+  const app = readFileSync(file, "utf8")
+    .replace(
+      'import { Team } from "./pages/Team";',
+      'import { Team } from "./pages/Team";\nimport { T046List } from "./pages/T046List";',
+    )
+    .replace(
+      '{ pattern: "search", Page: Search, nav: "" },',
+      '{ pattern: "search", Page: Search, nav: "" },\n  { pattern: "t046", Page: T046List, nav: "" },',
+    );
+  if (!app.includes("T046List")) throw new Error("The list page did not go into App.tsx");
+  writeFileSync(file, app);
+};
+const ITEMS = ".t046-item";
 const ROWS = "table.breakdown tbody tr";
 /** The customer link in each row of the report's breakdown: one stamp for every row. */
 const LINKS = `${ROWS} a`;
@@ -140,8 +206,18 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
     return done;
   };
 
+  /** Calls a control of the list page. */
+  const list = (fn: string, ...args: unknown[]) =>
+    page.evaluate(
+      ([f, a]) =>
+        (window as unknown as { __list: Record<string, (...x: unknown[]) => void> }).__list[f as string]!(
+          ...(a as unknown[]),
+        ),
+      [fn, args] as const,
+    );
+
   beforeAll(async () => {
-    app = await startApp();
+    app = await startApp({ prepare: addList });
     browser = await launch();
     page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
     await page.goto(`${app.url}/#/dashboard`);
@@ -478,5 +554,157 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
       k.style.transform = "";
     });
     await page.keyboard.press("Escape");
+  });
+
+  /** Starts a test on the list page: 15 items keyed by id, A to O. */
+  const startList = async () => {
+    // Another page: the list page mounts again and gives its new controls. The same page keeps its controls.
+    await page.evaluate(() => {
+      if (location.hash !== "#/t046") delete (window as unknown as { __list?: unknown }).__list;
+    });
+    await start("/t046", ITEMS);
+    await page.waitForFunction(() => "__list" in window);
+    await list("reset");
+    await expect.poll(() => page.locator(ITEMS).count()).toBe(15);
+  };
+
+  it("brings a selection back after a typed filter narrows the list, takes its row away and clears (D3-1)", async () => {
+    await start("/customers", NAMES);
+    const okafor = (await page.locator(NAMES).allTextContents()).indexOf("Okafor Legal LLP");
+    await altClick(NAMES, okafor);
+    await typeQuick("Make this bold");
+    // Typed letter by letter: the list narrows to the selected row, then has no row.
+    const field = page.locator('input[type="search"].input');
+    await field.focus();
+    await page.keyboard.type("oka", { delay: 50 });
+    await expect.poll(() => page.locator(NAMES).count()).toBe(1);
+    await expect.poll(() => outlines(NAMES)).toEqual(["Okafor Legal LLP"]);
+    await page.keyboard.type("x");
+    await expect.poll(() => page.locator(NAMES).count()).toBe(0);
+    await expect.poll(() => outlines(NAMES)).toEqual(["hidden"]);
+    expect((await quick()).shows).toBe("hidden");
+    // Cleared: before T-046 the selection never came back.
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+    await expect.poll(() => outlines(NAMES)).toEqual(["Okafor Legal LLP"]);
+    expect((await quick()).shows).toBe("visible");
+    expect(await o("[data-quick] textarea").inputValue()).toBe("Make this bold");
+    // A second Alt-click on the row leaves it out: before T-046 it added a second selection.
+    await altClick(NAMES, okafor);
+    await expect.poll(() => o(".box.pinned").count()).toBe(0);
+  });
+
+  it("brings both selections of one list back after a filter keeps one, then takes both away (D3-1)", async () => {
+    await startList();
+    // With the panel open, the quick chat does not cover the items.
+    await o("[data-dock]").click();
+    await o("[data-panel]").waitFor();
+    await altClick(ITEMS, 1);
+    await altClick(ITEMS, 3);
+    await expect.poll(() => outlines(ITEMS)).toEqual(["Item B", "Item D"]);
+    await list("filter", "Item D");
+    await expect.poll(() => outlines(ITEMS)).toEqual(["hidden", "Item D"]);
+    await list("filter", "zzz");
+    await expect.poll(() => outlines(ITEMS)).toEqual(["hidden", "hidden"]);
+    await list("filter", "");
+    await expect.poll(() => outlines(ITEMS)).toEqual(["Item B", "Item D"]);
+    await o('[aria-label="Leave out element 2"]').click();
+    await o('[aria-label="Leave out element 1"]').click();
+    await o("[data-dock]").click();
+  });
+
+  it("does not take the one other item of a list that a filter made that short (D3-3)", async () => {
+    await startList();
+    await altClick(ITEMS, 6);
+    await expect.poll(() => outlines(ITEMS)).toEqual(["Item G"]);
+    await list("filter", "Item G");
+    await expect.poll(() => page.locator(ITEMS).count()).toBe(1);
+    await expect.poll(() => outlines(ITEMS)).toEqual(["Item G"]);
+    await list("filter", "Item H");
+    await expect.poll(() => page.locator(ITEMS).first().textContent()).toBe("Item H");
+    // Before T-046 the selection moved to Item H, and stayed there.
+    await expect.poll(() => outlines(ITEMS)).toEqual(["hidden"]);
+    await list("filter", "");
+    await expect.poll(() => outlines(ITEMS)).toEqual(["Item G"]);
+    await page.keyboard.press("Escape");
+  });
+
+  it("hides a selection whose element shows another item of a list keyed by index, until its item is back (D3-2)", async () => {
+    await startList();
+    await list("byIndex", true);
+    await list("size", 5);
+    await expect.poll(() => page.locator(ITEMS).count()).toBe(5);
+    await altClick(ITEMS, 1);
+    await typeQuick("Make this bold");
+    await expect.poll(() => outlines(ITEMS)).toEqual(["Item B"]);
+    // The next page: React keeps the elements and changes their words. Before T-046 the selection moved to Item G.
+    await list("page", 1);
+    await expect.poll(() => page.locator(ITEMS).nth(1).textContent()).toBe("Item G");
+    await expect.poll(() => outlines(ITEMS)).toEqual(["hidden"]);
+    expect((await quick()).shows).toBe("hidden");
+    await list("page", 0);
+    await expect.poll(() => outlines(ITEMS)).toEqual(["Item B"]);
+    await expect.poll(async () => (await quick()).shows).toBe("visible");
+    // A sort keeps the elements too. Before T-046 the selection moved to Item N.
+    await list("sort", -1);
+    await expect.poll(() => outlines(ITEMS)).toEqual(["hidden"]);
+    await list("sort", 1);
+    await expect.poll(() => outlines(ITEMS)).toEqual(["Item B"]);
+    await page.keyboard.press("Escape");
+  });
+
+  it("moves the hover box to the item under a still pointer when the list moves, and Alt-click selects it (D3-6)", async () => {
+    /** The item that the hover box outlines: the one that shares the most area with it. */
+    const hovered = () =>
+      page.evaluate(
+        ([h, s]) => {
+          const box = document.querySelector(h!)!.shadowRoot!.querySelector<HTMLElement>(".box.hover");
+          if (!box || box.hidden) return null;
+          const r = box.getBoundingClientRect();
+          const on = [...document.querySelectorAll(s!)].find((e) => {
+            const q = e.getBoundingClientRect();
+            return Math.abs(q.top - (r.top + 4)) < 1 && Math.abs(q.left - (r.left + 4)) < 1;
+          });
+          return on?.textContent ?? "?";
+        },
+        [HOST, ITEMS],
+      );
+    for (const [change, under] of [
+      [() => list("add", "Item New", 0), "Item B"],
+      [() => list("sort", -1), "Item M"],
+    ] as const) {
+      await startList();
+      const c = (await page.locator(ITEMS).nth(2).boundingBox())!;
+      await page.mouse.move(c.x + 100, c.y + c.height / 2);
+      await page.keyboard.down("Alt");
+      await expect.poll(hovered).toBe("Item C");
+      // The pointer stands still while the app moves the items under it.
+      await change();
+      await expect.poll(hovered).toBe(under);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.keyboard.up("Alt");
+      await expect.poll(() => outlines(ITEMS)).toEqual([under]);
+      await page.keyboard.press("Escape");
+    }
+  });
+
+  it("frames every item of a list of 40 (MAX_PER_MARK)", async () => {
+    await startList();
+    for (let i = 0; i < 25; i++) await list("add", `Extra ${String(i).padStart(2, "0")}`, 15 + i);
+    await expect.poll(() => page.locator(ITEMS).count()).toBe(40);
+    app.script({
+      steps: [{ tool: "src_edit", input: { path: LIST, old: "{it.name}\n", new: "{it.name} ·\n" } }],
+      reply: "Done.",
+    });
+    await altClick(ITEMS, 1);
+    await typeQuick("Add a dot");
+    await page.keyboard.press("Control+Enter");
+    await page.waitForFunction(() => document.querySelector(".t046-item")?.textContent?.endsWith("·"));
+    await idle();
+    await page.mouse.move(5, 845);
+    // Before T-046 a frame outlined 30 items at most.
+    await expect.poll(() => o(".box.frame").count()).toBe(40);
+    await skipAll();
   });
 });

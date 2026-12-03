@@ -1,7 +1,7 @@
 ---
 id: T-046
 title: A list selection survives a typed filter, and Alt selects the item its hover box shows
-status: next
+status: doing
 owner: agent
 adr: 0015
 ---

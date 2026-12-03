@@ -63,8 +63,12 @@ import {
 import { MOTION } from "./styles.ts";
 import { baseName, fileOf, stampChip, stampWhere, takeName, takeRef } from "./words.ts";
 
-/** The most elements one stamp or selector marks. */
-export const MAX_PER_MARK = 30;
+/**
+ * The most elements one stamp or selector marks. A frame on a list stamp
+ * outlines every item of a list up to this long (T-046, ADR 0015): each
+ * placement reads each outlined element's box, about 2 ms for 200.
+ */
+export const MAX_PER_MARK = 200;
 
 /** The page's elements of a mark, without the overlay's host, `html` and `body`. */
 export function findMarked(marks: Partial<Marks>, host: Element | null, max = MAX_PER_MARK): Element[] {
@@ -180,8 +184,10 @@ export interface ListSpot {
   place: number;
   /** How many elements have the stamp. */
   count: number;
-  /** The words of the item before it, of its own item and of the item after it: "" past an end of the list. */
+  /** The words of the item before it, of its own item and of the item after it: "" past an end of the list. A list of one keeps its own words too (T-046). */
   words: [string, string, string];
+  /** How many parents up from the element its item's box is (T-046). A list of one has no neighbours to tell: it uses the depth of a longer list. */
+  depth: number;
 }
 
 /** The most characters of an item's words that a selection keeps. */
@@ -199,63 +205,119 @@ function stampList(stamp: string, host: Element | null): Element[] {
  * around the element that holds no other element of the list, such as its
  * table row. So a badge's item names the row's customer, not only "Paid".
  * A box that holds another element of the list holds a neighbour too: the
- * list is in page order.
+ * list is in page order. An element with no neighbour, in a list of one,
+ * would climb to the whole page: its box is `depth` parents up (T-046).
  */
-function itemWords(list: Element[], i: number): string {
+function itemBox(list: Element[], i: number, depth = 0): { words: string; depth: number } {
   const el = list[i];
-  if (!el) return "";
+  if (!el) return { words: "", depth: 0 };
   const others = [list[i - 1], list[i + 1]].filter((x): x is Element => x !== undefined);
   let box: Element = el;
-  for (
-    let up = el.parentElement;
-    up && up !== document.body && up !== document.documentElement;
-    up = up.parentElement
-  ) {
-    const around = up;
-    if (others.some((o) => around.contains(o))) break;
+  let up = 0;
+  for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+    const around = p;
+    if (others.length === 0 ? up >= depth : others.some((o) => around.contains(o))) break;
     box = around;
+    up++;
   }
-  return (box.textContent ?? "")
+  const words = (box.textContent ?? "")
     .slice(0, WORDS_MAX * 4)
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, WORDS_MAX);
+  return { words, depth: up };
 }
 
-/** Where an element sits in its list now (T-041). Null for an element with no stamp or off the page. */
-export function listSpot(el: Element, host: Element | null): ListSpot | null {
+/** The words of the item at `i` in a list (itemBox). */
+const itemWords = (list: Element[], i: number, depth = 0) => itemBox(list, i, depth).words;
+
+/**
+ * Where an element sits in its list now (T-041). Null for an element with
+ * no stamp or off the page. In a list of one, its item's box is `depth`
+ * parents up: the depth that a longer list showed (T-046).
+ */
+export function listSpot(el: Element, host: Element | null, depth = 0): ListSpot | null {
   const stamp = el.getAttribute(SRC_ATTR);
   if (!stamp || !el.isConnected) return null;
   const list = stampList(stamp, host);
   const place = list.indexOf(el);
   if (place < 0) return null;
-  // One element with the stamp needs no words: it is found again on its own.
-  const words: ListSpot["words"] =
-    list.length > 1 ? [itemWords(list, place - 1), itemWords(list, place), itemWords(list, place + 1)] : ["", "", ""];
-  return { stamp, place, count: list.length, words };
+  // A list of one keeps its own words too: a list that a filter made that short is found again only by them (T-046).
+  const own = itemBox(list, place, depth);
+  const words: ListSpot["words"] = [itemWords(list, place - 1), own.words, itemWords(list, place + 1)];
+  return { stamp, place, count: list.length, words, depth: own.depth };
+}
+
+/** The most spots that a selection keeps: one for each length of its list (T-046). */
+export const SPOTS_MAX = 8;
+
+/**
+ * A selection's spots with the spot that its element has now (T-046). A
+ * selection keeps one spot for each length of its list, newest first: the
+ * spot for this length takes the place of the older one, and the spots for
+ * other lengths stay. So a filter that narrows the list keeps the spot in
+ * the full list, and the selection is found there when the filter clears.
+ * A new stamp starts over: the source line moved.
+ */
+export function keepSpot(spots: readonly ListSpot[], now: ListSpot): ListSpot[] {
+  const same = spots.filter((s) => s.stamp === now.stamp && s.count !== now.count);
+  return [now, ...same].slice(0, SPOTS_MAX);
+}
+
+/** Words with each run of digits as one sign, so a clock or a price that ticks keeps its item (T-046). */
+const bare = (words: string) => words.replace(/\d+/g, "0");
+
+/**
+ * True when a selected element that stayed on the page shows another item
+ * now (T-046): its own words and the words of the items on both sides all
+ * changed since `was`, its spot at the last placement, and it is at the
+ * same place. React does that to a list keyed by index after a page change
+ * or a sort: it keeps each element at its place and changes its words. An
+ * element that moved to another place was moved by a list keyed by its
+ * item: it is the same item. A side with no item at `was`, an end of the
+ * list, tells nothing and counts as changed. Digits do not count. Words of
+ * item boxes at other depths tell nothing either. Only an element of a
+ * list can become another item: call it only for one.
+ */
+export function otherItem(was: ListSpot, now: ListSpot): boolean {
+  const changed = (a: string, b: string) => a === "" || bare(a) !== bare(b);
+  return (
+    was.place === now.place &&
+    was.depth === now.depth &&
+    bare(was.words[1]) !== bare(now.words[1]) &&
+    changed(was.words[0], now.words[0]) &&
+    changed(was.words[2], now.words[2])
+  );
 }
 
 /**
  * The element in the place of a selected one that left the page (T-033,
- * T-041). React puts such an element in place of the old one after a write,
- * a route change or a filter. It is the element at the same place among the
- * elements with the stamp, and only in the same list: as many elements, and
- * the same words in its own item, or in the items on both sides of it (a
- * write may change its own words). Null when the list is another one, or
- * when `taken` holds that element: another selection has it already.
+ * T-041, T-046). React puts such an element in place of the old one after
+ * a write, a route change or a filter. It is the element at the same place
+ * among the elements with the stamp, and only in the same list: the spot
+ * for the list's length now, and the same words in its own item, or in the
+ * items on both sides of it (a write may change its own words). A list of
+ * one has no items beside it: only its own words count there. The one
+ * element of a stamp that never had more is found on its own, whatever its
+ * words (D7). Null when the list is another one, or when `taken` holds
+ * that element: another selection has it already.
  */
 export function foundAgain(
-  spot: ListSpot,
+  spots: ListSpot | readonly ListSpot[],
   host: Element | null,
   taken: ReadonlySet<Element> = new Set(),
 ): Element | null {
-  const list = stampList(spot.stamp, host);
-  if (list.length !== spot.count) return null;
+  const all: readonly ListSpot[] = Array.isArray(spots) ? spots : [spots as ListSpot];
+  if (all.length === 0) return null;
+  const list = stampList(all[0]!.stamp, host);
+  const spot = all.find((s) => s.count === list.length);
+  if (!spot) return null;
   const el = list[spot.place];
   if (!el || taken.has(el)) return null;
-  if (spot.count === 1) return el;
+  if (list.length === 1 && all.every((s) => s.count === 1)) return el;
   const [before, own, after] = spot.words;
-  if (itemWords(list, spot.place) === own) return el;
+  if (itemWords(list, spot.place, spot.depth) === own) return el;
+  if (before === "" && after === "") return null;
   return itemWords(list, spot.place - 1) === before && itemWords(list, spot.place + 1) === after ? el : null;
 }
 
@@ -1113,6 +1175,8 @@ export class PageLayer {
     };
     /** The parts that the viewport's edge holds: they are fixed while it does (T-040). */
     const hold = new Set<HTMLElement>();
+    // Every box is read before the first write: a read after a write would lay the page out again, once per outline (T-046).
+    for (const d of [...this.drawn, ...this.temp]) rect(d.el);
     for (const d of [...this.drawn, ...this.temp]) {
       const r = rect(d.el);
       const visible = d.el.isConnected && (near(r) || (d.at !== undefined && r.width + r.height > 0));

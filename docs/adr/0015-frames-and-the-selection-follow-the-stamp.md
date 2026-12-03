@@ -1,6 +1,6 @@
 # 0015. Frames and the selection follow the stamp, not the element
 
-- **Status:** Accepted. Amended by T-041: the selection on a list, frames on a list, the gone bar and what the layer follows (see the amendment at the end).
+- **Status:** Accepted. Amended by T-041: the selection on a list, frames on a list, the gone bar and what the layer follows. Amended by T-046: when a selection's spot changes, an element that shows another item, the hover under a still pointer, and how many items a frame outlines (see the amendments at the end).
 - **Date:** 2026-12-02
 - **Deciders:** the agent on T-033, from the glitch hunt of 2026-12-02. The ticket asked to decide whether D7 is intended. The agent on T-041 wrote the amendment from the second glitch hunt; the lead set the identity rule.
 
@@ -73,3 +73,53 @@ The options for "the same list":
 - Each placement runs one query for each selection and each frame.
 - A take that removes the selected element together with the stamped element around it hides the open bar until an element is back. Alt+O still works.
 - A motion that only moves the element itself, elsewhere on the page, costs no placements.
+
+## Amendment: list identity (T-046, 2026-12-03)
+
+### Context
+
+The third glitch hunt checked the T-041 rules on lists:
+
+- D3-1: a typed filter narrowed the list to the selected row, then took the row away. At each placement while the row showed, its spot took the narrowed list. When the filter cleared, the full list did not match that spot, and the selection never came back. A second Alt-click on the row added a second selection beside the gone one.
+- D3-2: a list keyed by index keeps its elements after a page change or a sort and changes their words. A selection on a connected element stayed on it, so it moved to another item. An ask then sent that item.
+- D3-3: "one element with the stamp is the same list" took the one other row of a list that a filter made that short.
+- D3-6: with Alt held and a still pointer, the app added an item at the top. The hover box stayed on the item that moved away; the click selected the item now under the pointer.
+- A frame on a list stamp outlined at most 30 items (MAX_PER_MARK).
+
+The options for when the spot may change:
+
+1. Only while the list has as many elements as when the person selected. A list that really gained or lost an item while the selection showed would then never match again.
+2. Only while the list grows. The same problem for a list that lost an item.
+3. One spot for each length of the list. A narrowed list writes its own spot and leaves the full list's spot alone.
+
+The options for an element that shows another item:
+
+1. Keep the selection on the element, as before (D3-2).
+2. Compare its words only. A write to the selected item changes them too.
+3. Compare its words and both neighbours' words. A list keyed by index changes all three; a write to one item does not.
+
+### Decision
+
+- **A selection keeps one spot for each length of its list.** While its element shows its item, each placement updates the spot for the list's length now. The spots for other lengths stay as they were. A selection whose element left is found again only with the spot for the list's length now. So a filter that narrows the list and then takes the item away finds it again when the filter clears. A selection keeps at most 8 spots; a new stamp on its element starts over.
+- **An element of a list that shows another item loses the selection.** At each placement, the element's own words and both neighbours' words are compared with the last placement. When all three changed, and the element is at the same place, it shows another item now: the selection is gone, as if the element had left. Its outline hides and the quick chat hides. An ask does not send that element. The selection comes back when its spot finds its own item again, on that element or on another one.
+  - An element at another place was moved by a list keyed by its items: it stays the same item, whatever its words.
+  - An end of the list on a side tells nothing and counts as changed.
+  - Digits do not count. A clock or a price that ticks in every row keeps each row's item.
+  - This applies only to a selection whose stamp had more than one element while it showed. One element with its own stamp keeps its selection, whatever its words.
+- **A list of one is a list too.** A selection whose stamp had more than one element is found in a list of one only by its own words. With no neighbours, an item's box would be the whole page, so the item's box is the one that the longer list showed: the same number of parents up. Only a stamp that never had more than one element finds its one element on its own (D7).
+- **An Alt-click on a gone selection's item takes that selection back.** The same stamp and the same words of its own item: the selection moves to the element. It adds no second selection.
+- **The hover follows the page under a still pointer.** At each placement of the layer, while the pointer picks, the hover takes the stamped element under the pointer. A DOM change, a motion and a scroll all place the layer. So the click selects the element that the hover box shows.
+- **A frame outlines up to 200 items of one stamp** (MAX_PER_MARK, before 30). The layer now reads every box before it writes any. Before, each outline's read laid the page out again. Measured on a scroll of 30 placements a second, under a load average of about 7:
+  - 30 outlines before this change: 784 layouts and 19 ms of layout a second, 37 ms of script.
+  - 100 outlines, read first: 120 layouts and 6 ms of layout a second, 37 ms of script.
+  - 200 outlines: 8 ms of layout and 62 ms of script a second, about 2 ms a placement.
+  - 500 outlines: 14 ms of layout and 133 ms of script a second, about 4.4 ms a placement. That is why the cap stays.
+
+### Consequences
+
+- A typed filter, a page of results and a list keyed by index keep a selection on its own item, or hide it until the item is back.
+- A take or a data change that rewrites the words of every item in place, such as a new label in every row, hides a selection on that list while it shows. The selection comes back when the old words do, such as on a switch back to the original. The person can also select the item again.
+- In a list keyed by index, an item added or removed above the selection shifts every item's words: the selection hides until the list is as it was.
+- Items that differ only in their digits, such as invoice numbers, are not told apart in a list keyed by index: the selection moves with the element, as before T-046.
+- A list longer than 200 items is outlined up to its 200th item, and its count stays at 200 when a filter keeps more than 200.
+- While the pointer picks, each placement runs one hit test at the pointer.

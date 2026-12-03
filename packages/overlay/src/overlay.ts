@@ -69,8 +69,10 @@ import {
   findMarked,
   foundAgain,
   hasLayout,
+  keepSpot,
   type ListSpot,
   listSpot,
+  otherItem,
   PageLayer,
   stamped,
   stampedAbove,
@@ -143,6 +145,22 @@ function viewport(): Viewport {
 function onScreen(r: DOMRect, v: Viewport): boolean {
   return r.bottom > 0 && r.right > 0 && r.top < v.h && r.left < v.w;
 }
+
+/**
+ * A selection's number and where its element sits in its list (T-041,
+ * T-046): one spot for each length of the list (keepSpot), and the spot at
+ * the last placement, to tell when the element shows another item.
+ */
+interface PinMark {
+  id: number;
+  spots: ListSpot[];
+  last: ListSpot | null;
+  /** The stamp had more than one element while the selection showed: the selection is on a list. */
+  list: boolean;
+}
+
+/** How far up its item's box is, as a list longer than one showed: a list of one cannot tell (listSpot, T-046). */
+const depthOf = (mark: PinMark) => (mark.spots.find((s) => s.count > 1) ?? mark.last)?.depth ?? 0;
 
 /** A drag of the dock, or of the panel by its header. */
 interface Drag {
@@ -347,7 +365,7 @@ export class Overlay {
    * element sits in its list, to find it again (T-033, T-041). A selection
    * whose element is found again moves to the new element.
    */
-  private readonly pinMarks = new WeakMap<Element, { id: number; spot: ListSpot | null }>();
+  private readonly pinMarks = new WeakMap<Element, PinMark>();
   private nextPin = 1;
   /** The quick chat hid while its text had the focus: the focus comes back with it (T-033). */
   private quickRefocus = false;
@@ -439,9 +457,13 @@ export class Overlay {
       framesChanged: () => queueMicrotask(() => this.avoid()),
       // The quick chat follows its element as the page scrolls and changes. A selected
       // element that React replaced is found again first: the draw then places again (T-033).
+      // The render also gives the chips their selection's element now (T-046).
+      // The hover follows the page under a pointer that stands still (rehover, T-046).
       positioned: () => {
-        if (this.refindPins()) this.layer.draw();
+        // A placement can come after destroy(): the overlay is off the page then, and renders nothing.
+        if (this.refindPins() && this.host.isConnected) this.render();
         else this.placeQuick();
+        this.rehover();
       },
     });
     this.ui = h("div", { class: "ui", "data-layer": "ui" });
@@ -782,13 +804,25 @@ export class Overlay {
     if (this.rehoverId) return;
     this.rehoverId = requestAnimationFrame(() => {
       this.rehoverId = 0;
-      const p = this.pointer;
-      if (!p || p.ours || (this.mode === "idle" && !p.alt) || !this.host.isConnected) return;
-      const hit = document.elementFromPoint(p.x, p.y);
-      // Over the overlay's own parts the hover stays, as on a move.
-      if (!hit || hit === this.host) return;
-      this.hoverOn(stamped(hit));
+      this.rehover();
     });
+  }
+
+  /**
+   * While the pointer picks, the hover takes the stamped element under the
+   * pointer now, also when the pointer stands still (B7, T-046). The page
+   * moves under it on a scroll, a DOM change such as an item added at the
+   * top of a list, or a motion: each placement of the layer checks again.
+   * So an Alt-click selects the element that the hover box shows.
+   */
+  private rehover() {
+    const p = this.pointer;
+    if (!p || p.ours || (this.mode === "idle" && !p.alt) || !this.host.isConnected) return;
+    if (typeof document.elementFromPoint !== "function") return;
+    const hit = document.elementFromPoint(p.x, p.y);
+    // Over the overlay's own parts the hover stays, as on a move.
+    if (!hit || hit === this.host) return;
+    this.hoverOn(stamped(hit));
   }
 
   /**
@@ -870,8 +904,18 @@ export class Overlay {
     const i = this.pins.findIndex((p) => p === el || (mark !== undefined && this.pinMarks.get(p) === mark));
     if (i >= 0) this.pins.splice(i, 1);
     else {
-      this.pins.push(el);
-      this.pinMarks.set(el, { id: this.nextPin++, spot: listSpot(el, this.host) });
+      // The item of a gone selection takes that selection back, not a second one (T-046).
+      const back = this.pins.findIndex((p) => !p.isConnected && this.ownItem(p, el));
+      if (back >= 0) {
+        const old = this.markOf(this.pins[back]!);
+        this.pins[back] = el;
+        this.pinMarks.set(el, old);
+        const now = listSpot(el, this.host, depthOf(old));
+        if (now) this.noteSpot(old, now);
+      } else {
+        this.pins.push(el);
+        this.pinMarks.set(el, this.newMark(el));
+      }
     }
     if (!this.open) {
       this.quick = this.pins.length > 0;
@@ -899,38 +943,79 @@ export class Overlay {
   }
 
   /** A selection's number and spot. A selection made with no mark, such as by a test, gets one now. */
-  private markOf(el: Element): { id: number; spot: ListSpot | null } {
+  private markOf(el: Element): PinMark {
     let mark = this.pinMarks.get(el);
     if (!mark) {
-      mark = { id: this.nextPin++, spot: listSpot(el, this.host) };
+      mark = this.newMark(el);
       this.pinMarks.set(el, mark);
     }
     return mark;
   }
 
+  /** The mark of a new selection on an element. */
+  private newMark(el: Element): PinMark {
+    const mark: PinMark = { id: this.nextPin++, spots: [], last: null, list: false };
+    const now = listSpot(el, this.host);
+    if (now) this.noteSpot(mark, now);
+    return mark;
+  }
+
+  /** Keeps the spot that a selection's element has now (keepSpot, T-046). */
+  private noteSpot(mark: PinMark, now: ListSpot) {
+    mark.spots = keepSpot(mark.spots, now);
+    mark.last = now;
+    if (now.count > 1) mark.list = true;
+  }
+
+  /** True when a gone selection's item is the one of `el`: the same stamp and the same words of its own (T-046). */
+  private ownItem(gone: Element, el: Element): boolean {
+    const mark = this.pinMarks.get(gone);
+    return (
+      mark?.spots.some(
+        (s) => s.stamp === el.getAttribute(SRC_ATTR) && listSpot(el, this.host, s.depth)?.words[1] === s.words[1],
+      ) === true
+    );
+  }
+
   /**
-   * Keeps each selection on its own element (T-033, T-041; ADR 0015). An
-   * element on the page keeps its spot up to date: its place in its list
-   * and the words around it. A selected element that left the page is
-   * found again by that spot (foundAgain): React puts a new element in its
-   * place after a write, a route change or a filter. It is found only in
-   * the same list, and never on an element that another selection has.
-   * Else it stays in the selection, gone: its outline hides, its chip
-   * stays, and it comes back when its list does. True when one changed.
+   * Keeps each selection on its own item (T-033, T-041, T-046; ADR 0015).
+   * While its element shows its item, the spot for the list's length now
+   * follows it at each placement (noteSpot), such as after a sort; the
+   * spots for other lengths stay. An element of a list whose own words and
+   * both neighbours' words all changed shows another item now (otherItem),
+   * as in a list keyed by index: the selection leaves it and is gone. It
+   * keeps a copy of the element with no children, which is never on the
+   * page. A gone selection is found again by the spot for the list's
+   * length now (foundAgain), only in the same list, and never on an
+   * element that another selection has. Else it stays in the selection,
+   * gone: its outline hides, its chip stays, and it comes back when its
+   * list does. True when one changed.
    */
   private refindPins(): boolean {
     let changed = false;
     const taken = new Set(this.pins.filter((el) => el.isConnected));
     this.pins = this.pins.map((el) => {
       const mark = this.markOf(el);
+      let pin = el;
       if (el.isConnected) {
-        mark.spot = listSpot(el, this.host) ?? mark.spot;
-        return el;
+        const now = listSpot(el, this.host, depthOf(mark));
+        if (!now) return el;
+        if (!(mark.list && mark.last && otherItem(mark.last, now))) {
+          this.noteSpot(mark, now);
+          return el;
+        }
+        taken.delete(el);
+        this.pinMarks.delete(el);
+        pin = el.cloneNode(false) as Element;
+        this.pinMarks.set(pin, mark);
+        changed = true;
       }
-      const next = mark.spot ? foundAgain(mark.spot, this.host, taken) : null;
-      if (!next) return el;
+      const next = foundAgain(mark.spots, this.host, taken);
+      if (!next) return pin;
       taken.add(next);
       this.pinMarks.set(next, mark);
+      const now = listSpot(next, this.host, depthOf(mark));
+      if (now) this.noteSpot(mark, now);
       changed = true;
       return next;
     });
