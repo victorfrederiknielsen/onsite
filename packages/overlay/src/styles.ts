@@ -716,8 +716,9 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .tvtitle { font: 600 13px/18px ${SANS}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tvmade { font-size: 12px; line-height: 16px; color: var(--os-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tvitem svg { margin-top: 3px; color: var(--os-mark); }
-/* A take message (takemsg.ts): a bordered card in the run's turn. The number in a badge, the title, the version,
-   and the state: "Showing" in the accent colour, a Show button, "Being written" or "Waits its turn". */
+/* A take message (takemsg.ts): a bordered card in the run's turn. The number in a badge when the ask has two takes or
+   more, the title, and the state: a Show button with the version, "Being written" or "Waits its turn". The take that
+   shows has no state: its orange edge and filled badge say it. */
 .tmsg { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--os-line);
   background: var(--os-surface); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .tmsg.on { padding: 11px 12px 12px; border: 1.5px solid var(--os-mark); }
@@ -736,8 +737,6 @@ button.tmtitle { cursor: pointer; border-radius: 4px; }
 button.tmtitle:hover { text-decoration: underline; text-decoration-color: var(--os-line); text-underline-offset: 3px; }
 button.tmtitle:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
 .tmver { flex: 0 0 auto; font: 500 11px/1 ${MONO}; color: var(--os-muted); }
-.tmsg.on .tmver { color: var(--os-accent-text); }
-.tmshow { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--os-accent-text); }
 .tmbtn { flex: 0 0 auto; height: 26px; padding: 0 9px; border: 1px solid color-mix(in srgb, var(--os-ink) 20%, transparent);
   border-radius: 7px; background: transparent; color: var(--os-ink); font: 500 12px/1 ${SANS}; cursor: pointer; }
 .tmbtn:hover { background: var(--os-hover); }
@@ -747,6 +746,8 @@ button.tmtitle:focus-visible { outline: 2px solid var(--os-accent); outline-offs
 .tmstate.writing { color: var(--os-accent-text); }
 .tmsum { margin: 0; font-size: 12px; line-height: 1.5; color: var(--os-muted); }
 .tmsum.one { padding-left: 31px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* With one take, no badge: the title and its line start at the message's left edge. */
+.tmsg.solo .tmsum.one { padding-left: 0; }
 .tmpoints { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.55; color: color-mix(in srgb, var(--os-ink) 85%, var(--os-muted)); }
 .tmpoints li { margin: 1px 0; }
 .tmpoints li::marker { color: var(--os-mark); }

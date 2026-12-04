@@ -166,7 +166,10 @@ describe("takes as they land", () => {
     expect(skip().title).toBe("Skip take 1. The run goes on.");
     // Take 1's message filled in where it was: it shows, with its note.
     expect(msg(1)).toBe(first);
-    expect(plans()[0]).toBe("1 A budget bar Showing");
+    // It shows: its orange edge and filled badge say so, with no tag; its aria-label says "showing".
+    expect(plans()[0]).toBe("1 A budget bar ");
+    expect(msg(1)!.classList.contains("on")).toBe(true);
+    expect(msg(1)!.getAttribute("aria-label")).toBe("Take 1, showing: A budget bar");
     expect(plans()[1]).toBe("2 a ring with the amount left Being written");
     // The label names the take that shows.
     expect($("[data-flabel]")!.textContent).toBe("ProjectCard 1");

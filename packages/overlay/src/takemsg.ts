@@ -8,9 +8,8 @@
 // never as HTML.
 
 import type { OptionValue, OptionView, RunId, StepView, TakeView } from "@onsite/core";
-import { h, svg } from "./dom.ts";
+import { h } from "./dom.ts";
 import { type FrameAsk, isReady } from "./frames.ts";
-import { ICONS } from "./icons.ts";
 import { plural, takeName } from "./words.ts";
 
 /** A value as a take's options show it: a choice's label, or a range's number with its unit, such as "320 ms". */
@@ -82,6 +81,11 @@ export interface TakeMsg {
   versioned: boolean;
   /** A newer version of the take exists. */
   older: boolean;
+  /**
+   * The ask has two takes or more: the message shows the take's number in
+   * a badge. With one take it has none, as the take bar has no tabs then.
+   */
+  numbered: boolean;
 }
 
 /**
@@ -98,6 +102,8 @@ export function runTakes(
   const live = running.includes(run);
   const nos = new Set(mine.map((t) => t.no));
   if (live) for (const tab of f?.tabs ?? []) if (tab.run === run) nos.add(tab.no);
+  // The ask's takes, as the take bar counts them; an ask with no frame now counts this run's.
+  const numbered = (f ? f.tabs.length : nos.size) > 1;
   return [...nos]
     .sort((a, b) => a - b)
     .map((no): TakeMsg => {
@@ -117,6 +123,7 @@ export function runTakes(
         shown: Boolean(t && t.id === f?.shown && state === "ready"),
         versioned: line.length > 1,
         older: Boolean(t && line.some((x) => x.version > t.version)),
+        numbered,
       };
     });
 }
@@ -150,14 +157,18 @@ const STATE_WORDS: Record<Exclude<TakeMsgState, "ready">, string> = {
 };
 
 /**
- * A take message: the number in a badge, the title, the version when the
- * take has more than one, and the state. The take that the page shows
- * says "Showing" and is open: its why line, its points and a slot for its
- * options (the overlay fills it). Another ready take has Show, and its
- * title opens or folds its note; folded, the newest version shows its why
- * line in one line. A planned take says "Being written" or "Waits its
- * turn", with no spinner: the turn's one step line says what the run does. The key is the run's and the
- * take's number, so a planned take's message fills in where it is.
+ * A take message: the number in a badge when the ask has two takes or
+ * more, the title, and the state. The take that the page shows has no tag:
+ * its orange edge and filled badge say it, and the take bar says its
+ * version. It is open: its why line, its points and a slot for its options
+ * (the overlay fills it). Another ready take has Show, with the version
+ * when the take has more than one, so the person can tell which version
+ * Show brings back; its title opens or folds its note; folded, the newest
+ * version shows its why line in one line. A planned take says "Being
+ * written" or "Waits its turn", with no spinner: the turn's one step line
+ * says what the run does. The aria-label keeps the take's name, its
+ * version and "showing". The key is the run's and the take's number, so a
+ * planned take's message fills in where it is.
  */
 export function renderTakeMsg(
   run: RunId,
@@ -176,7 +187,7 @@ export function renderTakeMsg(
   const head = h(
     "div",
     { class: "tmhead" },
-    h("span", { class: "tmno", "aria-hidden": "true" }, String(m.no)),
+    m.numbered ? h("span", { class: "tmno", "aria-hidden": "true", "data-key": "no" }, String(m.no)) : null,
     // The title of a ready take that does not show opens or folds its note.
     ready && !m.shown
       ? h(
@@ -193,9 +204,9 @@ export function renderTakeMsg(
           title,
         )
       : h("strong", { class: "tmtitle", "data-key": "title" }, title),
-    m.versioned && t ? h("span", { class: "tmver", "data-key": "ver" }, `v${t.version}`) : null,
+    m.versioned && t && !m.shown ? h("span", { class: "tmver", "data-key": "ver" }, `v${t.version}`) : null,
     m.shown
-      ? h("span", { class: "tmshow", "data-key": "state", "data-showing": "" }, svg(ICONS.show), "Showing")
+      ? null
       : ready
         ? h(
             "button",
@@ -235,7 +246,9 @@ export function renderTakeMsg(
   return h(
     "article",
     {
-      class: ["tmsg", m.state, m.shown ? "on" : "", open ? "open" : ""].filter(Boolean).join(" "),
+      class: ["tmsg", m.state, m.shown ? "on" : "", open ? "open" : "", m.numbered ? "" : "solo"]
+        .filter(Boolean)
+        .join(" "),
       "aria-label": `${name}${title !== takeName(m.no) ? `: ${title}` : ""}`,
       "data-key": `tm:${run}:${m.no}`,
       "data-take-msg": String(m.no),

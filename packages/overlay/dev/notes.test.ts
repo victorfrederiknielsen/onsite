@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // The take messages of an ask's chat. A click on the frame's label opens
-// the chat. The message of the take that the page shows says "Showing"
-// and holds the title, the why line, the points with **bold**, and the
-// options; another take has Show. A moved option goes to Onsite and shows
+// the chat. The message of the take that the page shows has an orange
+// edge, no tag, and holds the title, the why line, the points with
+// **bold**, and the options; another take has Show. A moved option goes to Onsite and shows
 // as a chip in the composer; the composer's message refines the take.
 // Agent text stays text, and the app's elements get no attribute.
 
@@ -121,7 +121,9 @@ describe("the take messages in an ask's chat", () => {
     expect(one.classList.contains("on")).toBe(true);
     expect(one.getAttribute("aria-label")).toBe("Take 1, showing: A budget bar");
     expect(one.querySelector(".tmtitle")?.textContent).toBe("A budget bar");
-    expect(one.querySelector("[data-showing]")?.textContent).toBe("Showing");
+    // No "Showing" tag: the orange edge and the filled badge say it. Its head holds the badge and the title only.
+    expect(one.textContent).not.toContain("Showing");
+    expect([...one.querySelector(".tmhead")!.children].map((c) => c.className)).toEqual(["tmno", "tmtitle"]);
     expect(one.querySelector("[data-show-take]")).toBeNull();
     expect(one.querySelector(".tmsum")?.textContent).toBe(FAKE_CARDS[0]!.why);
     // The points, with **bold** as strong text.
@@ -153,7 +155,7 @@ describe("the take messages in an ask's chat", () => {
     expect(two.querySelector("li")).toBeNull();
     // The label says that its chat shows.
     expect(label().getAttribute("aria-expanded")).toBe("true");
-    // Show shows take 2: its message says Showing, and take 1's gets Show.
+    // Show shows take 2: its message gets the orange edge, and take 1's gets Show.
     two.querySelector<HTMLElement>("[data-show-take]")!.click();
     await until(() => fake.state.shown === "r1-2" && msg(2)?.classList.contains("on") === true && !o!.busy);
     expect(msg(2)).toBe(two);
@@ -230,9 +232,28 @@ describe("the take messages in an ask's chat", () => {
     await openChat();
     $("[data-takebar] [data-original]")!.click();
     await until(() => fake.state.showing.length === 0 && !o!.busy && msg(1)?.classList.contains("on") === false);
-    expect($$("[data-showing]")).toHaveLength(0);
+    expect($$(".tmsg.on")).toHaveLength(0);
     expect($(".opts")).toBeNull();
     expect($("[data-refine-chip]")).toBeNull();
+  });
+
+  it("shows no number badge with one take, and its refine chip names no take", async () => {
+    mount(done([{ card: FAKE_CARDS[0]! }]));
+    await openChat();
+    const one = msg(1)!;
+    // One take: no badge, as the take bar has no tabs. The title starts at the message's left edge.
+    expect(one.querySelector(".tmno")).toBeNull();
+    expect(one.classList.contains("solo")).toBe(true);
+    expect(one.querySelector(".tmhead")!.firstElementChild?.classList.contains("tmtitle")).toBe(true);
+    // The aria-label still names the take.
+    expect(one.getAttribute("aria-label")).toBe("Take 1, showing: A budget bar");
+    o!.textarea.value = "Make it calmer";
+    o!.textarea.dispatchEvent(new Event("input"));
+    await o!.send();
+    await until(() => $$("[data-run] .rchip").length === 1);
+    expect($("[data-run] .rchip")?.textContent).toBe("Refine");
+    await until(() => o!.thread.running.length === 0 && !o!.busy);
+    expect($$("[data-take-msg] .tmno")).toHaveLength(0);
   });
 
   it("sends a refine from the composer: the words, or the moved options and the words", async () => {
@@ -254,8 +275,10 @@ describe("the take messages in an ask's chat", () => {
     const run = fake.state.takes.at(-1)!.of;
     expect($(`[data-run="${run}"] .rchip`)?.textContent).toBe("Refine · Take 1");
     await until(() => msg(1, run)?.classList.contains("on") === true);
-    expect(msg(1, run)!.querySelector(".tmver")?.textContent).toBe("v2");
-    // The first version's message stays in its own turn, folded, with Show.
+    // The version that shows has no version tag: the take bar says it. Its aria-label keeps it.
+    expect(msg(1, run)!.querySelector(".tmver")).toBeNull();
+    expect(msg(1, run)!.getAttribute("aria-label")).toMatch(/^Take 1, version 2, showing/);
+    // The first version's message stays in its own turn, folded, with Show and its version: Show brings v1 back.
     expect(msg(1)!.querySelector(".tmver")?.textContent).toBe("v1");
     expect(msg(1)!.querySelector("[data-show-take]")?.textContent).toBe("Show");
     expect(msg(1)!.querySelector(".tmsum")).toBeNull();

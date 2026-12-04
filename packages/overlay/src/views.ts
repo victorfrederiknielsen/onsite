@@ -484,7 +484,8 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
       ? h(
           "span",
           { class: "rchip", "data-key": "rchip", "data-refine-of": String(refined) },
-          `Refine · ${takeName(refined)}`,
+          // With one take, the chip names no take, as the take message has no number then (runTakes, numbered).
+          (f ? f.tabs.length : takes.length) > 1 ? `Refine · ${takeName(refined)}` : "Refine",
         )
       : null,
     h("div", { class: "ask", "data-key": "ask" }, ask.text, chips.length ? h("div", { class: "chips" }, chips) : null),
