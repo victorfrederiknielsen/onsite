@@ -78,6 +78,13 @@ export const KEY = "data-key";
 const firstClass = (el: Element) => (el.getAttribute("class") ?? "").trim().split(/\s+/)[0] ?? "";
 
 /**
+ * True for an element. It checks the node type, not `instanceof`: in the
+ * side-by-side page the panel's elements live in the studio's document, and
+ * a browser may give an element that moved there the studio's prototypes.
+ */
+const isElement = (n: Node): n is Element => n.nodeType === Node.ELEMENT_NODE;
+
+/**
  * True when a render can keep `old` and make it look like `next`: two text
  * nodes, or two elements with the same tag, the same key and the same first
  * class. The same node is always the same.
@@ -86,7 +93,7 @@ export function same(old: Node, next: Node): boolean {
   if (old === next) return true;
   if (old.nodeType !== next.nodeType) return false;
   if (old.nodeType === Node.TEXT_NODE) return true;
-  if (!(old instanceof Element) || !(next instanceof Element)) return false;
+  if (!isElement(old) || !isElement(next)) return false;
   return (
     old.tagName === next.tagName &&
     old.getAttribute(KEY) === next.getAttribute(KEY) &&
@@ -144,7 +151,7 @@ export function morph(old: Node, next: Node) {
     }
     return;
   }
-  if (!(old instanceof Element) || !(next instanceof Element)) return;
+  if (!isElement(old) || !isElement(next)) return;
   for (const { name } of [...old.attributes]) {
     if (!next.hasAttribute(name) && !OWNED.has(name) && name !== "class") old.removeAttribute(name);
   }
@@ -165,8 +172,9 @@ export function morph(old: Node, next: Node) {
     handlers.set(old, on);
     for (const ev of Object.keys(on)) old.addEventListener(ev, dispatch);
   } else handlers.delete(old);
-  if (old instanceof HTMLInputElement && next instanceof HTMLInputElement && old.checked !== next.checked) {
-    old.checked = next.checked;
+  if (old.tagName === "INPUT" && next.tagName === "INPUT") {
+    const [a, b] = [old as HTMLInputElement, next as HTMLInputElement];
+    if (a.checked !== b.checked) a.checked = b.checked;
   }
   if (old.hasAttribute("data-slot")) return;
   morphChildren(old, [...next.childNodes]);
@@ -275,7 +283,9 @@ export function altKey(): string {
 /** True when the element takes typed text, so a bare key press belongs to it. */
 export function isTyping(el: Element | null): boolean {
   if (!el) return false;
-  if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
-  if (el instanceof HTMLInputElement) return !["button", "submit", "checkbox", "radio", "reset"].includes(el.type);
+  // By tag, not `instanceof`: a field of the side-by-side page comes from the studio's document.
+  if (el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+  if (el.tagName === "INPUT")
+    return !["button", "submit", "checkbox", "radio", "reset"].includes((el as HTMLInputElement).type);
   return (el as HTMLElement).isContentEditable === true;
 }

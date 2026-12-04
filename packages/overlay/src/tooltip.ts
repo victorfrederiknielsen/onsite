@@ -88,7 +88,9 @@ export class IconTip {
     const hgt = this.el.offsetHeight;
     let top = r.top - GAP - hgt;
     if (top < GAP) top = r.bottom + GAP;
-    const left = Math.max(GAP, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - GAP));
+    // The window that shows the tooltip: in the side-by-side page, the studio's, not the app's frame.
+    const vw = this.el.ownerDocument.defaultView?.innerWidth ?? innerWidth;
+    const left = Math.max(GAP, Math.min(r.left + r.width / 2 - w / 2, vw - w - GAP));
     this.el.style.left = `${left}px`;
     this.el.style.top = `${top}px`;
   }

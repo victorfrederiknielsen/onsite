@@ -86,6 +86,7 @@ describe("the menu on the Onsite button", () => {
     expect($$("[data-menu] .mitem").map((b) => b.querySelector(".grow")?.textContent)).toEqual([
       "Changes",
       "Export",
+      "Side by side",
       "Skills",
       "Presets",
       "Settings",
@@ -213,6 +214,8 @@ describe("the menu on the Onsite button", () => {
     await openMenu();
     key("ArrowDown");
     expect(o!.shadow.activeElement?.textContent).toContain("Export");
+    key("ArrowDown");
+    expect(o!.shadow.activeElement?.textContent).toContain("Side by side");
     key("ArrowDown");
     expect(o!.shadow.activeElement?.textContent).toContain("Skills");
     key("ArrowRight");
