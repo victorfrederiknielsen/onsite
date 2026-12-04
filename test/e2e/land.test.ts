@@ -1,10 +1,10 @@
 // Takes as they land in a real Chrome, with the fake agent: a run
 // of three takes pauses between its steps (FakeAgent gates). At each stage
-// the test measures the bar and every tag and icon in it with
-// getBoundingClientRect: the bar's width and the place of each control
-// never change, and the status line comes and goes on the side away from
-// the element. While take 2 is written, take 1 shows and is skipped; then
-// ✓ keeps take 2 and stops the run.
+// the test measures the frame's label and every control in the card's
+// header with getBoundingClientRect: the label and the place of each
+// control never change, and the step shows in the card while the run
+// works. While take 2 is written, take 1 shows and is skipped; then ✓
+// keeps take 2 and stops the run.
 //
 // ONSITE_E2E_SHOTS=<folder> saves a screenshot of each stage and the
 // measures there; ONSITE_E2E_SCHEME=dark takes them on a dark page.
@@ -61,31 +61,36 @@ async function atGate(agent: FakeAgent, gate: string) {
 
 type Rect = [number, number, number, number];
 interface Layout {
-  side: string;
-  bar: Rect;
-  /** Every control of the bar's row: [O], the divider, the tags, ✕ and ✓. */
+  /** The frame's label. */
+  label: Rect;
+  /** The card. */
+  card: Rect;
+  /** Every control of the card's header: Original, the tabs, the space, the divider, ✕ and ✓. */
   row: Rect[];
-  /** Each tag's state class, and whether it is pressed. */
+  /** Each tab's state class, and whether it is pressed. */
   tags: string[];
+  /** The step line, while it shows. */
   status: string;
 }
 
-/** The bar's box and its row's boxes, rounded to a tenth of a pixel. */
+/** The label's box, the card's box and its header's boxes, rounded to a tenth of a pixel. */
 const measure = (host: string): Layout => {
-  const bar = document.querySelector(host)!.shadowRoot!.querySelector<HTMLElement>(".framebar")!;
+  const root = document.querySelector(host)!.shadowRoot!;
+  const card = root.querySelector<HTMLElement>(".tcard")!;
   const r = (el: Element): Rect => {
     const b = el.getBoundingClientRect();
     return [b.x, b.y, b.width, b.height].map((n) => Math.round(n * 10) / 10) as Rect;
   };
+  const step = card.querySelector<HTMLElement>(".tstep")!;
   return {
-    side: bar.dataset.side ?? "",
-    bar: r(bar),
-    row: [...bar.querySelectorAll(".frow > *")].map(r),
-    tags: [...bar.querySelectorAll<HTMLElement>("[data-tag]")].map(
+    label: r(root.querySelector(".flabel")!),
+    card: r(card),
+    row: [...card.querySelectorAll(".tch > *, .ttabs > *")].map(r),
+    tags: [...card.querySelectorAll<HTMLElement>("[data-take-tab]")].map(
       (t) =>
         `${["wait", "writing", "ready", "gone"].find((c) => t.classList.contains(c))}${t.getAttribute("aria-pressed") === "true" ? "*" : ""}`,
     ),
-    status: bar.querySelector(".fstt")?.textContent ?? "",
+    status: step.hidden ? "" : (step.textContent ?? ""),
   };
 };
 
@@ -98,17 +103,19 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
   const o = (sel: string): Locator => page.locator(`${HOST} ${sel}`);
   const state = () => route<ThreadState>(page, "GET", "state");
   const layout = () => page.evaluate(measure, HOST);
-  const tag = (no: number) => o(`.framebar [data-tag="${no}"]`);
+  const tag = (no: number) => o(`.tcard [data-take-tab="${no}"]`);
   const heading = (t: string) => page.waitForFunction((x) => document.querySelector("h1")?.textContent === x, t);
 
-  /** Waits for the bar to show these tag states, measures it, and takes a screenshot when asked. */
+  /** Waits for the card to show these tab states, measures it, and takes a screenshot when asked. */
   async function stage(name: string, tags: string[], target: string) {
     await expect.poll(async () => (await layout()).tags, { timeout: 10_000 }).toEqual(tags);
-    // The status line and the tags change in one draw. The bar's fade-in moves it by a few pixels for
-    // 140 ms, and a ready tag pulses once: measure after the animations that end, not the spinners.
+    // The step and the tabs change in one draw. The card's fade-in moves it by a few pixels for
+    // 140 ms: measure after the animations that end, not the spinners.
     await page.evaluate(async (host) => {
-      const bar = document.querySelector(host)!.shadowRoot!.querySelector(".framebar")!;
-      const ending = bar.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity);
+      const root = document.querySelector(host)!.shadowRoot!;
+      const ending = [root.querySelector(".tcard")!, root.querySelector(".flabel")!]
+        .flatMap((el) => el.getAnimations({ subtree: true }))
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity);
       await Promise.all(ending.map((a) => a.finished.catch(() => {})));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     }, HOST);
@@ -117,7 +124,7 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     if (SHOTS) {
       mkdirSync(SHOTS, { recursive: true });
       const el = (await page.locator(target).first().boundingBox())!;
-      const [x, y, w, h] = l.bar;
+      const [x, y, w, h] = l.card;
       const left = Math.max(0, Math.min(x, el.x) - 24);
       const top = Math.max(0, Math.min(y, el.y) - 24);
       const clip = {
@@ -131,14 +138,16 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     return l;
   }
 
-  /** The row and the bar's width stay; the edge next to the element stays. */
+  /** The label, the card's place and width, and every control of its header stay. */
   function same(a: Layout, b: Layout) {
-    expect(b.side).toBe(a.side);
-    expect(b.row).toEqual(a.row);
-    expect(b.bar[0]).toBe(a.bar[0]);
-    expect(b.bar[2]).toBe(a.bar[2]);
-    if (a.side === "above") expect(b.bar[1] + b.bar[3]).toBeCloseTo(a.bar[1] + a.bar[3], 1);
-    else expect(b.bar[1]).toBe(a.bar[1]);
+    // The label keeps its corner; it loses its spinner when the run ends.
+    expect(b.label.slice(0, 2)).toEqual(a.label.slice(0, 2));
+    // The card keeps its width and its top. It moves along with the element's right edge when the element's
+    // width changes, as a take changes its text: each control keeps its place in the header.
+    expect(b.card[1]).toBe(a.card[1]);
+    expect(b.card[2]).toBe(a.card[2]);
+    const inCard = (l: Layout) => l.row.map(([x, y, w, h]) => [Math.round((x - l.card[0]) * 10) / 10, y, w, h]);
+    expect(inCard(b)).toEqual(inCard(a));
   }
 
   beforeAll(async () => {
@@ -181,9 +190,11 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     await o("[data-quick] textarea").fill("Three headings");
     await o("[data-quick] [data-send]").click();
     await atGate(app.agent, `${id}:read`);
+    // The new ask is selected: its card shows from the ask on.
+    await o(".tcard").waitFor();
   }
 
-  it("keeps the bar's width and every tag and icon in place at each stage, shows and skips take 1 while take 2 is written, and stops the run with ✓", async () => {
+  it("keeps the label and every control of the card's header in place at each stage, shows and skips take 1 while take 2 is written, and stops the run with ✓", async () => {
     const g = (step: string) => `above:${step}`;
     await ask(
       "above",
@@ -195,46 +206,46 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
       ]),
     );
     const first = await stage("1-read", ["writing", "wait", "wait"], "h1");
-    // The chat is closed after a quick chat: no status line, and the note icon and expand after a divider.
-    expect(first.status).toBe("");
-    expect(first.row).toHaveLength(10);
+    // The step shows in the card; the header holds Original, three tabs, the space, a divider, ✕ and ✓.
+    expect(first.status).toBe("Reading Customers.tsx");
+    expect(first.row).toHaveLength(9);
+    expect(await o(".flabel").getAttribute("data-state")).toBe("working");
     expect(await tag(1).getAttribute("aria-label")).toContain("Reading Customers.tsx");
-    expect(await o("[data-original]").getAttribute("aria-disabled")).toBe("true");
-    expect(await o("[data-frame-keep]").getAttribute("aria-disabled")).toBe("true");
+    expect(await o(".tcard [data-original]").getAttribute("aria-disabled")).toBe("true");
+    expect(await o("[data-card-keep]").getAttribute("aria-disabled")).toBe("true");
 
     app.agent.open(g("read"));
     await atGate(app.agent, g("write-1"));
     // Take 1 shows from its first write; it is not ready yet, so ✓ and [O] stay off.
     await heading("Add customer");
     same(first, await stage("2-write-1", ["writing*", "wait", "wait"], "h1"));
-    expect(await o("[data-frame-keep]").getAttribute("aria-disabled")).toBe("true");
+    expect(await o("[data-card-keep]").getAttribute("aria-disabled")).toBe("true");
 
     app.agent.open(g("write-1"));
     await atGate(app.agent, g("ready-1"));
-    // Take 1 is ready: the status line goes, and the row stays where it was.
+    // Take 1 is ready: its note shows under the header, and the header stays where it was.
     const ready1 = await stage("3-ready-1", ["ready*", "writing", "wait"], "h1");
     same(first, ready1);
-    expect(ready1.status).toBe("");
-    expect(await o("[data-frame-keep]").getAttribute("title")).toBe("Keep take 1 and stop the rest");
+    expect(await o(".tcard .ttitle h3").textContent()).toBe("Heading 1");
+    expect(await o("[data-card-keep]").getAttribute("title")).toBe("Keep take 1 and stop the rest");
 
     app.agent.open(g("ready-1"));
     await atGate(app.agent, g("write-2"));
     // Take 2 is written. The page stays on take 1. Look at the original, then take 1 again, then skip take 1.
     same(first, await stage("4-write-2", ["ready*", "writing", "wait"], "h1"));
-    await o("[data-original]").click();
+    await o(".tcard [data-original]").click();
     await heading("New customer");
     same(first, await stage("5-original", ["ready", "writing", "wait"], "h1"));
     await tag(1).click();
     await heading("Add customer");
-    await o("[data-frame-skip]").click();
+    await o("[data-card-skip]").click();
     // The run goes on; take 1 keeps its place, struck through; no other take is ready, so the original shows.
     await heading("New customer");
     const skipped = await stage("6-skipped-1", ["gone", "writing", "wait"], "h1");
     same(first, skipped);
     expect((await state()).running.length).not.toBe(0);
-    // A take was ready once: the status line does not come back, and [O] stays solid and pressed.
-    expect(skipped.status).toBe("");
-    expect(await o("[data-original]").getAttribute("aria-pressed")).toBe("true");
+    // Original stays pressed: the page shows the code on disk.
+    expect(await o(".tcard [data-original]").getAttribute("aria-pressed")).toBe("true");
 
     app.agent.open(g("write-2"));
     await atGate(app.agent, g("ready-2"));
@@ -244,7 +255,7 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     same(first, await stage("8-show-2", ["gone", "ready*", "writing"], "h1"));
 
     // ✓ keeps take 2 and stops the run before take 3.
-    await o("[data-frame-keep]").click();
+    await o("[data-card-keep]").click();
     await expect
       .poll(async () => (await state()).takes.map((t) => t.state), { timeout: 10_000 })
       .toEqual(["skipped", "kept"]);
@@ -253,12 +264,13 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     expect(s.entries.findLast((e) => e.who === "agent" && e.kind === "takes")?.stopped).toBe(true);
     expect(readFileSync(join(app.root, FILE), "utf8")).toContain("<h1>Add a customer</h1>");
     await heading("Add a customer");
-    await expect.poll(() => o(".framebar").count()).toBe(0);
+    await expect.poll(() => o(".tcard").count()).toBe(0);
+    await expect.poll(() => o(".flabel").count()).toBe(0);
     await page.close();
   });
 
-  it("puts the status line under the row when the bar sits below the element, and the row stays", async () => {
-    // A short viewport, scrolled so the lead paragraph sits at the top: no room above it.
+  it("keeps the label and the card's header in place under a short window, with the chat open", async () => {
+    // A short viewport, scrolled so the lead paragraph sits at the top: no room above it for the label.
     const g = (step: string) => `below:${step}`;
     await ask(
       "below",
@@ -271,15 +283,11 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
       { width: 1280, height: 520 },
       120,
     );
-    // Expand opens the chat; with the chat open, the bar has the status line.
-    await o(".framebar [data-frame-expand]").click();
+    // The dock opens the chat on the selected ask; the card stays where it is.
+    await o("[data-dock]").click();
     await o("[data-panel]").waitFor();
-    await o(".framebar .fstat").waitFor();
     const first = await stage("1-read", ["writing", "wait", "wait"], "p.lead");
     expect(first.status).toBe("Reading Customers.tsx");
-    expect(first.side).toBe("below");
-    // The row sits on top of the status line.
-    expect(first.row[0]![1]).toBeLessThan(first.bar[1] + 12);
     app.agent.open(g("read"));
     await atGate(app.agent, g("write-1"));
     same(first, await stage("2-write-1", ["writing*", "wait", "wait"], "p.lead"));
@@ -288,7 +296,11 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     same(first, await stage("3-ready-1", ["ready*", "writing", "wait"], "p.lead"));
     for (const x of ["ready-1", "write-2", "ready-2"]) app.agent.open(g(x));
     await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
-    same(first, await stage("4-done", ["ready*", "ready", "ready"], "p.lead"));
+    const done = await stage("4-done", ["ready*", "ready", "ready"], "p.lead");
+    same(first, done);
+    // The run ended: the step goes, and the label is the filled pill.
+    expect(done.status).toBe("");
+    expect(await o(".flabel").getAttribute("data-state")).toBe("ready");
     await page.close();
   });
 });

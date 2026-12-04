@@ -1,4 +1,4 @@
-import type { Entry, TakeView, ThreadState } from "@onsite/core";
+import type { AskView, Entry, TakeView, ThreadState } from "@onsite/core";
 import { describe, expect, it } from "vitest";
 import {
   CARD_GAP,
@@ -9,32 +9,24 @@ import {
   type CardRoom,
   type CardSpot,
   cardSpot,
+  cardView,
   keptSpot,
   nextCardMemory,
 } from "./card.ts";
 import { dockBox } from "./dock.ts";
 import {
-  actTake,
-  anyReady,
-  BAR_EXPAND_W,
-  BAR_GAP,
-  barRun,
-  barSpot,
-  cardTake,
-  chosenTake,
+  askMarks,
+  chosenTab,
   clearOf,
-  type FrameRun,
-  frameRuns,
+  type FrameAsk,
+  frameAsks,
   LABEL_GAP,
+  labelSpot,
   labelSpots,
-  placeBar,
-  readyTakes,
-  runMarks,
   showingOf,
-  showsOriginal,
   stepTag,
 } from "./frames.ts";
-import { coverNote, tagTip } from "./words.ts";
+import { coverNote, tagTip, takeRef } from "./words.ts";
 
 const at = "2026-11-28T10:00:00Z";
 const ask = (id: string, src: string[] = []): Entry => ({
@@ -55,6 +47,21 @@ const take = (run: string, n: number, no: number, state: TakeView["state"] = "op
   state,
   files: [],
 });
+/** Version `version` of a take, made by run `run` on `line`. */
+const version = (run: string, line: string, no: number, v: number, state: TakeView["state"] = "open"): TakeView => ({
+  ...take(run, 1, no, state),
+  version: v,
+  line,
+});
+const one = (id: string, runs = [id], p: Partial<AskView> = {}): AskView => ({
+  id,
+  title: id === "r1" ? "Budget" : "Chart",
+  runs,
+  shown: "",
+  state: "ready",
+  seq: 1,
+  ...p,
+});
 const thread = (p: Partial<ThreadState>): ThreadState => ({
   entries: [],
   takes: [],
@@ -66,36 +73,58 @@ const thread = (p: Partial<ThreadState>): ThreadState => ({
   seq: 1,
   ...p,
 });
+/** A state whose asks are each person's entry on its own, as an older log folds. */
+const own = (p: Partial<ThreadState>): ThreadState => {
+  const t = thread(p);
+  return {
+    ...t,
+    asks: t.entries
+      .filter((e) => e.who === "person")
+      .map((e) => one(e.id, [e.id], { shown: (t.showing ?? []).find((id) => id.startsWith(`${e.id}-`)) ?? "" })),
+  };
+};
 
-describe("which runs show a frame", () => {
-  it("frames a run that works, and a run with an open take, oldest first", () => {
-    const t = thread({
+describe("which asks show a frame", () => {
+  it("frames an ask that works, and an ask with an open take, oldest first", () => {
+    const t = own({
       entries: [ask("r1", ["a.tsx:1:1"]), ask("r2"), ask("r3"), ask("r4")],
       takes: [take("r1", 1, 1), take("r2", 1, 2, "kept"), take("r3", 1, 3, "skipped"), take("r3", 2, 4, "aside")],
       running: ["r4"],
     });
-    const f = frameRuns(t);
-    expect(f.map((x) => [x.run, x.running])).toEqual([
-      ["r1", false],
-      ["r4", true],
+    const f = frameAsks(t);
+    expect(f.map((x) => [x.ask, x.running])).toEqual([
+      ["r1", ""],
+      ["r4", "r4"],
     ]);
     expect(f[0]?.selected).toEqual(["a.tsx:1:1"]);
   });
 
   it("frames the asks that wait in the queue, with their place", () => {
-    const t = thread({
+    const t = own({
       entries: [ask("r1"), ask("r2", ["b.tsx:2:1"]), ask("r3")],
       running: ["r1"],
       queue: ["r2", "r3"],
     });
-    expect(frameRuns(t).map((x) => [x.run, x.running, x.queued])).toEqual([
-      ["r1", true, 0],
-      ["r2", false, 1],
-      ["r3", false, 2],
+    expect(frameAsks(t).map((x) => [x.ask, x.running, x.queued])).toEqual([
+      ["r1", "r1", 0],
+      ["r2", "", 1],
+      ["r3", "", 2],
     ]);
   });
 
-  it("names the current step in the tag", () => {
+  it("holds every run of an ask in one frame, with the elements of each run", () => {
+    const t = thread({
+      entries: [ask("r1", ["a.tsx:1:1"]), ask("r2", ["b.tsx:1:1"])],
+      asks: [one("r1", ["r1", "r2"])],
+      takes: [take("r1", 1, 1)],
+      running: ["r2"],
+    });
+    const f = frameAsks(t);
+    expect(f.map((x) => [x.ask, x.title, x.running])).toEqual([["r1", "Budget", "r2"]]);
+    expect(f[0]?.selected).toEqual(["a.tsx:1:1", "b.tsx:1:1"]);
+  });
+
+  it("names the current step", () => {
     expect(stepTag([], false)).toBe("Working…");
     expect(stepTag([{ tool: "src_read", path: "src/components/ProjectCard.tsx" }], false)).toBe(
       "Reading ProjectCard.tsx",
@@ -103,96 +132,169 @@ describe("which runs show a frame", () => {
     expect(stepTag([{ tool: "src_list", path: "src" }], false)).toBe("Looking through src");
     expect(stepTag([{ tool: "src_edit", path: "src/styles.css", take: 2 }], false)).toBe("Writing styles.css");
     expect(stepTag([{ tool: "src_write", path: "src/styles.css", take: 2 }], true)).toBe("Writing take 2 · styles.css");
+    expect(stepTag([{ tool: "page_look", path: "" }], false)).toBe("Looking at the page");
   });
 });
 
-describe("the tags of a run's takes", () => {
+describe("the tabs of an ask's takes", () => {
   const takes3 = (p: Partial<Entry> = {}): Entry => ({ ...ask("r1"), kind: "takes", count: 3, ...p });
   const write = (n: number) => ({ tool: "src_write" as const, path: "src/a.tsx", take: n });
   const noted = (t: TakeView): TakeView => ({ ...t, note: "The idea of this take." });
-  const states = (f: FrameRun) => f.tags.map((t) => t.state);
-  const one = (p: Partial<ThreadState>) => frameRuns(thread(p))[0]!;
+  const states = (f: FrameAsk) => f.tabs.map((t) => t.state);
+  const first = (p: Partial<ThreadState>) => frameAsks(own(p))[0]!;
 
-  it("has one tag per take that the ask asked for, before any take has a write", () => {
-    const f = one({ entries: [takes3({ steps: [{ tool: "src_read", path: "src/a.tsx" }] })], running: ["r1"] });
-    expect(f.tags.map((t) => t.no)).toEqual([1, 2, 3]);
+  it("has one tab per take that the ask asked for, before any take has a write", () => {
+    const f = first({ entries: [takes3({ steps: [{ tool: "src_read", path: "src/a.tsx" }] })], running: ["r1"] });
+    expect(f.tabs.map((t) => t.no)).toEqual([1, 2, 3]);
     // The agent reads: take 1 is the one it works on next.
     expect(states(f)).toEqual(["writing", "wait", "wait"]);
-    expect(anyReady(f)).toBe(false);
   });
 
   it("goes through the stages: writing, ready at the note, and the next take written", () => {
     const steps = [write(1)];
-    let f = one({ entries: [takes3({ steps })], takes: [take("r1", 1, 1)], running: ["r1"] });
+    let f = first({ entries: [takes3({ steps })], takes: [take("r1", 1, 1)], running: ["r1"] });
     expect(states(f)).toEqual(["writing", "wait", "wait"]);
-    f = one({ entries: [takes3({ steps })], takes: [noted(take("r1", 1, 1))], running: ["r1"] });
+    f = first({ entries: [takes3({ steps })], takes: [noted(take("r1", 1, 1))], running: ["r1"] });
     // Take 1 is ready: the spinner moves on to take 2 before its first write.
     expect(states(f)).toEqual(["ready", "writing", "wait"]);
-    expect(readyTakes(f).map((t) => t.no)).toEqual([1]);
-    f = one({
+    f = first({
       entries: [takes3({ steps: [write(1), write(2)] })],
       takes: [noted(take("r1", 1, 1)), take("r1", 2, 2)],
       running: ["r1"],
     });
     expect(states(f)).toEqual(["ready", "writing", "wait"]);
+    expect(f.tabs[1]?.step).toBe("Writing take 2 · a.tsx");
   });
 
   it("strikes a skipped take, and keeps its place", () => {
-    const f = one({
+    const f = first({
       entries: [takes3({ steps: [write(1), write(2)] })],
       takes: [noted(take("r1", 1, 1, "skipped")), take("r1", 2, 2)],
       running: ["r1"],
     });
     expect(states(f)).toEqual(["gone", "writing", "wait"]);
-    expect(f.tags[0]?.why).toBe("skipped");
+    expect(f.tabs[0]?.why).toBe("skipped");
   });
 
   it("counts every take with a write as ready after the run, and strikes a take with no write", () => {
     const entries = [takes3({ steps: [write(1), write(2)] }), { ...ask("r1"), who: "agent" as const, stopped: true }];
-    const f = one({ entries, takes: [take("r1", 1, 1), take("r1", 2, 2)] });
+    const f = first({ entries, takes: [take("r1", 1, 1), take("r1", 2, 2)] });
     expect(states(f)).toEqual(["ready", "ready", "gone"]);
-    expect(f.tags[2]?.why).toBe("stopped");
-    const done = one({ entries: [takes3({ steps: [write(1)] })], takes: [take("r1", 1, 1)] });
-    expect(done.tags[1]?.why).toBe("not made");
+    expect(f.tabs[2]?.why).toBe("stopped");
+    const done = first({ entries: [takes3({ steps: [write(1)] })], takes: [take("r1", 1, 1)] });
+    expect(done.tabs[1]?.why).toBe("not made");
   });
 
-  it("names the tags from the reply so far, and counts the takes of an older log", () => {
+  it("names the tabs from the reply so far", () => {
     const live = { run: "r1", text: "Take 1: A bar\nTake 3: A number\n", labels: ["A bar", "", "A number"] };
-    const f = one({ entries: [takes3()], running: ["r1"], live: [live] });
-    expect(f.tags.map((t) => t.label)).toEqual(["A bar", undefined, "A number"]);
-    // No count on the ask: its takes give the number of tags.
-    const old = one({ entries: [ask("r1")], takes: [take("r1", 1, 1), take("r1", 2, 2)] });
-    expect(old.tags.map((t) => t.no)).toEqual([1, 2]);
+    const f = first({ entries: [takes3()], running: ["r1"], live: [live] });
+    expect(f.tabs.map((t) => t.label)).toEqual(["A bar", undefined, "A number"]);
   });
 
-  it("names each tag in its tooltip: the take's name, the step while it is written, or why it is off", () => {
+  it("names each tab in its tooltip: the take's name, the step while it is written, or why it is off", () => {
     expect(tagTip(2, "writing", { step: "Writing take 2 · Card.tsx" })).toBe("Writing take 2 · Card.tsx");
     expect(tagTip(2, "writing", { step: "Reading Card.tsx", label: "A ring" })).toBe("Take 2 · Reading Card.tsx");
     expect(tagTip(2, "writing", { label: "A ring" })).toBe("Take 2 · A ring · being written");
     expect(tagTip(3, "wait", { label: "A number" })).toBe("Take 3 · A number · waits its turn");
     expect(tagTip(1, "ready", { label: "A bar", stopped: true })).toBe("Take 1 · A bar · stopped");
     expect(tagTip(2, "gone", { why: "skipped" })).toBe("Take 2 · skipped");
-    // The step of the last write names the take being written.
-    const f = one({
-      entries: [takes3({ steps: [write(1), write(2)] })],
-      takes: [noted(take("r1", 1, 1)), take("r1", 2, 2)],
-      running: ["r1"],
-    });
-    expect(f.tags[1]?.step).toBe("Writing take 2 · a.tsx");
   });
 
-  it("acts on the shown take only once it is ready", () => {
-    const writing = one({ entries: [takes3({ steps: [write(1)] })], takes: [take("r1", 1, 1)], running: ["r1"] });
-    expect(actTake(writing, ["r1-1"])).toBeUndefined();
-    const ready = one({ entries: [takes3({ steps: [write(1)] })], takes: [noted(take("r1", 1, 1))], running: ["r1"] });
-    expect(actTake(ready, ["r1-1"])?.id).toBe("r1-1");
-    expect(actTake(ready, [])).toBeUndefined();
+  it("numbers the new takes of a later run after the ask's last take", () => {
+    const t = thread({
+      entries: [
+        { ...ask("r1"), count: 2 },
+        { ...ask("r2"), count: 2 },
+      ],
+      asks: [one("r1", ["r1", "r2"])],
+      takes: [take("r1", 1, 1), take("r1", 2, 2)],
+      running: ["r2"],
+    });
+    const f = frameAsks(t)[0]!;
+    expect(f.tabs.map((x) => [x.no, x.state])).toEqual([
+      [1, "ready"],
+      [2, "ready"],
+      [3, "writing"],
+      [4, "wait"],
+    ]);
+  });
+
+  it("keeps a take's versions in one tab: a refine leaves it ready and busy until its version is ready", () => {
+    const v1 = take("r1", 1, 1);
+    const t = (p: Partial<ThreadState>) =>
+      thread({
+        entries: [ask("r1"), ask("r2")],
+        asks: [one("r1", ["r1", "r2"], { shown: "r1-1" })],
+        takes: [v1],
+        showing: ["r1-1"],
+        running: ["r2"],
+        ...p,
+      });
+    // Before the refine's first write: the shown take's tab is busy.
+    let f = frameAsks(t({}))[0]!;
+    expect(f.tabs.map((x) => [x.no, x.state, x.busy])).toEqual([[1, "ready", true]]);
+    // The new version is written: it is not ready yet, so the tab stands for version 1.
+    const v2 = version("r2", "r1-1", 1, 2);
+    f = frameAsks(t({ takes: [v1, v2] }))[0]!;
+    expect(f.tabs[0]?.take?.id).toBe("r1-1");
+    expect(f.tabs[0]?.versions.map((x) => x.version)).toEqual([1, 2]);
+    // The run ends: version 2 is ready, and the ask shows it.
+    f = frameAsks(
+      t({ takes: [v1, v2], running: [], showing: [v2.id], asks: [one("r1", ["r1", "r2"], { shown: v2.id })] }),
+    )[0]!;
+    expect(f.tabs.map((x) => [x.no, x.state, x.busy])).toEqual([[1, "ready", undefined]]);
+    expect(f.tabs[0]?.take?.id).toBe(v2.id);
+  });
+
+  it("stands for the version the person showed last while the ask shows the original", () => {
+    const v1 = take("r1", 1, 1);
+    const v2 = version("r2", "r1-1", 1, 2);
+    const t = thread({ entries: [ask("r1"), ask("r2")], asks: [one("r1", ["r1", "r2"])], takes: [v1, v2] });
+    expect(frameAsks(t)[0]?.tabs[0]?.take?.id).toBe(v2.id);
+    expect(frameAsks(t, new Map([["r1-1", "r1-1"]]))[0]?.tabs[0]?.take?.id).toBe("r1-1");
+  });
+});
+
+describe("the card of an ask", () => {
+  const noted = (t: TakeView): TakeView => ({
+    ...t,
+    note: "Why.",
+    card: { title: "A bar", why: "Why.", points: ["a", "b"] },
+  });
+  const opts = { running: [] as string[], made: () => "", cover: () => null, busy: false, fold: false, list: false };
+
+  it("acts on the shown take once it is ready; with the original showing, shows the chosen take's note with its options off", () => {
+    const takes = [noted(take("r1", 1, 1)), noted(take("r1", 2, 2))];
+    const shown = thread({
+      entries: [ask("r1")],
+      takes,
+      asks: [one("r1", ["r1"], { shown: "r1-2" })],
+      showing: ["r1-2"],
+    });
+    let v = cardView(frameAsks(shown)[0]!, opts);
+    expect([v.act?.id, v.note?.id, v.original, v.tab?.no]).toEqual(["r1-2", "r1-2", false, 2]);
+    const orig = thread({ entries: [ask("r1")], takes, asks: [one("r1")] });
+    v = cardView(frameAsks(orig)[0]!, { ...opts, picked: "r1-2" });
+    expect([v.act, v.note?.id, v.original, v.tab?.no]).toEqual([undefined, "r1-2", true, 2]);
+    expect(chosenTab(frameAsks(orig)[0]!)?.no).toBe(1);
+  });
+
+  it("acts on nothing while the shown take is being written", () => {
+    const t = thread({
+      entries: [ask("r1")],
+      takes: [take("r1", 1, 1)],
+      asks: [one("r1", ["r1"], { shown: "r1-1" })],
+      showing: ["r1-1"],
+      running: ["r1"],
+    });
+    const v = cardView(frameAsks(t)[0]!, { ...opts, running: ["r1"] });
+    expect([v.act, v.note]).toEqual([undefined, undefined]);
   });
 });
 
 describe("what a frame outlines", () => {
-  it("takes the union of the run's groups, and the shown take's groups as strong", () => {
-    const takes = [take("r1", 1, 1), take("r1", 2, 2), take("r2", 1, 3)];
+  it("takes the union of the ask's groups, and the shown take's groups as strong", () => {
+    const takes = [take("r1", 1, 1), take("r1", 2, 2)];
     const marks = {
       shown: "r1-2",
       groups: [
@@ -202,34 +304,17 @@ describe("what a frame outlines", () => {
         { takes: ["r2-1"], stamps: ["d:1:1"], selectors: [] },
       ],
     };
-    const m = runMarks("r1", takes, marks, ["r1-2"]);
+    const m = askMarks({ takes, shown: "r1-2" }, marks);
     expect(m.all).toEqual({ stamps: ["a:1:1", "b:1:1", "c:1:1"], selectors: [".x"] });
     expect(m.strong).toEqual({ stamps: ["a:1:1", "c:1:1"], selectors: [] });
-    // Only another run's take shows: nothing of this run is strong.
-    expect(runMarks("r1", takes, marks, ["r2-1"]).strong.stamps).toEqual([]);
-    // Both runs show a take: each run's own shown take is strong.
-    expect(runMarks("r1", takes, marks, ["r1-2", "r2-1"]).strong.stamps).toEqual(["a:1:1", "c:1:1"]);
-    // A take that the state does not hold yet belongs to the run by its ID.
-    expect(
-      runMarks("r3", takes, { shown: "", groups: [{ takes: ["r3-1"], stamps: ["e"], selectors: [] }] }, []).all.stamps,
-    ).toEqual(["e"]);
+    expect(askMarks({ takes, shown: "" }, marks).strong.stamps).toEqual([]);
   });
 });
 
-describe("the shown take of each run", () => {
+describe("the names of takes and asks", () => {
   const r1 = [take("r1", 1, 1), take("r1", 2, 2)];
   const r2 = [take("r2", 1, 1)];
-
-  it("chooses each run's own shown take, and toggles Original per run", () => {
-    const showing = ["r1-2", "r2-1"];
-    expect(chosenTake("r1", r1, showing, new Map())?.id).toBe("r1-2");
-    expect(chosenTake("r2", r2, showing, new Map())?.id).toBe("r2-1");
-    expect(showsOriginal(r1, showing)).toBe(false);
-    // Run 1 shows the original: its picked take stays chosen; run 2 is not touched.
-    expect(showsOriginal(r1, ["r2-1"])).toBe(true);
-    expect(chosenTake("r1", r1, ["r2-1"], new Map([["r1", "r1-2"]]))?.id).toBe("r1-2");
-    expect(showsOriginal(r2, ["r2-1"])).toBe(false);
-  });
+  const titles = (run: string) => ({ r1: "Budget", r2: "Chart", r3: "Header" })[run] ?? "";
 
   it("reads the shown takes of a state from an older version", () => {
     expect(showingOf({ shown: "r1-1" } as ThreadState)).toEqual(["r1-1"]);
@@ -237,10 +322,16 @@ describe("the shown take of each run", () => {
     expect(showingOf({ shown: "r2-1", showing: ["r1-1", "r2-1"] })).toEqual(["r1-1", "r2-1"]);
   });
 
+  it("names a take by its ask's title in a list of more than one ask, and its version after the first", () => {
+    expect(takeRef(r1[1]!, r1, titles)).toBe("Take 2");
+    expect(takeRef(r1[1]!, [...r1, ...r2], titles)).toBe("Take 2 · Budget");
+    expect(takeRef(version("r2", "r1-1", 1, 3), r1, () => "Budget")).toBe("Take 1 v3");
+  });
+
   it("names the asks that cover a take's files", () => {
     const all = [...r1, ...r2, take("r3", 1, 1)];
     const t = { ...r1[1]!, covered: [{ path: "src/styles.css", by: "r2-1" }] };
-    expect(coverNote(t, all, ["r1", "r2", "r3"])?.text).toBe("Ask 2 holds styles.css");
+    expect(coverNote(t, all, titles)?.text).toBe("Chart holds styles.css");
     const two = {
       ...t,
       covered: [
@@ -248,214 +339,44 @@ describe("the shown take of each run", () => {
         { path: "src/App.tsx", by: "r3-1" },
       ],
     };
-    const note = coverNote(two, all, ["r1", "r2", "r3"])!;
+    const note = coverNote(two, all, titles)!;
     expect(note.text).toBe("Newer asks hold styles.css and App.tsx");
     expect(note.title).toBe(
-      "styles.css shows Take 1 of ask 2, which is newer. App.tsx shows Take 1 of ask 3, which is newer. Show the original for those asks to see Take 2's version.",
+      "styles.css shows Take 1 of Chart, which is newer. App.tsx shows Take 1 of Header, which is newer. Show the original for those asks to see Take 2's version.",
     );
-    expect(coverNote(r1[0]!, all, ["r1", "r2"])).toBeNull();
+    expect(coverNote(r1[0]!, all, titles)).toBeNull();
   });
 });
 
-describe("which bar is open", () => {
-  const f = (run: string, running = false, queued = 0): FrameRun => ({
-    run,
-    running,
-    queued,
-    takes: [],
-    tags: [],
-    selected: [],
-    step: "",
-  });
-
-  it("opens the newest run's bar, also while it works, or the one the person chose, or none", () => {
-    expect(barRun([f("r1"), f("r2")], undefined)).toBe("r2");
-    expect(barRun([f("r1"), f("r2")], "r1")).toBe("r1");
-    expect(barRun([f("r1"), f("r2")], "")).toBe("");
-    // The newest run works: it has its bar from the ask on.
-    expect(barRun([f("r1"), f("r2", true)], undefined)).toBe("r2");
-    expect(barRun([f("r1"), f("r2", true)], "r1")).toBe("r1");
-    // A run that is gone falls back to the newest.
-    expect(barRun([f("r1"), f("r2")], "r9")).toBe("r2");
-    // An ask that waits has no bar: the run before it keeps its bar open.
-    expect(barRun([f("r1"), f("r2", false, 1)], undefined)).toBe("r1");
-    expect(barRun([f("r1"), f("r2", false, 1)], "r2")).toBe("r1");
-    expect(barRun([f("r1"), f("r2", true), f("r3", false, 1)], undefined)).toBe("r2");
-  });
-});
-
-describe("where the bar sits", () => {
+describe("where a frame's label sits", () => {
   const v = { w: 1000, h: 800 };
-  const size = { w: 300, h: 34 };
+  const size = { w: 80, h: 20 };
 
-  it("sits above the element, lined up with its left edge", () => {
-    expect(barSpot({ left: 100, top: 300, width: 200, height: 50 }, size, v)).toEqual({
-      left: 100,
-      top: 300 - BAR_GAP - 34,
-      side: "above",
+  it("sits at the outline's top-left outside corner", () => {
+    expect(labelSpot({ left: 100, top: 300, width: 200, height: 50 }, size, v)).toEqual({ left: 100, top: 277 });
+  });
+
+  it("sits below when there is no room above, and inside the top-left corner when the element fills the window", () => {
+    expect(labelSpot({ left: 100, top: 10, width: 200, height: 50 }, size, v)).toEqual({ left: 100, top: 63 });
+    expect(labelSpot({ left: 0, top: 0, width: 1000, height: 800 }, size, v)).toEqual({ left: 8, top: 8 });
+  });
+
+  it("stops at the window's top edge over a tall element whose top scrolled away, and leaves with its bottom", () => {
+    const tall = { left: 100, top: 20, width: 400, height: 1200 };
+    // The spot above has no room: the label slides on to the top edge, never inside the element.
+    expect(labelSpot(tall, size, v)).toEqual({ left: 100, top: 8 });
+    expect(labelSpot({ ...tall, top: -500 }, size, v)).toEqual({ left: 100, top: 8 });
+    // The element's bottom comes up: the label leaves with it.
+    expect(labelSpot({ ...tall, top: -1190 }, size, v)).toEqual({ left: 100, top: 10 - 8 - 20 });
+  });
+
+  it("moves off a label placed before it: to its right, else onto the next row", () => {
+    const placed = [{ left: 100, top: 277, width: 80, height: 20 }];
+    expect(clearOf({ left: 120, top: 277, width: 80, height: 20 }, placed, v)).toMatchObject({ left: 184, top: 277 });
+    expect(clearOf({ left: 120, top: 277, width: 80, height: 20 }, placed, { w: 260, h: 800 })).toMatchObject({
+      left: 120,
+      top: 301,
     });
-  });
-
-  it("sits below when there is no room above", () => {
-    expect(barSpot({ left: 100, top: 20, width: 200, height: 50 }, size, v)).toEqual({
-      left: 100,
-      top: 20 + 50 + BAR_GAP,
-      side: "below",
-    });
-  });
-
-  it("keeps below when it sat below and still fits there, so a shorter bar does not jump above", () => {
-    // The bar with its status line did not fit above; without it, it would. It stays below.
-    const el = { left: 100, top: 60, width: 200, height: 50 };
-    expect(barSpot(el, { w: 300, h: 34 }, v).side).toBe("above");
-    expect(barSpot(el, { w: 300, h: 34 }, v, "below")).toEqual({ left: 100, top: 60 + 50 + BAR_GAP, side: "below" });
-    expect(barSpot(el, { w: 300, h: 34 }, v, "above").side).toBe("above");
-  });
-
-  it("sits outside a full-height element's left or right side, lined up with its top", () => {
-    // A drawer on the right: the bar goes to its left, over the page behind it.
-    expect(barSpot({ left: 600, top: 10, width: 400, height: 780 }, size, v)).toEqual({
-      left: 600 - BAR_GAP - 300,
-      top: 18,
-      side: "left",
-    });
-    // A sidebar on the left: the bar goes to its right.
-    expect(barSpot({ left: 0, top: 10, width: 200, height: 780 }, size, v)).toEqual({
-      left: 200 + BAR_GAP,
-      top: 18,
-      side: "right",
-    });
-  });
-
-  it("goes inside the bottom edge only when nothing else fits, never over the top", () => {
-    expect(barSpot({ left: 0, top: 10, width: 1000, height: 780 }, size, v)).toEqual({
-      left: BAR_GAP,
-      top: 10 + 780 - BAR_GAP - 34,
-      side: "inside",
-    });
-  });
-
-  it("stays inside the viewport", () => {
-    const s = barSpot({ left: 900, top: -400, width: 300, height: 2000 }, size, v);
-    expect(s.left).toBeGreaterThanOrEqual(BAR_GAP);
-    expect(s.left + size.w).toBeLessThanOrEqual(v.w - BAR_GAP);
-    expect(s.top).toBeGreaterThanOrEqual(BAR_GAP);
-    expect(s.top + size.h).toBeLessThanOrEqual(v.h - BAR_GAP);
-    expect(barSpot({ left: -50, top: 300, width: 100, height: 50 }, size, v).left).toBe(BAR_GAP);
-  });
-
-  it("moves an older run's tag off a newer one's bar", () => {
-    const bar = { left: 100, top: 100, width: 300, height: 34 };
-    const tag = clearOf({ left: 100, top: 104, width: 80, height: 24 }, [bar], v);
-    expect(tag.left).toBeGreaterThanOrEqual(400);
-    expect(tag.top).toBe(104);
-    // No room on the right: the next row.
-    const wide = clearOf({ left: 100, top: 104, width: 600, height: 24 }, [bar], v);
-    expect(wide.left).toBe(100);
-    expect(wide.top).toBeGreaterThanOrEqual(134);
-  });
-
-  it("keeps the side it opened on while it fits, and comes back to it after a scroll (A5 and B4)", () => {
-    // It opened above. A scroll takes the room above away: it goes below for now.
-    const near = { left: 100, top: 30, width: 200, height: 50 };
-    expect(barSpot(near, size, v, "above").side).toBe("below");
-    // The scroll back gives the room back: above again, as when it opened.
-    expect(barSpot({ ...near, top: 300 }, size, v, "above").side).toBe("above");
-    // A bar that opened below stays below while it fits, though there is room above.
-    expect(barSpot({ ...near, top: 300 }, size, v, "below").side).toBe("below");
-  });
-
-  it("keeps off another ask's element when another side has room (A6)", () => {
-    // Ask 1 frames the heading; ask 2 the lead paragraph right under it.
-    const heading = { left: 100, top: 100, width: 400, height: 40 };
-    const lead = { left: 100, top: 146, width: 600, height: 30 };
-    const at = barSpot(lead, size, v, undefined, [heading]);
-    expect(at).toEqual({ left: 100, top: 146 + 30 + BAR_GAP, side: "below" });
-    // The side it opened on gives way too, but only while another side is clear.
-    expect(barSpot(lead, size, v, "above", [heading]).side).toBe("below");
-    // No side is clear: the side it would take anyway.
-    const all = { left: 0, top: 0, width: 1000, height: 800 };
-    expect(barSpot(lead, size, v, undefined, [all]).side).toBe("above");
-  });
-
-  it("moves a tag off an open bar to another side, before it slides along a row (A6b)", () => {
-    // The open bar of the run that works sits above the Save button, wider than the button.
-    const save = { left: 285, top: 532, width: 152, height: 46 };
-    const open = { left: 285, top: 484, width: 228, height: 40 };
-    const clear = { left: 437, top: 532, width: 82, height: 46 };
-    const tag = barSpot(clear, { w: 120, h: 24 }, v, undefined, [save, open]);
-    expect(tag.side).toBe("below");
-    expect(tag.top).toBe(532 + 46 + BAR_GAP);
-  });
-
-  it("stops at the viewport's edge over a tall element as its top scrolls off, and never jumps beside it (B5)", () => {
-    // The invoices table, 1400 px tall, in a 520 px window. The bar opened above it.
-    const short = { w: 1280, h: 520 };
-    const bar = { w: 228, h: 40 };
-    const table = (top: number) => ({ left: 264, top, width: 1008, height: 1400 });
-    expect(barSpot(table(100), bar, short, "above")).toEqual({ left: 264, top: 100 - BAR_GAP - 40, side: "above" });
-    // The page scrolls: the bar goes up with the table until it meets the edge, then it stays there.
-    const tops = [60, 56, 40, 0, -300, -800].map((t) => barSpot(table(t), bar, short, "above"));
-    expect(tops.map((s) => s.top)).toEqual([12, 8, 8, 8, 8, 8]);
-    expect(tops.every((s) => s.side === "above" && s.left === 264)).toBe(true);
-    // The table's bottom comes up: the bar leaves with it, as a sticky header does.
-    expect(barSpot(table(30 - 1400), bar, short, "above").top).toBe(30 - BAR_GAP - 40);
-    // An element that fits the viewport flips below as before (B4).
-    expect(barSpot({ left: 100, top: 30, width: 200, height: 50 }, bar, short, "above").side).toBe("below");
-    // A bar that opened below stays at the viewport's bottom edge while the table's bottom is below it.
-    expect(barSpot(table(-200), bar, short, "below")).toEqual({ left: 264, top: 520 - BAR_GAP - 40, side: "below" });
-  });
-});
-
-describe("where the bar's row sits, with its status line and expand", () => {
-  const v = { w: 1280, h: 700 };
-  const el = { left: 264, top: 66, width: 195, height: 41 };
-
-  it("puts the status line above the row when it fits, and the row stays where it was", () => {
-    const tall = { left: 264, top: 300, width: 195, height: 41 };
-    const plain = placeBar({ el: tall, w: 228, h: 40, stat: 0, slot: BAR_EXPAND_W }, v);
-    const busy = placeBar({ el: tall, w: 228, h: 62, stat: 22, slot: BAR_EXPAND_W }, v);
-    expect(busy.side).toBe("above");
-    expect(busy.stat).toBe(true);
-    expect(busy.box.top).toBe(plain.box.top - 22);
-    expect(busy.box.top + busy.box.height).toBe(plain.box.top + plain.box.height);
-  });
-
-  it("hides the status line, not the side, when there is no room for it (A5)", () => {
-    // A heading near the top: the row fits above it, the row and the status line do not.
-    const plain = placeBar({ el, w: 262, h: 40, stat: 0, slot: 0 }, v, "above");
-    const busy = placeBar({ el, w: 228, h: 62, stat: 22, slot: BAR_EXPAND_W }, v, "above");
-    expect(plain.side).toBe("above");
-    // The box is the bar at its widest: with the slot of expand, which shows while the chat is closed.
-    expect(busy).toEqual({
-      box: { left: 264, top: plain.box.top, width: 228 + BAR_EXPAND_W, height: 40 },
-      side: "above",
-      stat: false,
-    });
-  });
-
-  it("puts the status line below the row when the bar sits below the element", () => {
-    const top = { ...el, top: 10 };
-    const busy = placeBar({ el: top, w: 228, h: 62, stat: 22, slot: BAR_EXPAND_W }, v);
-    expect(busy.side).toBe("below");
-    expect(busy.stat).toBe(true);
-    expect(busy.box.top).toBe(10 + 41 + BAR_GAP);
-  });
-
-  it("keeps the row of tags in place when expand comes and goes on a bar left of its element (A10)", () => {
-    // A form that fills a short window: the bar sits left of it, lined up with its right edge.
-    const form = { left: 264, top: 3, width: 528, height: 396 };
-    const short = { w: 1280, h: 400 };
-    const closed = placeBar({ el: form, w: 228, h: 40, stat: 0, slot: 0 }, short);
-    const open = placeBar({ el: form, w: 194, h: 40, stat: 0, slot: BAR_EXPAND_W }, short);
-    expect(closed.side).toBe("left");
-    expect(open.side).toBe("left");
-    expect(open.box).toEqual(closed.box);
-    // At the right edge of the viewport, the same.
-    const edge = { left: 1150, top: 300, width: 100, height: 40 };
-    expect(placeBar({ el: edge, w: 194, h: 40, stat: 0, slot: BAR_EXPAND_W }, v).box.left).toBe(
-      placeBar({ el: edge, w: 228, h: 40, stat: 0, slot: 0 }, v).box.left,
-    );
   });
 });
 
@@ -544,24 +465,6 @@ describe("the card of a take's note", () => {
   const hit = (a: { left: number; top: number; width: number; height: number }, b: typeof a) =>
     a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
   const box = (at: { left: number; top: number }) => ({ ...at, width: size.w, height: size.h });
-
-  it("shows the shown take's card once it is ready; with [O] on, the chosen take's card with its options off", () => {
-    const card = { title: "A ring", why: "The ring puts the amount left first.", points: ["A", "B"] };
-    const f = frameRuns(
-      thread({ entries: [ask("r1")], takes: [take("r1", 1, 1), { ...take("r1", 2, 2), card, note: card.why }] }),
-    )[0]!;
-    expect(cardTake(f, ["r1-2"], new Map())).toEqual({ take: f.takes[1], off: false });
-    // Take 1 has no note: no card.
-    expect(cardTake(f, ["r1-1"], new Map())).toBeUndefined();
-    // The run shows the original: the card stays for the chosen take, with its options off.
-    expect(cardTake(f, [], new Map([["r1", "r1-2"]]))).toEqual({ take: f.takes[1], off: true });
-    expect(cardTake({ ...f, queued: 1 }, ["r1-2"], new Map())).toBeUndefined();
-    // A take of a run that works shows its card once the agent noted it.
-    const working = frameRuns(
-      thread({ entries: [ask("r1")], takes: [take("r1", 1, 1)], running: ["r1"], showing: ["r1-1"] }),
-    )[0]!;
-    expect(cardTake(working, ["r1-1"], new Map())).toBeUndefined();
-  });
 
   /** The room around a frame: bars, the frames of other asks, and the panel. */
   const room = (bars: B[] = [], panel: B | null = null, frames: B[] = []): CardRoom => ({ bars, frames, panel });
@@ -785,6 +688,17 @@ describe("the card of a take's note", () => {
     expect(hit({ ...at, width: 320, height: 184 }, b)).toBe(false);
     // A new card goes there too.
     expect(cardSpot(a, bar, card, { w: 1280, h: 860 }, room([bar, tag], null, [b]))).toEqual(at);
+  });
+
+  it("stays where it is while its element narrows, and moves out at the same height when it grows into the card", () => {
+    const frame = { left: 100, top: 300, width: 200, height: 40 };
+    const stay = { left: 312, top: 290, side: "right" as const, key: "block/block" };
+    // The element is narrower now: the card does not follow its edge.
+    const narrow = { ...frame, width: 160 };
+    expect(cardSpot(narrow, null, size, v, room(), { stay })).toEqual(stay);
+    // The element grew under the card: the card moves right of it, at the same top.
+    const wide = { ...frame, width: 260 };
+    expect(cardSpot(wide, null, size, v, room(), { stay })).toEqual({ ...stay, left: 100 + 260 + CARD_GAP });
   });
 
   it("keeps off the dock (A3-7)", () => {

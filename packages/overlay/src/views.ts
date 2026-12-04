@@ -1,15 +1,15 @@
 // The overlay's views, drawn from its state with plain DOM: the dock, and
-// the panel with its header, the thread, the Changes and Export views over
-// it, the take bar and the composer. Layout and copy follow the design
+// the panel with its header, the list of asks, an ask's chat, the Changes
+// and Export views over them, and the composer. Layout and copy follow the design
 // canvas ("Prototype") and the mock "Quiet panel". Text from the
 // server goes in as text, never as HTML.
 
-import type { ChangedFile, Entry, RunId, StepView } from "@onsite/core";
+import type { AskView, ChangedFile, Entry, RunId, StepView } from "@onsite/core";
 import { MAX_QUEUE, MAX_TAKES } from "@onsite/core";
 import { baseWords } from "./base.ts";
 import { altKey, h, isMac, svg } from "./dom.ts";
-import { actTake, anyReady, chosenTake, showingOf, showsOriginal, type TakeTag, takeTags } from "./frames.ts";
-import { BAR_ICONS, ICONS, mark } from "./icons.ts";
+import { showingOf } from "./frames.ts";
+import { ICONS, mark } from "./icons.ts";
 import { shotUrl } from "./lightbox.ts";
 import { logoMark } from "./logo.ts";
 import type { Overlay } from "./overlay.ts";
@@ -17,20 +17,16 @@ import { renderReply } from "./text.ts";
 import {
   baseName,
   changeLine,
-  coverNote,
   dirName,
   doneMeta,
-  fileNames,
   KIND_TITLE,
   plural,
   queuedTag,
-  STALE_TIP,
   shotName,
   stampChip,
   stampWhere,
   stepText,
   stoppedMeta,
-  takeLabel,
   takeName,
   takeRef,
 } from "./words.ts";
@@ -167,16 +163,20 @@ export function renderToast(o: Overlay): HTMLElement | null {
 const VIEW_TITLE = { changes: "Changes", export: "Export" } as const;
 
 /**
- * The panel: one header row, the thread, the take bar and the
- * composer. Changes and Export open from the menu over the thread, with a
- * back arrow; Escape goes back too.
+ * The panel: one header row, the list of asks or one ask's chat, and the
+ * composer. With no ask selected, the panel shows the list of asks. An
+ * ask's chat shows only that ask's messages, and the composer sends to
+ * that ask. Changes and Export open from the menu over them, with a back
+ * arrow; Escape goes back too. In overlay mode, a take's controls live in
+ * its card on the page: the panel has no take bar.
  */
 export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
   const view = o.tab === "thread" ? "" : VIEW_TITLE[o.tab];
+  const ask = o.selectedAsk();
   const panel = h(
     "aside",
     { class: `panel scroll${opening ? " opening" : ""}`, "aria-label": "Onsite", "data-panel": "" },
-    renderHead(o),
+    renderHead(o, ask),
     o.hidden
       ? h(
           "div",
@@ -190,10 +190,21 @@ export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
     // The body stays across renders and views, so the thread keeps its scroll.
     h(
       "div",
-      { class: "body scroll", id: "os-view", role: view ? "region" : null, "aria-label": view || null },
-      o.tab === "thread" ? renderThread(o) : o.tab === "changes" ? renderChanges(o) : renderExport(o),
+      {
+        class: "body scroll",
+        id: "os-view",
+        role: view ? "region" : null,
+        "aria-label": view || null,
+        "data-view": view ? o.tab : ask ? "chat" : "asks",
+      },
+      o.tab === "thread"
+        ? ask
+          ? renderThread(o, ask)
+          : renderAskList(o)
+        : o.tab === "changes"
+          ? renderChanges(o)
+          : renderExport(o),
     ),
-    renderTakeBar(o),
     renderComposer(o),
   );
   return panel;
@@ -202,17 +213,58 @@ export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
 /** The parts of the header that are not a drag handle: its buttons and fields. The grip, the empty space, is one. */
 export const NOT_A_HANDLE = "button:not(.grip), input, textarea, select, a, label";
 
+/** "2 working · 1 waiting · 3 ready": what the asks do now. */
+export function asksSummary(asks: readonly AskView[]): string {
+  if (asks.length === 0) return "No asks yet";
+  const n = (state: AskView["state"]) => asks.filter((a) => a.state === state).length;
+  const parts = [
+    n("working") ? `${n("working")} working` : "",
+    n("waiting") ? `${n("waiting")} waiting` : "",
+    n("ready") ? `${n("ready")} ready` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : plural(asks.length, "ask");
+}
+
 /**
- * The header, one row: Select, Changes, the empty space, ⋯ and close. The
- * buttons show only an icon; the tooltip gives the name and the keys. The
- * empty space is the grip: drag it to move the panel, or focus it and
- * press Shift and an arrow key.
+ * The header, one row. On the list of asks: "Asks" and what they do now.
+ * In an ask's chat: "‹ Asks" back to the list, and the ask's title. Then
+ * the empty space, Select, Changes, ⋯ and close. The buttons show only an
+ * icon; the tooltip gives the name and the keys. The empty space is the
+ * grip: drag it to move the panel, or focus it and press Shift and an
+ * arrow key.
  */
-function renderHead(o: Overlay): HTMLElement {
+function renderHead(o: Overlay, ask: AskView | undefined): HTMLElement {
   const alt = altKey();
   return h(
     "div",
     { class: "head", "data-head": "", on: { pointerdown: (e) => o.dragStart(e as PointerEvent, "head") } },
+    ask
+      ? h(
+          "button",
+          {
+            class: "hback",
+            type: "button",
+            "aria-label": "Back to the list of asks",
+            "data-key": "hback",
+            "data-back-list": "",
+            on: { click: () => o.showList() },
+          },
+          svg(ICONS.back),
+          "Asks",
+        )
+      : null,
+    h(
+      "div",
+      { class: "htitle", "data-key": ask ? `t-${ask.id}` : "t-asks" },
+      h("h2", { title: ask?.title ?? null }, ask ? ask.title : "Asks"),
+      ask ? null : h("span", { class: "hsum", "data-summary": "" }, asksSummary(o.thread.asks ?? [])),
+    ),
+    h("button", {
+      class: "grip",
+      type: "button",
+      "aria-label": "Move Onsite: drag to move, or press Shift and an arrow key",
+      "data-grip": "",
+    }),
     iconButton({
       label: "Select",
       keys: [alt],
@@ -232,12 +284,6 @@ function renderHead(o: Overlay): HTMLElement {
       key: "changes",
       click: () => o.toggleAltView(),
     }),
-    h("button", {
-      class: "grip",
-      type: "button",
-      "aria-label": "Move Onsite: drag to move, or press Shift and an arrow key",
-      "data-grip": "",
-    }),
     renderMenuButton(o, "ib"),
     iconButton({
       label: "Close Onsite",
@@ -250,13 +296,13 @@ function renderHead(o: Overlay): HTMLElement {
   );
 }
 
-/** The row over Changes or Export: a back arrow to the thread, and the view's title. */
+/** The row over Changes or Export: a back arrow, and the view's title. */
 function renderViewHead(o: Overlay, title: string): HTMLElement {
   return h(
     "div",
     { class: "vhead", "data-vhead": "" },
     iconButton({
-      label: "Back to the thread",
+      label: o.selectedAsk() ? "Back to the chat" : "Back to the list of asks",
       keys: ["Esc"],
       icon: ICONS.back,
       hook: "data-back",
@@ -277,18 +323,24 @@ export const changeCount = (o: Overlay) =>
   (o.changes?.groups.reduce((n, g) => n + g.files.length, 0) ?? 0) + openComments(o).length;
 const commentNo = (o: Overlay, id: string) => o.thread.comments.findIndex((c) => c.id === id) + 1;
 
-// ─── Thread ────────────────────────────────────────────────────────────
+// ─── The list of asks ──────────────────────────────────────────────────
 
-/** Adds the "in" motion only to a line drawn for the first time. */
-function fresh(o: Overlay, key: string): string {
-  if (o.drawn.has(key)) return "";
-  o.drawn.add(key);
-  return " in";
+/** "0:42", "12:05": the time since an ISO time, in minutes and seconds. */
+export function elapsed(from: string, now = Date.now()): string {
+  const s = Math.max(0, Math.floor((now - Date.parse(from)) / 1000));
+  if (!Number.isFinite(s)) return "";
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function renderThread(o: Overlay): HTMLElement {
-  const { entries } = o.thread;
-  if (!entries.length) {
+/**
+ * The list of asks, newest first. Each row holds the title, the first
+ * message, the state and a dot for news. Working says the time and the
+ * step; waiting says its place, with Cancel. A click on a row goes to the
+ * ask (Overlay.openAsk).
+ */
+function renderAskList(o: Overlay): HTMLElement {
+  const asks = [...(o.thread.asks ?? [])].reverse();
+  if (!asks.length) {
     return h(
       "div",
       { class: "empty" },
@@ -300,7 +352,84 @@ function renderThread(o: Overlay): HTMLElement {
       ),
     );
   }
-  const list = h("div", { class: "thread", role: "log", "aria-label": "Thread" });
+  const frames = new Map(o.frames().map((f) => [f.ask, f]));
+  return h(
+    "ul",
+    { class: "asks", "aria-label": "Asks", "data-asks": "" },
+    asks.map((a) => {
+      const first = o.thread.entries.find((e) => e.id === a.runs[0] && e.who === "person");
+      const f = frames.get(a.id);
+      const news = o.hasNews(a.id);
+      const run = f?.running ? o.thread.entries.find((e) => e.id === f.running && e.who === "person") : undefined;
+      const state =
+        a.state === "working"
+          ? h(
+              "span",
+              { class: "astate working" },
+              h("span", { class: "spin", "aria-hidden": "true" }),
+              h("span", null, ["Working", run ? elapsed(run.at) : "", f?.step ?? ""].filter(Boolean).join(" · ")),
+            )
+          : a.state === "waiting"
+            ? h("span", { class: "astate waiting" }, queuedTag((f?.queued ?? 1) - 1))
+            : h("span", { class: `astate ${a.state}` }, a.state === "ready" ? "Ready" : "Done");
+      return h(
+        "li",
+        { class: `arow${fresh(o, `a:${a.id}`)}`, "data-key": `a-${a.id}`, "data-ask": a.id },
+        h(
+          "button",
+          {
+            class: "aopen",
+            type: "button",
+            "aria-label": `${a.title}: ${first?.text ?? ""}${news ? ". Has news" : ""}`,
+            on: { click: () => o.openAsk(a.id) },
+          },
+          h(
+            "span",
+            { class: "aline" },
+            h("span", { class: "atitle" }, a.title),
+            news ? h("span", { class: "anews", "aria-hidden": "true", "data-news": "" }) : null,
+            state,
+          ),
+          first ? h("span", { class: "afirst" }, first.text) : null,
+        ),
+        a.state === "waiting" && f?.queuedRun
+          ? h(
+              "button",
+              {
+                class: "link acancel",
+                type: "button",
+                "aria-label": `Cancel ${a.title}. It has not started.`,
+                "data-key": "cancel",
+                "data-cancel": f.queuedRun,
+                on: { click: () => void o.cancel(f.queuedRun) },
+              },
+              "Cancel",
+            )
+          : null,
+      );
+    }),
+  );
+}
+
+// ─── Thread ────────────────────────────────────────────────────────────
+
+/** Adds the "in" motion only to a line drawn for the first time. */
+function fresh(o: Overlay, key: string): string {
+  if (o.drawn.has(key)) return "";
+  o.drawn.add(key);
+  return " in";
+}
+
+/**
+ * One ask's chat: each message of the ask with the agent's steps and
+ * reply, the errors of its runs, and its keeps, skips and undos.
+ */
+function renderThread(o: Overlay, ask: AskView): HTMLElement {
+  const change = (e: Entry) => e.kind === "keep" || e.kind === "skip" || e.kind === "undo";
+  const entries = o.thread.entries.filter(
+    (e) => ask.runs.includes(e.id) || (e.who === "agent" && change(e) && o.changeAsk(e) === ask.id),
+  );
+  const list = h("div", { class: "thread", role: "log", "aria-label": `Chat of ${ask.title}` });
   const replies = new Map<string, Entry>();
   for (const e of entries) if (e.who !== "person") replies.set(`${e.id}:${e.who}`, e);
   const asked = new Set(entries.filter((e) => e.who === "person").map((e) => e.id));
@@ -377,7 +506,10 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
   } else if (running) {
     const writes = steps.filter((s) => s.take);
     const no = writes.at(-1)?.take ?? nextTakeNo(o, ask.id);
-    status.append(h("span", { class: "spin", "aria-hidden": "true" }), h("span", null, `Working on ${takeName(no)}`));
+    status.append(
+      h("span", { class: "spin", "aria-hidden": "true" }),
+      h("span", null, no ? `Working on ${takeName(no)}` : "Working"),
+    );
   } else if (failed) {
     status.classList.add("error");
     status.append(svg(ICONS.error), h("span", null, failed.text));
@@ -460,10 +592,10 @@ export function liveReply(text: string): Node[] {
   return blocks;
 }
 
-/** The number of the take that a working run writes now: each run numbers its takes from 1. */
+/** The number, within its ask, of the take that a working run writes now (frames.ts, askTabs); 0 when it is not known. */
 function nextTakeNo(o: Overlay, run: RunId): number {
-  const mine = o.thread.takes.filter((t) => t.of === run);
-  return mine.length ? Math.max(...mine.map((t) => t.no)) : 1;
+  const f = o.frames().find((x) => x.runs.includes(run));
+  return f?.tabs.find((t) => t.step !== undefined || t.state === "writing")?.no ?? f?.tabs.find((t) => t.busy)?.no ?? 0;
 }
 
 function renderChange(o: Overlay, e: Entry, undoable: boolean): HTMLElement {
@@ -675,14 +807,13 @@ function renderFile(o: Overlay, f: ChangedFile): HTMLElement {
 
 /**
  * A take's name in the Changes and Export views, which list the open and
- * kept takes of every ask: "Take 2", or "Take 2 · ask 3" when they span
+ * kept takes of every ask: "Take 2", or "Take 2 · Budget" when they span
  * more than one ask (words.ts, takeRef).
  */
 function nameIn(o: Overlay, id: string): string {
   const t = o.thread.takes.find((x) => x.id === id);
   if (!t) return "Take";
-  const asks = o.thread.entries.filter((e) => e.who === "person").map((e) => e.id);
-  return takeRef(t, o.exportable(), asks);
+  return takeRef(t, o.exportable(), (run) => o.titleOf(run));
 }
 
 // ─── Export ────────────────────────────────────────────────────────────
@@ -786,198 +917,6 @@ function renderExport(o: Overlay): HTMLElement {
     ),
   );
   return view;
-}
-
-// ─── Take bar ──────────────────────────────────────────────────────────
-
-/** "‹ Ask 2 ›": moves the take bar to the previous or next ask with open takes. */
-function renderAskStep(o: Overlay, k: number, text: string): HTMLElement {
-  const step = (dir: -1 | 1) =>
-    h(
-      "button",
-      {
-        class: "askstep",
-        type: "button",
-        "aria-label": dir < 0 ? "Takes of the previous ask" : "Takes of the next ask",
-        title: dir < 0 ? "Takes of the previous ask" : "Takes of the next ask",
-        // Not the ask's: the focus stays on ‹ or › while the bar moves from ask to ask.
-        "data-key": dir < 0 ? "prev" : "next",
-        "data-askstep": String(dir),
-        on: { click: () => o.stepAsk(dir) },
-      },
-      svg(dir < 0 ? ICONS.back : ICONS.next),
-    );
-  return h("span", { class: "takeof" }, step(-1), h("span", { title: text }, `Ask ${k}`), step(1));
-}
-
-/**
- * The take bar above the composer: the takes of one ask (Overlay.takeRun),
- * with the look of the frame's bar: `[O] | [1] [2]  ✕ ✓`. The
- * tags are small squares with only the number. [O], the original, is a
- * toggle apart from the takes, after a thin divider. The shown take is
- * filled; while the ask shows the original, the chosen take keeps an
- * outline, so the person sees what [O] toggles back to and what ✓ keeps. A
- * skipped take stays in its place, struck through. ✕ skips and ✓ keeps
- * the chosen take; both are plain icons. When more than one ask has open
- * takes, a label names the ask, and its frame on the page reaches the
- * others.
- */
-function renderTakeBar(o: Overlay): HTMLElement | null {
-  const run = o.takeRun();
-  if (!run) return null;
-  const open = o.openTakes();
-  const takes = open.filter((t) => t.of === run);
-  const runs = new Set(open.map((t) => t.of)).size;
-  const asks = o.thread.entries.filter((e) => e.who === "person");
-  const k = asks.findIndex((e) => e.id === run) + 1;
-  const ask = asks[k - 1];
-  const showing = showingOf(o.thread);
-  const original = showsOriginal(takes, showing);
-  // The run that works still writes its takes: its tags carry the frame bar's states.
-  const working = o.thread.running.includes(run);
-  const reply = o.thread.entries.find((e) => e.id === run && e.who === "agent");
-  const tags: TakeTag[] = ask ? takeTags(ask, o.thread, working, Boolean(reply?.stopped)) : [];
-  const ready = anyReady({ tags });
-  const chosen = chosenTake(run, takes, showing, o.picked);
-  // ✕ and ✓ act on the shown take once it is ready; after the run, on the chosen take.
-  const take = working ? actTake({ tags }, showing) : chosen;
-  const no = take?.no ?? chosen?.no ?? 0;
-  const cover =
-    !original && chosen
-      ? coverNote(
-          chosen,
-          o.thread.takes,
-          asks.map((e) => e.id),
-        )
-      : null;
-
-  const tag = (t: TakeTag) => {
-    const x = t.take;
-    const id = x?.id ?? o.thread.takes.find((y) => y.of === run && y.no === t.no)?.id;
-    const on = t.state === "ready" && x !== undefined;
-    const stale = Boolean(x?.stale?.length);
-    const name = takeName(t.no);
-    const why = t.state === "gone" ? (t.why ?? "skipped") : "";
-    const tip =
-      t.state === "wait"
-        ? [t.label ? `${name}: ${t.label}` : name, "waits"].join(" · ")
-        : t.state === "writing"
-          ? [t.label ? `${name}: ${t.label}` : name, t.step || "being written"].join(" · ")
-          : why
-            ? `${name} · ${why}`
-            : [x ? takeLabel(x, true) : name, x?.stopped ? "stopped" : "", stale ? STALE_TIP : ""]
-                .filter(Boolean)
-                .join(" · ");
-    return h(
-      "button",
-      {
-        class: ["ptag", t.state, stale ? "stale" : ""].filter(Boolean).join(" "),
-        type: "button",
-        "aria-pressed": String(Boolean(x && x.id === chosen?.id && t.state !== "gone")),
-        "aria-disabled": on ? null : "true",
-        "aria-label": why ? `${name}, ${why}` : stale ? `${name}, ${STALE_TIP.toLowerCase()}` : tip,
-        "data-tip": tip,
-        // The take's note, when it has one, is the tooltip's second line.
-        "data-tip-more": on ? (x?.note ?? null) : null,
-        "data-key": `ptag-${run}-${t.no}`,
-        "data-tip-key": `ptag-${run}-${t.no}`,
-        // A gone tag has no open take; it keeps its take's id, so it stays findable in its place.
-        ...(id ? { "data-take": id } : {}),
-        on: { click: () => on && void o.show(x.id) },
-      },
-      String(t.no),
-      // The spinner sits on the tag's corner: it never changes the tag's size.
-      t.state === "writing" ? h("span", { class: "spin", "aria-hidden": "true" }) : null,
-    );
-  };
-
-  const bar = h(
-    "div",
-    {
-      class: "takebar",
-      role: "group",
-      "aria-label": runs > 1 && k ? `Takes of ask ${k}` : "Takes",
-      "aria-busy": o.busy ? "true" : null,
-      "data-takebar": run,
-    },
-    runs > 1 && k ? renderAskStep(o, k, asks[k - 1]?.text ?? "") : null,
-    h(
-      "button",
-      {
-        class: `ptag orig${ready ? "" : " wait"}`,
-        type: "button",
-        "aria-pressed": String(original && ready),
-        "aria-disabled": ready ? null : "true",
-        "aria-label": "Original",
-        "data-tip": "Original",
-        "data-tip-keys": `${altKey()} O`,
-        "data-tip-more": !ready
-          ? "Works when the first take is ready"
-          : original
-            ? `Your code on disk. Press to show ${chosen ? takeName(chosen.no).toLowerCase() : "the take"} again.`
-            : "Your code on disk",
-        "data-key": `orig-${run}`,
-        "data-tip-key": `orig-${run}`,
-        "data-original": "",
-        on: { click: () => ready && o.toggleOriginal(run) },
-      },
-      "O",
-    ),
-    h("span", { class: "psep", "aria-hidden": "true" }),
-    h("div", { class: `ptags${original ? " dim" : ""}`, role: "group", "aria-label": "Takes" }, tags.map(tag)),
-    // A newer ask's take holds a file of this take: its version shows.
-    cover
-      ? h("span", { class: "covered", title: cover.title, "data-covered": "" }, svg(ICONS.layers), cover.text)
-      : null,
-    // A stale take cannot be kept: offer its ask again, on the new code.
-    chosen?.stale?.length && !working
-      ? h(
-          "button",
-          {
-            class: "btn ghost",
-            type: "button",
-            title: `Ask again on the new code. ${takeName(chosen.no)} was made on an older version of ${fileNames(chosen.stale)}.`,
-            "data-frame-again": "",
-            on: { click: () => void o.again(chosen) },
-          },
-          "Ask again",
-        )
-      : null,
-    iconButton({
-      label: no ? `Skip take ${no}` : "Skip",
-      more: !take
-        ? working
-          ? "Works when the shown take is ready"
-          : "No take to skip"
-        : working
-          ? "The run goes on"
-          : undefined,
-      icon: BAR_ICONS.skip,
-      cls: "pskip",
-      hook: "data-frame-skip",
-      // ✕ and ✓ name their ask: when the bar moves to another ask, the focus does not keep or skip its take.
-      key: `skip-${run}`,
-      off: !take,
-      click: () => take && void o.skip(take),
-    }),
-    iconButton({
-      label: no ? `Keep take ${no}` : "Keep",
-      more: !take
-        ? working
-          ? "Works when the shown take is ready"
-          : "No take to keep"
-        : working
-          ? "Keep it and stop the rest"
-          : undefined,
-      icon: BAR_ICONS.keep,
-      cls: "go pkeep",
-      hook: "data-frame-keep",
-      key: `keep-${run}`,
-      off: !take,
-      click: () => take && void o.keep(take),
-    }),
-  );
-  return bar;
 }
 
 // ─── Composer ──────────────────────────────────────────────────────────
@@ -1118,9 +1057,11 @@ function renderComposer(o: Overlay): HTMLElement {
   const base = o.basePick();
   // The next ask waits in the queue: every run at once works.
   const waits = o.wouldQueue();
-  const asks = o.thread.entries.filter((e) => e.who === "person").map((e) => e.id);
   const baseLabel = base ? nameIn(o, base.take.id) : "";
-  const onBase = (queued: boolean) => (base ? baseWords(base, baseLabel, asks, queued) : "");
+  const onBase = (queued: boolean) => (base ? baseWords(base, baseLabel, (run) => o.titleOf(run), queued) : "");
+  // The ask that the composer sends to, and the take that a message to it refines.
+  const target = o.thread.asks?.find((a) => a.id === o.target());
+  const refines = o.refines(target?.id ?? "");
   // A comment belongs to one element: with more than one selected, it pins on the first.
   const first = o.pins[0];
   const firstName = first
@@ -1131,8 +1072,22 @@ function renderComposer(o: Overlay): HTMLElement {
   if (ta.value !== o.draft) ta.value = o.draft;
   ta.rows = 1;
   // Short hints, at most four words.
+  // A message to an ask refines the take that it shows, or asks for new takes while it shows the original.
+  const refineName = refines ? `${takeName(refines.no)}${refines.version > 1 ? ` v${refines.version}` : ""}` : "";
   ta.placeholder =
-    o.mode === "select" ? "Click elements to mention them" : base ? `Refine ${lower(baseLabel)}` : "Say what to change";
+    o.mode === "select"
+      ? "Click elements to mention them"
+      : target
+        ? refines
+          ? `Refine ${lower(refineName)}`
+          : "Ask for new takes"
+        : "Say what to change";
+  // What Send does: in an ask, the next version or new takes; for a new ask, the take it builds on.
+  const sendWhat = target
+    ? refines
+      ? `Makes the next version of ${lower(refineName)} in ${target.title}`
+      : `Makes new takes in ${target.title}`
+    : onBase(false);
   // With no chip on the card, the label still tells a screen reader what the ask is about.
   const more = o.pins.length > 1 ? ` and ${plural(o.pins.length - 1, "more element")}` : "";
   ta.setAttribute("aria-label", first ? `Message to Onsite about ${firstName}${more}` : "Message to Onsite");
@@ -1143,7 +1098,8 @@ function renderComposer(o: Overlay): HTMLElement {
   shownCount.set(o, n);
   const takes = iconButton({
     label: `Takes to make: ${n}`,
-    more: `Click for ${(n % MAX_TAKES) + 1}`,
+    more: refines ? "A refine makes one take: the next version" : `Click for ${(n % MAX_TAKES) + 1}`,
+    off: Boolean(refines),
     icon: ICONS.takes,
     cls: `takes${bump ? " bump" : ""}`,
     hook: "data-takes",
@@ -1195,9 +1151,11 @@ function renderComposer(o: Overlay): HTMLElement {
         label: "Queue",
         more: o.queueFull()
           ? `${MAX_QUEUE} asks wait already. Send again when one starts.`
-          : base
-            ? `Waits its turn, and ${onBase(true)}`
-            : "Waits its turn: it starts when the run before it ends",
+          : target
+            ? `Waits its turn. ${sendWhat}`
+            : base
+              ? `Waits its turn, and ${onBase(true)}`
+              : "Waits its turn: it starts when the run before it ends",
         keys: sendKeys,
         shortcut: "Control+Enter Meta+Enter",
         icon: ICONS.queue,
@@ -1211,7 +1169,7 @@ function renderComposer(o: Overlay): HTMLElement {
       })
     : iconButton({
         label: "Send",
-        more: onBase(false),
+        more: sendWhat,
         keys: sendKeys,
         shortcut: "Control+Enter Meta+Enter",
         icon: ICONS.send,
@@ -1253,14 +1211,48 @@ function renderComposer(o: Overlay): HTMLElement {
  * and ⌘⇧↵ or a double tap of Alt opens the full chat.
  */
 export function renderQuick(o: Overlay, opening: boolean): HTMLElement {
+  const near = o.quickNear ? o.titleOf(o.quickNear) : "";
   return h(
     "div",
     {
       class: `quick${opening ? " opening" : ""}`,
       role: "dialog",
-      "aria-label": "Quick chat",
+      "aria-label": o.quickAsk ? `Quick chat: refine ${near}` : "Quick chat: a new ask",
       "data-quick": "",
     },
     renderComposer(o),
+    // An element inside an ask's frame starts a new ask; a link sends the message to that ask instead.
+    near
+      ? h(
+          "div",
+          { class: "qnear", "data-qnear": "" },
+          o.quickAsk
+            ? [
+                h("span", null, `Refines ${near}`),
+                h(
+                  "button",
+                  {
+                    class: "link",
+                    type: "button",
+                    "data-key": "qnew",
+                    "data-quick-new": "",
+                    on: { click: () => o.setQuickAsk("") },
+                  },
+                  "New ask instead",
+                ),
+              ]
+            : h(
+                "button",
+                {
+                  class: "link",
+                  type: "button",
+                  "data-key": "qrefine",
+                  "data-quick-refine": "",
+                  on: { click: () => o.setQuickAsk(o.quickNear) },
+                },
+                `Refine ${near} instead`,
+              ),
+        )
+      : null,
   );
 }

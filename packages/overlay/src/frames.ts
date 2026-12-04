@@ -1,68 +1,73 @@
-// The frame of a run: the elements that a run works on carry a
-// frame on the page while it works and after it, as long as one of its
-// takes is open. From the ask to the end, one bar on the main element
-// holds Original as [O], one tag per take, and Skip and Keep as icons
-//. Only the states change while the run works: a take's tag is
-// off until the agent notes the take, then it shows, keeps or skips it.
-// This file holds the model and the views; the page layer (layer.ts)
-// finds the elements and draws the frames.
+// The frame of an ask: the elements that an ask works on carry a frame
+// on the page while a run of the ask works or waits, and after it, as
+// long as one of its takes is open. Each frame has one small label at its
+// top-left corner with the ask's title. The take's card (card.ts) holds
+// the controls. This file holds the model of an ask's takes, versions and
+// tabs, and where labels sit; the page layer (layer.ts) finds the
+// elements and draws the frames.
 
-import type { AltMarks, Entry, Marks, RunId, StepView, TakeId, TakeView, ThreadState } from "@onsite/core";
-import { hasNote } from "./card.ts";
+import type { AltMarks, AskState, Marks, RunId, StepView, TakeId, TakeView, ThreadState } from "@onsite/core";
 import type { Box, Viewport } from "./dock.ts";
-import { altKey, h, svg } from "./dom.ts";
-import { BAR_ICONS, ICONS } from "./icons.ts";
-import {
-  baseName,
-  coverNote,
-  fileNames,
-  keepTip,
-  noteTip,
-  originalTip,
-  queuedTag,
-  skipTip,
-  tagTip,
-  takeName,
-  takesName,
-} from "./words.ts";
+import { baseName } from "./words.ts";
 
 /**
- * The state of a take's tag on the bar. wait: the agent has not
+ * The state of a take's tab in the card. wait: the agent has not
  * started it. writing: the agent writes it now. ready: it can show, keep
  * or skip. gone: it was skipped, or it never got a write before the run
- * ended. The tag of the take that the page shows is also pressed.
+ * ended.
  */
 export type TagState = "wait" | "writing" | "ready" | "gone";
 
-/** One take's tag on a run's bar: one for each take that the ask asked for. */
-export interface TakeTag {
+/** One take of an ask, as a tab of its card: every version of the take is in it. */
+export interface TakeTab {
+  /** The take's number within its ask. */
   no: number;
   state: TagState;
-  /** The open take, once it has a write. */
+  /**
+   * The version that the tab stands for: the one the ask shows, else the
+   * one the person showed last, else the newest ready one. Absent until
+   * the take has a write.
+   */
   take?: TakeView;
+  /** The open versions of the take, oldest first. */
+  versions: TakeView[];
   /** The take's concept from its "Take N: …" line, also from the reply so far. */
   label?: string;
-  /** Why a gone tag is off, such as "skipped" or "stopped". */
+  /** Why a gone tab is off, such as "skipped" or "stopped". */
   why?: string;
-  /** The agent's step, on the tag being written, when the step is not a write into another take. */
+  /** The agent's step, on the tab being written. */
   step?: string;
+  /** A run writes the next version of this take now: the tab stays ready, with a spinner. */
+  busy?: boolean;
 }
 
-/** One run that shows a frame. */
-export interface FrameRun {
-  run: RunId;
-  /** The run works now. */
-  running: boolean;
-  /** The ask waits in the queue: its place from 1, or 0 when it does not wait. */
+/** One ask that shows a frame. */
+export interface FrameAsk {
+  /** The ask's id: the id of its first run. */
+  ask: RunId;
+  /** The ask's short name. Untrusted text. */
+  title: string;
+  state: AskState;
+  /** The ask's runs, in log order. */
+  runs: RunId[];
+  /** The run of the ask that works now, or "". */
+  running: RunId | "";
+  /** The place in the queue of the ask's run that waits, from 1, or 0 when none waits. */
   queued: number;
-  /** The run's open takes, by number. */
+  /** The run that waits, or "". */
+  queuedRun: RunId | "";
+  /** The ask's open takes, every version, by number and version. */
   takes: TakeView[];
-  /** One tag for each take that the ask asked for, by number. */
-  tags: TakeTag[];
-  /** The stamps of the elements that the person selected for the ask. */
+  /** One tab per take number, by number. */
+  tabs: TakeTab[];
+  /** The open take that the ask shows, or "" for the original. */
+  shown: TakeId | "";
+  /** The stamps of the elements that the person selected for the ask's runs. */
   selected: string[];
-  /** The current step while the run works, such as "Reading ProjectCard.tsx". */
+  /** The current step while a run works, such as "Reading ProjectCard.tsx"; "" when none works. */
   step: string;
+  /** The seq of the ask's newest event. */
+  seq: number;
 }
 
 /**
@@ -74,75 +79,175 @@ export interface FrameRun {
 export const isReady = (t: Pick<TakeView, "of" | "note">, running: readonly RunId[]): boolean =>
   !running.includes(t.of) || t.note !== undefined;
 
+/** The ask of a run, by the state's asks; a run that no ask names is its own ask. */
+export function askOf(t: Pick<ThreadState, "asks">, run: RunId): RunId {
+  return t.asks?.find((a) => a.runs.includes(run))?.id ?? run;
+}
+
 /**
- * The runs that show a frame, oldest first: a run that works, an ask that
- * waits in the queue, or a run that has an open take.
+ * The asks of a state. A state from an older server has none: each
+ * person's entry is its own ask then, named by its first words.
  */
-export function frameRuns(t: ThreadState): FrameRun[] {
-  const out: FrameRun[] = [];
-  for (const e of t.entries) {
-    if (e.who !== "person") continue;
-    const running = t.running.includes(e.id);
-    const queued = (t.queue?.indexOf(e.id) ?? -1) + 1;
-    const takes = t.takes.filter((x) => x.of === e.id && x.state === "open").sort((a, b) => a.no - b.no);
+export function asksOf(t: ThreadState): ThreadState["asks"] {
+  if (t.asks?.length) return t.asks;
+  return t.entries
+    .filter((e) => e.who === "person")
+    .map((e) => ({
+      id: e.id,
+      title: e.selection?.[0]?.comp ?? (e.text.split(/\s+/).slice(0, 3).join(" ") || "Ask"),
+      runs: [e.id],
+      shown: showingOf(t).find((id) => takeOf(e.id, t.takes, id)) ?? "",
+      state: t.running.includes(e.id) ? ("working" as const) : ("ready" as const),
+      seq: t.seq,
+    }));
+}
+
+/**
+ * The asks that show a frame, oldest first: an ask with a run that works
+ * or waits in the queue, or with an open take.
+ */
+export function frameAsks(t: ThreadState, picks: ReadonlyMap<TakeId, TakeId> = new Map()): FrameAsk[] {
+  const out: FrameAsk[] = [];
+  for (const a of asksOf(t)) {
+    const running = a.runs.find((r) => t.running.includes(r)) ?? "";
+    const queuedRun = a.runs.find((r) => t.queue?.includes(r)) ?? "";
+    const queued = queuedRun ? (t.queue?.indexOf(queuedRun) ?? -1) + 1 : 0;
+    const takes = t.takes
+      .filter((x) => a.runs.includes(x.of) && x.state === "open")
+      .sort((x, y) => x.no - y.no || x.version - y.version);
     if (!running && !queued && takes.length === 0) continue;
-    const reply = t.entries.find((x) => x.id === e.id && x.who === "agent");
+    const persons = a.runs.flatMap((r) => t.entries.filter((e) => e.id === r && e.who === "person"));
+    const selected = [...new Set(persons.flatMap((e) => (e.selection ?? []).map((s) => s.src).filter(Boolean)))];
+    const tabs = askTabs(a, t, picks);
+    const runEntry = persons.find((e) => e.id === running);
     out.push({
-      run: e.id,
+      ask: a.id,
+      title: a.title,
+      state: a.state,
+      runs: a.runs,
       running,
       queued,
+      queuedRun,
       takes,
-      tags: takeTags(e, t, running, Boolean(reply?.stopped)),
-      selected: (e.selection ?? []).map((s) => s.src).filter(Boolean),
-      step: stepTag(e.steps, e.kind === "takes"),
+      tabs,
+      shown: a.shown && takes.some((x) => x.id === a.shown) ? a.shown : "",
+      selected,
+      step: running ? stepTag(runEntry?.steps, tabs.length > 1) : "",
+      seq: a.seq,
     });
   }
   return out;
 }
 
 /**
- * The tags of an ask's takes. The ask's count gives the number of
- * tags; a take with a higher number adds one, as in an older log.
- * While the run works, the tags take their names from the reply so far
- * (ThreadState.live.labels), and the take being written is the one that
- * the last write went into, while that take is not ready; else the first
- * take that is neither ready nor gone.
+ * The take numbers that a run makes. A run with takes makes theirs. A
+ * run with no take yet refines the take that its ask shows when it is
+ * not the ask's first run and asked for one take (the core's rule: a
+ * message in an ask that shows a take refines it); else it makes
+ * `count` new takes, numbered after the ask's last take.
  */
-export function takeTags(ask: Entry, t: ThreadState, running: boolean, stopped: boolean): TakeTag[] {
-  const all = t.takes.filter((x) => x.of === ask.id);
-  const count = Math.max(ask.count ?? 1, ...all.map((x) => x.no));
-  const names = running ? (t.live?.find((l) => l.run === ask.id)?.labels ?? []) : [];
-  const tags: TakeTag[] = [];
-  for (let no = 1; no <= count; no++) {
-    const take = all.find((x) => x.no === no);
-    const label = take?.label || names[no - 1];
-    const tag: TakeTag = { no, state: "wait", ...(label ? { label } : {}) };
-    if (take && take.state !== "open") {
-      tag.state = "gone";
-      tag.why = take.state === "aside" ? "set aside" : take.state;
-    } else if (take && isReady(take, t.running)) {
-      tag.state = "ready";
-      tag.take = take;
-    } else if (take) {
-      tag.take = take;
-    } else if (!running) {
-      tag.state = "gone";
-      tag.why = stopped ? "stopped" : "not made";
+function runNumbers(run: RunId, index: number, a: { shown: TakeId | "" }, t: ThreadState, count: number): number[] {
+  const own = t.takes.filter((x) => x.of === run);
+  const asked = t.takes.filter((x) => x.of !== run);
+  if (own.length) {
+    if (own.some((x) => x.version > 1)) return [...new Set(own.map((x) => x.no))];
+    const first = Math.min(...own.map((x) => x.no));
+    return Array.from({ length: Math.max(count, Math.max(...own.map((x) => x.no)) - first + 1) }, (_, i) => first + i);
+  }
+  const shown = t.takes.find((x) => x.id === a.shown);
+  if (index > 0 && count === 1 && shown) return [shown.no];
+  const off = Math.max(0, ...asked.map((x) => x.no));
+  return Array.from({ length: count }, (_, i) => off + i + 1);
+}
+
+/**
+ * The tabs of an ask's takes: one per take number. The numbers come from
+ * the takes and from what each run asked for (runNumbers), so a tab shows
+ * before the agent writes its take. While a run works, the tab of the
+ * take it writes now is "writing"; a run that writes the next version of
+ * a ready take leaves that tab ready and marks it busy.
+ */
+export function askTabs(
+  a: Pick<FrameAsk, "runs"> & { shown: TakeId | "" },
+  t: ThreadState,
+  picks: ReadonlyMap<TakeId, TakeId> = new Map(),
+): TakeTab[] {
+  const all = t.takes.filter((x) => a.runs.includes(x.of));
+  const mine = (x: TakeView) => all.includes(x);
+  const others = { ...t, takes: t.takes.filter((x) => mine(x)) };
+  /** The run that expects each number: the newest one. */
+  const expect = new Map<number, RunId>();
+  for (const [i, run] of a.runs.entries()) {
+    const e = t.entries.find((x) => x.id === run && x.who === "person");
+    if (!e) continue;
+    for (const no of runNumbers(run, i, a, others, e.count ?? 1)) expect.set(no, run);
+  }
+  for (const x of all) if (!expect.has(x.no)) expect.set(x.no, x.of);
+  const running = a.runs.find((r) => t.running.includes(r)) ?? "";
+  const tabs: TakeTab[] = [];
+  for (const no of [...expect.keys()].sort((x, y) => x - y)) {
+    const run = expect.get(no)!;
+    const vers = all.filter((x) => x.no === no).sort((x, y) => x.version - y.version);
+    const open = vers.filter((x) => x.state === "open");
+    const ready = open.filter((x) => isReady(x, t.running));
+    const take = vers.find((x) => x.of === run);
+    const live = t.live?.find((l) => l.run === run)?.labels ?? [];
+    const off = Math.min(...[...expect].filter(([, r]) => r === run).map(([n]) => n)) - 1;
+    const label = (take ?? vers.at(-1))?.label || (run === running ? live[no - off - 1] : undefined) || undefined;
+    const tab: TakeTab = { no, state: "wait", versions: open, ...(label ? { label } : {}) };
+    if (ready.length) {
+      tab.state = "ready";
+      const shown = ready.find((x) => x.id === a.shown);
+      const picked = ready.find((x) => x.id === picks.get(x.line));
+      tab.take = shown ?? picked ?? ready.at(-1);
+      if (run === running && !(take && isReady(take, t.running))) tab.busy = true;
+    } else if (open.length) {
+      tab.state = "writing";
+      tab.take = open.at(-1);
+    } else if (vers.length) {
+      tab.state = "gone";
+      const last = vers.at(-1)!;
+      tab.why = last.state === "aside" ? "set aside" : last.state;
+    } else if (run !== running && !t.queue?.includes(run)) {
+      tab.state = "gone";
+      const reply = t.entries.find((x) => x.id === run && x.who === "agent");
+      tab.why = reply?.stopped ? "stopped" : "not made";
     }
-    tags.push(tag);
+    tabs.push(tab);
   }
   if (running) {
-    const last = ask.steps?.findLast((s) => s.take !== undefined)?.take;
-    const open = (x: TakeTag | undefined) => x !== undefined && x.state === "wait";
-    const at = open(tags[(last ?? 0) - 1]) ? tags[last! - 1] : tags.find(open);
+    const e = t.entries.find((x) => x.id === running && x.who === "person");
+    const mineNow = tabs.filter((x) => expect.get(x.no) === running);
+    const last = e?.steps?.findLast((s) => s.take !== undefined)?.take;
+    const writes = (x: TakeTab | undefined) =>
+      x !== undefined && (x.state === "wait" || x.state === "writing" || x.busy === true);
+    const lastTab = mineNow.find((x) => x.no === last);
+    const at = writes(lastTab) ? lastTab : mineNow.find((x) => x.state === "wait" || x.busy);
     if (at) {
-      at.state = "writing";
-      // A write into another take, such as the last write of the take just noted, is not this tag's step.
-      const take = ask.steps?.at(-1)?.take;
-      if (take === undefined || take === at.no) at.step = stepTag(ask.steps, count > 1);
+      if (at.state === "wait") at.state = "writing";
+      // A write into another take, such as the last write of the take just noted, is not this tab's step.
+      const into = e?.steps?.at(-1)?.take;
+      if (into === undefined || into === at.no) at.step = stepTag(e?.steps, tabs.length > 1);
     }
   }
-  return tags;
+  return tabs;
+}
+
+/**
+ * The tab that the card stands for: the tab of the take that the ask
+ * shows, else of the take of the ask that the person showed last, else
+ * the first ready tab, else the first tab.
+ */
+export function chosenTab(f: Pick<FrameAsk, "tabs" | "shown" | "takes">, picked?: TakeId): TakeTab | undefined {
+  const no = (id: TakeId | undefined) => f.takes.find((x) => x.id === id)?.no;
+  const shown = no(f.shown || undefined);
+  const last = no(picked);
+  return (
+    f.tabs.find((x) => x.no === shown) ??
+    f.tabs.find((x) => x.no === last && x.state === "ready") ??
+    f.tabs.find((x) => x.state === "ready") ??
+    f.tabs[0]
+  );
 }
 
 /** The current step of a run as a short tag: "Reading ProjectCard.tsx", "Writing take 2 · styles.css". */
@@ -162,35 +267,25 @@ export function takeOf(run: RunId, takes: TakeView[], id: TakeId): boolean {
 }
 
 /**
- * The takes that the page shows, one per run at most. A state from
+ * The takes that the page shows, one per ask at most. A state from
  * an older server has no `showing`: its one shown take counts.
  */
 export const showingOf = (t: Pick<ThreadState, "shown" | "showing">): TakeId[] =>
   t.showing ?? (t.shown ? [t.shown] : []);
 
-/** The take that a run shows, or "" when it shows the original. */
-export function shownOf(run: RunId, takes: TakeView[], showing: readonly TakeId[]): TakeId | "" {
-  return showing.find((id) => takeOf(run, takes, id)) ?? "";
-}
-
 /**
- * The marks of a run, from `GET marks`: `all` is the union of what the
- * run's takes change; `strong` is what the run's shown take changes.
+ * The marks of an ask, from `GET marks`: `all` is the union of what the
+ * ask's takes change; `strong` is what the ask's shown take changes.
  */
-export function runMarks(
-  run: RunId,
-  takes: TakeView[],
-  marks: AltMarks | null,
-  showing: readonly TakeId[],
-): { all: Marks; strong: Marks } {
+export function askMarks(f: Pick<FrameAsk, "takes" | "shown">, marks: AltMarks | null): { all: Marks; strong: Marks } {
   const all: Marks = { stamps: [], selectors: [] };
   const strong: Marks = { stamps: [], selectors: [] };
-  const shown = shownOf(run, takes, showing);
+  const ids = new Set(f.takes.map((x) => x.id));
   for (const g of marks?.groups ?? []) {
-    const mine = g.takes.filter((id) => takeOf(run, takes, id));
+    const mine = g.takes.filter((id) => ids.has(id));
     if (mine.length === 0) continue;
     addMarks(all, g);
-    if (shown && mine.includes(shown)) addMarks(strong, g);
+    if (f.shown && mine.includes(f.shown)) addMarks(strong, g);
   }
   return { all, strong };
 }
@@ -201,109 +296,32 @@ export function addMarks(into: Marks, from: Partial<Marks>) {
   for (const s of from.selectors ?? []) if (!into.selectors.includes(s)) into.selectors.push(s);
 }
 
-/**
- * The run whose bar is open: the run the person opened, else the newest
- * run that works or is done (a run has its bar from the ask on).
- * An ask that waits in the queue shows a tag. `chosen` is "" when the
- * person closed every bar, and undefined when they chose nothing since
- * the last ask.
- */
-export function barRun(frames: FrameRun[], chosen: RunId | "" | undefined): RunId | "" {
-  if (chosen === "") return "";
-  const started = frames.filter((f) => !f.queued);
-  if (chosen && started.some((f) => f.run === chosen)) return chosen;
-  return started.at(-1)?.run ?? "";
-}
-
-/** The space between the element and the bar or the tag, and between them and the viewport's edge, in pixels. */
+/** The space between the viewport's edge and a label or a card that keeps off it, and between placed boxes, in pixels. */
 export const BAR_GAP = 8;
 
-/** Where a bar or a tag sits next to its element. */
-export type BarSide = "above" | "below" | "left" | "right" | "inside";
+/** The space between a frame's outline and its label, in pixels. */
+export const FRAME_LABEL_GAP = 3;
 
 /**
- * Where the bar or the tag sits for an element's box, so it never covers
- * the element's content: above it when there is room, else below it, else
- * outside its left or right side, lined up with its top. Only when none
- * fits does it go inside, at the bottom edge: the top of a drawer or card
- * holds its title and close button. It stays inside the viewport. With
- * `prefer` above or below, that side comes first while it fits, so a bar
- * keeps the side it opened on. A side that fits but covers
- * a box in `avoid`, such as another ask's element or a bar placed already,
- * gives way to the next side that fits and covers none.
+ * Where a frame's label sits: at the outline's top-left outside corner,
+ * lined up with its left edge. Over an element too tall for the window, or
+ * one whose top scrolled away, it stops at the window's top edge. Else, when
+ * there is no room above, below the outline; when there is none there
+ * either, just inside its top-left corner. It stays inside the viewport.
  */
-export function barSpot(
-  el: Box,
-  size: { w: number; h: number },
-  v: Viewport,
-  prefer?: BarSide,
-  avoid: Box[] = [],
-): { left: number; top: number; side: BarSide } {
+export function labelSpot(el: Box, size: { w: number; h: number }, v: Viewport): { left: number; top: number } {
   const g = BAR_GAP;
   const left = Math.max(g, Math.min(el.left, v.w - size.w - g));
-  const top = Math.max(g, Math.min(el.top + g, v.h - size.h - g));
-  const spots: Array<{ left: number; top: number; side: BarSide; fits: boolean }> = [
-    { left, top: el.top - g - size.h, side: "above", fits: el.top - g - size.h >= g },
-    { left, top: el.top + el.height + g, side: "below", fits: el.top + el.height + g + size.h <= v.h - g },
-    { left: el.left - g - size.w, top, side: "left", fits: el.left - g - size.w >= g },
-    { left: el.left + el.width + g, top, side: "right", fits: el.left + el.width + g + size.w <= v.w - g },
-  ];
-  if (prefer === "above" || prefer === "below")
-    spots.sort((a, b) => Number(b.side === prefer) - Number(a.side === prefer));
-  // An element too tall for the viewport and its bar: when the side it keeps has no room, the bar stops
-  // at that edge of the viewport, over the element, as a sticky header does. It leaves with the element's
-  // other edge. So it does not jump beside the element when the page scrolls (B5).
+  const above = el.top - FRAME_LABEL_GAP - size.h;
+  if (above >= g) return { left, top: above };
+  // An element too tall for the window, or one whose top scrolled away: the label stops at the window's top
+  // edge, over the element, as a sticky header does, and leaves with the element's bottom edge. So it slides
+  // on from the spot above, and never jumps inside the element.
   const tall = el.height + size.h + g * 3 > v.h;
-  if (tall && prefer === "above" && !spots[0]!.fits)
-    return { left, top: Math.min(g, el.top + el.height - g - size.h), side: "above" };
-  if (tall && prefer === "below" && !spots[0]!.fits)
-    return { left, top: Math.max(v.h - g - size.h, el.top + g), side: "below" };
-  const fit = spots.filter((s) => s.fits);
-  const clear = (s: { left: number; top: number }) =>
-    !avoid.some((a) => overlaps({ left: s.left, top: s.top, width: size.w, height: size.h }, a));
-  const at = fit.find(clear) ?? fit[0];
-  if (at) return { left: at.left, top: at.top, side: at.side };
-  const inside = Math.max(g, Math.min(el.top + el.height - g - size.h, v.h - size.h - g));
-  return { left, top: inside, side: "inside" };
-}
-
-/** The width of expand at the end of the bar's row, with the row's gap: it shows only while the chat is closed. */
-export const BAR_EXPAND_W = 34;
-
-/** A bar or tag to place: its element's outline, and its size as drawn now. */
-export interface BarAsk {
-  /** The element's outline. */
-  el: Box;
-  w: number;
-  h: number;
-  /** The height of the bar's status line, or 0 without one. */
-  stat: number;
-  /** The width of the controls at the end of the row that come and go, such as expand. */
-  slot: number;
-}
-
-/**
- * Where a bar sits so its row of tags holds its place. The place
- * comes from the row alone, at its widest: the status line and expand come
- * and go without moving the tags. The status line goes on the side away
- * from the element (styles.ts): above the row when the bar sits above the
- * element or inside it, else below. When there is no room for it there, it
- * hides (`stat` false); the chat shows the step too. `box` is the bar at
- * its widest, with the status line while it shows: the card and the other
- * bars keep off that box, so they do not move when expand comes or goes.
- */
-export function placeBar(
-  a: BarAsk,
-  v: Viewport,
-  prefer?: BarSide,
-  avoid: Box[] = [],
-): { box: Box; side: BarSide; stat: boolean } {
-  const row = { w: a.w + a.slot, h: a.h - a.stat };
-  const s = barSpot(a.el, row, v, prefer, avoid);
-  const up = s.side === "above" || s.side === "inside";
-  const stat = a.stat > 0 && (up ? s.top - a.stat >= BAR_GAP : s.top + a.h <= v.h - BAR_GAP);
-  const top = stat && up ? s.top - a.stat : s.top;
-  return { box: { left: s.left, top, width: row.w, height: stat ? a.h : row.h }, side: s.side, stat };
+  if (tall || el.top < 0) return { left, top: Math.min(g, el.top + el.height - g - size.h) };
+  const below = el.top + el.height + FRAME_LABEL_GAP;
+  if (below + size.h <= v.h - g && el.height + size.h < v.h / 2) return { left, top: below };
+  return { left, top: Math.max(g, Math.min(el.top + FRAME_LABEL_GAP, v.h - size.h - g)) };
 }
 
 /**
@@ -417,344 +435,4 @@ export function labelSpots(asks: LabelAsk[], v: Viewport): Box[] {
     placed.push(at);
     return at;
   });
-}
-
-/** What the bar asks the overlay to do. */
-export interface FrameActions {
-  /** Shows a take for its run, or the original: for `run` when it is set, else for every run. */
-  show(take: TakeId | "", run?: RunId): void;
-  /** Shows the original for the run, or back to the run's chosen take when the run shows the original. */
-  toggleOriginal(run: RunId): void;
-  keep(take: TakeView): void;
-  skip(take: TakeView): void;
-  /** Opens the bar of a run; "" closes every bar. */
-  openFrame(run: RunId | ""): void;
-  /** Opens the full chat, on the run's ask. */
-  openChat(run: RunId): void;
-  /** Cancels an ask that waits in the queue. */
-  cancel(run: RunId): void;
-  /** Asks again, on the code on disk, for a stale take. */
-  again(take: TakeView): void;
-  /** Opens or closes the cards of the takes' notes, for every bar. */
-  toggleCard(): void;
-}
-
-/**
- * The run's chosen take: the take that the run shows, else the take of the
- * run that the person showed last, else the first. The bar keeps it chosen
- * while the run shows the original, so Original toggles back to it, and
- * Keep and Skip act on it.
- */
-export function chosenTake(
-  run: RunId,
-  takes: TakeView[],
-  showing: readonly TakeId[],
-  picked: ReadonlyMap<RunId, TakeId>,
-): TakeView | undefined {
-  return takes.find((t) => showing.includes(t.id)) ?? takes.find((t) => t.id === picked.get(run)) ?? takes[0];
-}
-
-/** True when the run shows the original: the page shows none of its takes. Other runs may show theirs. */
-export const showsOriginal = (takes: TakeView[], showing: readonly TakeId[]) =>
-  !takes.some((t) => showing.includes(t.id));
-
-/** What a take switch reads besides the run's own takes. */
-export interface SwitchView {
-  /** The takes that the page shows (ThreadState.showing). */
-  showing: readonly TakeId[];
-  /** The take of each run that the person showed last. */
-  picked: ReadonlyMap<RunId, TakeId>;
-  /** Every take, to name the take that covers a file. */
-  all: readonly TakeView[];
-  /** The runs in thread order, to name an ask by its number. */
-  asks: readonly RunId[];
-  /** The chat (the panel) is open. While it is closed, the bar has no status line and has an expand icon. */
-  chatOpen?: boolean;
-  /** The person has not closed the cards of the takes' notes: the note icon is pressed while a card shows. */
-  cardOpen?: boolean;
-}
-
-/** The tag on the main element while the run works. */
-export function renderWorkTag(f: FrameRun): HTMLElement {
-  return h(
-    "div",
-    { class: "frametag", "data-frametag": f.run, role: "status" },
-    h("span", { class: "spin", "aria-hidden": "true" }),
-    h("span", null, f.step),
-  );
-}
-
-/** The tag of an ask that waits in the queue: its place, and × to cancel it. */
-export function renderQueueTag(f: FrameRun, act: FrameActions): HTMLElement {
-  return h(
-    "div",
-    { class: "framequeue", "data-framequeue": f.run },
-    h("span", null, queuedTag(f.queued - 1)),
-    h(
-      "button",
-      {
-        type: "button",
-        "aria-label": "Cancel this ask. It has not started.",
-        title: "Cancel this ask. It has not started.",
-        "data-fkey": `cancel:${f.run}`,
-        "data-frame-cancel": "",
-        on: {
-          click: (e) => {
-            e.stopPropagation();
-            act.cancel(f.run);
-          },
-        },
-      },
-      "×",
-    ),
-  );
-}
-
-/** The small tag of a run whose bar is closed. It opens the bar. */
-export function renderFoldTag(f: FrameRun, act: FrameActions): HTMLElement {
-  const name = takesName(f.takes.map((t) => t.no));
-  return h(
-    "button",
-    {
-      class: "framefold",
-      type: "button",
-      "aria-label": `Open the bar of ${name}`,
-      title: `${name}: switch, keep or skip`,
-      "data-framefold": f.run,
-      "data-fkey": `fold:${f.run}`,
-      on: {
-        click: (e) => {
-          e.stopPropagation();
-          act.openFrame(f.run);
-        },
-      },
-    },
-    name,
-    svg(ICONS.more),
-  );
-}
-
-/** True when one of the run's takes is ready: [O] works from then on. */
-export const anyReady = (f: Pick<FrameRun, "tags">) => f.tags.some((t) => t.state === "ready");
-
-/** The take that the run shows, when its tag is ready: what ✕, ✓ and Enter act on. */
-export function actTake(f: Pick<FrameRun, "tags">, showing: readonly TakeId[]): TakeView | undefined {
-  return f.tags.find((t) => t.state === "ready" && t.take && showing.includes(t.take.id))?.take;
-}
-
-/** The ready takes of a run, by number: what Left and Right move between on the bar. */
-export const readyTakes = (f: Pick<FrameRun, "tags">): TakeView[] =>
-  f.tags.flatMap((t) => (t.state === "ready" && t.take ? [t.take] : []));
-
-/** ⌥O on a Mac, Alt+O elsewhere: the key of [O]. */
-const originalKey = () => (altKey() === "⌥" ? "⌥O" : "Alt+O");
-
-/**
- * The bar of a run, the same from the ask to the end: [O] for the
- * original, a thin divider, one tag per take, then ✕ Skip and ✓ Keep as
- * plain icons, a divider, the note icon, and expand while the chat
- * is closed: `[O] | [1] [2]  ✕ ✓ | note expand`. Nothing in it comes or goes while the
- * run works; only the states change. Until the first take is ready, the
- * agent's step shows on its own line, which never changes the bar's
- * width: the layer puts the line on the side away from the element, so
- * the row of tags stays in place. [O] shows the code on disk, and a second
- * press goes back to the chosen take. ✕ and ✓ act on the shown take once
- * it is ready. While the overlay waits for the server, the bar is
- * aria-busy and its controls do nothing (the overlay's actions check
- * that). `pulses` holds the time since each newly ready take became
- * ready, in milliseconds: its tag pulses once.
- */
-export function renderFrameBar(
-  f: FrameRun,
-  view: SwitchView,
-  busy: boolean,
-  act: FrameActions,
-  pulses: ReadonlyMap<TakeId, number> = new Map(),
-): HTMLElement {
-  const original = showsOriginal(f.takes, view.showing);
-  const ready = anyReady(f);
-  // A take was ready once: a take skipped while the run works was ready then. The status line
-  // does not come back, and [O] stays solid, after the person skips the only ready take.
-  const begun = ready || f.tags.some((t) => t.why === "skipped");
-  const chosen = chosenTake(f.run, f.takes, view.showing, view.picked);
-  const shown = actTake(f, view.showing);
-  const no = shown?.no ?? chosen?.no ?? 0;
-  const cover = !original && chosen ? coverNote(chosen, view.all, view.asks) : null;
-  const key = originalKey();
-  const note = cardTake(f, view.showing, view.picked);
-  const tag = (t: TakeTag) => {
-    const take = t.take;
-    const on = t.state === "ready" && take !== undefined;
-    const pressed = Boolean(take && view.showing.includes(take.id));
-    const name = tagTip(t.no, t.state, {
-      ...(t.label ? { label: t.label } : {}),
-      ...(t.step ? { step: t.step } : {}),
-      ...(t.why ? { why: t.why } : {}),
-      stopped: Boolean(take?.stopped),
-      stale: Boolean(take?.stale?.length),
-    });
-    const pulse = take ? pulses.get(take.id) : undefined;
-    const cls = [
-      "ftag",
-      t.state,
-      take?.stale?.length ? "stale" : "",
-      // While the page shows the original, the chosen take keeps a quiet mark: [O] goes back to it.
-      original && ready && take && take.id === chosen?.id ? "chosen" : "",
-      pulse !== undefined ? "pulse" : "",
-    ];
-    return h(
-      "button",
-      {
-        class: cls.filter(Boolean).join(" "),
-        type: "button",
-        "aria-pressed": String(pressed),
-        "aria-disabled": on ? null : "true",
-        "aria-label": name,
-        // The take's note, when it has one, goes on its own line.
-        title: [name, on ? (take?.note ?? "") : ""].filter(Boolean).join("\n"),
-        style: pulse !== undefined ? `animation-delay:-${Math.round(pulse)}ms` : null,
-        "data-fkey": `tag:${f.run}:${t.no}`,
-        "data-tag": String(t.no),
-        ...(take ? { "data-take": take.id } : {}),
-        on: { click: () => on && act.show(take.id) },
-      },
-      String(t.no),
-      // The spinner sits on the tag's corner: it never changes the tag's size.
-      t.state === "writing" ? h("span", { class: "spin", "aria-hidden": "true" }) : null,
-    );
-  };
-  const icon = (kind: "skip" | "keep") => {
-    const tip = (kind === "skip" ? skipTip : keepTip)(no, Boolean(shown), f.running, original);
-    return h(
-      "button",
-      {
-        class: `fib ${kind}`,
-        type: "button",
-        "aria-disabled": shown ? null : "true",
-        "aria-label": no ? `${kind === "skip" ? "Skip" : "Keep"} take ${no}` : kind === "skip" ? "Skip" : "Keep",
-        ...(kind === "keep" ? { "aria-keyshortcuts": "Enter" } : {}),
-        title: tip,
-        "data-fkey": `${kind}:f:${f.run}`,
-        [`data-frame-${kind}`]: "",
-        on: { click: () => shown && (kind === "skip" ? act.skip(shown) : act.keep(shown)) },
-      },
-      svg(kind === "skip" ? ICONS.skip : ICONS.check),
-    );
-  };
-  return h(
-    "div",
-    {
-      class: "framebar",
-      role: "toolbar",
-      tabindex: 0,
-      "aria-label": `${f.tags.length > 1 ? "Takes" : "Take"} of this change. Left and Right switch takes, O or ${key} shows the original, Enter keeps, Escape closes.`,
-      "data-framebar": f.run,
-      "aria-busy": busy ? "true" : null,
-      "data-fkey": `bar:${f.run}`,
-    },
-    // The agent's step on its own line, until the first take is ready, while the chat is open. With
-    // the chat closed, the step lives in the spinning tag's tooltip. That tag has the only spinner.
-    f.running && !begun && view.chatOpen
-      ? h("div", { class: "fstat", role: "status", "data-fstat": "" }, h("span", { class: "fstt" }, f.step))
-      : null,
-    h(
-      "div",
-      { class: "frow" },
-      h(
-        "button",
-        {
-          class: `ftag forig${begun ? "" : " wait"}`,
-          type: "button",
-          "aria-pressed": String(original && begun),
-          "aria-disabled": ready ? null : "true",
-          "aria-keyshortcuts": "Alt+O",
-          "aria-label": "Original",
-          title: originalTip(ready, original, chosen ? takeName(chosen.no) : "the take", key),
-          "data-fkey": `orig:f:${f.run}`,
-          "data-original": "",
-          on: { click: () => ready && act.toggleOriginal(f.run) },
-        },
-        "O",
-      ),
-      h("span", { class: "fsep", "aria-hidden": "true" }),
-      f.tags.map(tag),
-      // A newer ask's take holds a file of this take: its version shows.
-      cover
-        ? h("span", { class: "covered", title: cover.title, "data-covered": "" }, svg(ICONS.layers), cover.text)
-        : null,
-      // A stale take cannot be kept: offer its asks again, on the new code.
-      chosen?.stale?.length && !f.running
-        ? h(
-            "button",
-            {
-              class: "btn ghost again",
-              type: "button",
-              title: `Ask again on the new code. ${takeName(chosen.no)} was made on an older version of ${fileNames(chosen.stale)}.`,
-              "data-fkey": `again:f:${f.run}`,
-              "data-frame-again": "",
-              on: { click: () => act.again(chosen) },
-            },
-            "Ask again",
-          )
-        : null,
-      icon("skip"),
-      icon("keep"),
-      h("span", { class: "fsep", "aria-hidden": "true" }),
-      // The note icon opens and closes the card of the take's note. It is pressed while the card shows.
-      h(
-        "button",
-        {
-          class: "fib note",
-          type: "button",
-          "aria-pressed": String(Boolean(note && view.cardOpen)),
-          "aria-disabled": note ? null : "true",
-          "aria-label": note && view.cardOpen ? "Close the note" : "Open the note",
-          title: noteTip(Boolean(note), Boolean(view.cardOpen)),
-          "data-fkey": `note:${f.run}`,
-          "data-frame-note": "",
-          on: { click: () => note && act.toggleCard() },
-        },
-        svg(ICONS.note),
-      ),
-      // With the chat closed, expand opens it on this ask.
-      view.chatOpen
-        ? null
-        : h(
-            "button",
-            {
-              class: "fib expand",
-              type: "button",
-              "aria-label": "Open the chat",
-              title: "Open the chat",
-              "data-fkey": `expand:${f.run}`,
-              "data-frame-expand": "",
-              on: { click: () => act.openChat(f.run) },
-            },
-            svg(BAR_ICONS.expand),
-          ),
-    ),
-  );
-}
-
-// ─── The card of a take's note ──────────────────────────────────
-
-/**
- * The take whose card the open bar shows, and whether its options are
- * off. It is the take that the run shows once it is ready. While the run
- * shows the original, the card stays for the chosen take, if it is ready,
- * with its options off. Undefined when that take has no note, or the ask
- * waits in the queue.
- */
-export function cardTake(
-  f: FrameRun,
-  showing: readonly TakeId[],
-  picked: ReadonlyMap<RunId, TakeId>,
-): { take: TakeView; off: boolean } | undefined {
-  if (f.queued) return undefined;
-  const shown = actTake(f, showing);
-  if (shown) return hasNote(shown) ? { take: shown, off: false } : undefined;
-  if (!showsOriginal(f.takes, showing)) return undefined;
-  const chosen = chosenTake(f.run, f.takes, showing, picked);
-  if (!chosen || !readyTakes(f).some((t) => t.id === chosen.id) || !hasNote(chosen)) return undefined;
-  return { take: chosen, off: true };
 }

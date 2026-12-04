@@ -292,6 +292,11 @@ export class FakeOnsite {
     initial: ThreadState = emptyState(),
   ) {
     this.state = structuredClone(initial);
+    // New ids come after the ids of the initial state, so a new run never takes an old run's id.
+    for (const x of [...initial.entries, ...initial.comments]) {
+      const n = Number(/(\d+)$/.exec(x.id)?.[1] ?? 0);
+      if (n > this.ids) this.ids = n;
+    }
     // The asks of the initial state; a run that no ask names is its own ask.
     for (const a of initial.asks ?? []) {
       this.askList.push({ id: a.id, title: a.title, runs: [...a.runs], seq: a.seq });

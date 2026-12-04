@@ -277,8 +277,7 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
     expect(other.top).toBe(0);
   });
 
-  it("keeps Export's buttons in view with the take bar, and Escape right after Export cancels it", async () => {
-    expect(await o(".panel [data-takebar]").count()).toBe(1);
+  it("keeps Export's buttons in view, and Escape right after Export cancels it", async () => {
     await o("[data-panel] [data-menu-button]").click();
     await o("[data-menu]")
       .getByRole("menuitem", { name: /Export/ })

@@ -1,7 +1,7 @@
-// The frame of a run in a real Chrome, with the fake agent: the
-// selected element carries a frame while the run works and after it, the
-// frame and its bar never move the app's elements, and the bar switches
-// the shown version and keeps a take.
+// The frame of an ask in a real Chrome, with the fake agent: the
+// selected element carries a frame and a label while the run works and
+// after it, the frame, its label and the card never move the app's
+// elements, and the card switches the shown take and keeps one.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +22,7 @@ const measure = () => {
   return { els, scroll: [d.scrollWidth, d.scrollHeight, d.clientWidth, scrollX, scrollY] };
 };
 
-describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
+describe.skipIf(!chrome)("the frame of an ask (real Chrome, fake agent)", () => {
   let app: App;
   let browser: Browser;
   let page: Page;
@@ -31,8 +31,8 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
   const h1 = (text: string) => page.waitForFunction((t) => document.querySelector("h1")?.textContent === t, text);
   const disk = () => readFileSync(join(app.root, FILE), "utf8");
   const state = () => route<ThreadState>(page, "GET", "state");
-  /** A control of the bar by its name: "Take 1" finds the tag named "Take 1 · a short heading". */
-  const seg = (name: string) => o(".framebar").getByRole("button", { name: new RegExp(`^${name}( · |$)`) });
+  /** A control of the card by its name: "Take 1" finds the tab named "Take 1 · a short heading". */
+  const seg = (name: string) => o(".tcard").getByRole("button", { name: new RegExp(`^${name}( · |$)`) });
   /** The layout with the overlay on, and again with its host hidden: they must match. */
   const sameLayout = async () => {
     const on = await page.evaluate(measure);
@@ -90,16 +90,15 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     await o("textarea").fill("Two ideas for the heading");
     await o("[data-send]").click();
 
-    // While the run works: a moving frame on the heading, and the bar. The chat is closed
-    // after a quick chat: the bar has expand and no status line.
+    // While the run works: a moving frame on the heading, its working label, and the card with the step.
     await o(".box.frame.working").first().waitFor();
-    await o(".framebar [data-frame-expand]").waitFor();
-    expect(await o(".framebar .fstat").count()).toBe(0);
+    await expect.poll(() => o(".flabel").getAttribute("data-state")).toBe("working");
+    await o(".tcard .tstep").waitFor();
     await sameLayout();
 
-    // After the run: a still frame and the bar, on Take 1.
+    // After the run: a still frame, the filled label, and the card on Take 1.
     await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
-    await o(".framebar").waitFor();
+    await expect.poll(() => o(".flabel").getAttribute("data-state")).toBe("ready");
     await h1("Take one");
     // React set attributes on the new form that the update rendered: from here on, only Onsite acts.
     await page.waitForTimeout(300);
@@ -110,14 +109,18 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     expect(await seg("Take 1").getAttribute("aria-pressed")).toBe("true");
     // Only the selected heading is framed: the elements the take changed inside it are not outlined.
     expect(await o(".box.frame").count()).toBe(1);
-    // The bar sits inside the viewport.
-    const box = await o(".framebar").boundingBox();
+    // The label sits at the frame's top-left outside corner, and the card inside the viewport.
+    const frame = (await o(".box.frame").boundingBox())!;
+    const label = (await o(".flabel").boundingBox())!;
+    expect(Math.abs(label.x - frame.x)).toBeLessThan(1);
+    expect(label.y + label.height).toBeLessThanOrEqual(frame.y);
+    const box = await o(".tcard").boundingBox();
     expect(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280 && box.y + box.height <= 860).toBe(true);
     await sameLayout();
     expect(await page.evaluate(() => (window as unknown as { __changed: string[] }).__changed)).toEqual([]);
   });
 
-  it("switches the version from the bar, follows the heading, and keeps a take", async () => {
+  it("switches the take from the card, follows the heading, and keeps a take", async () => {
     await seg("Original").click();
     await h1("New customer");
     await seg("Take 2").click();
@@ -126,8 +129,9 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     await expect.poll(() => o(".box.frame").count()).toBeGreaterThan(0);
     await seg("Keep take 2").click();
     await expect.poll(disk).toContain("<h1>Take two</h1>");
-    await expect.poll(() => o(".framebar").count()).toBe(0);
+    await expect.poll(() => o(".tcard").count()).toBe(0);
     await expect.poll(() => o(".box.frame").count()).toBe(0);
+    await expect.poll(() => o(".flabel").count()).toBe(0);
   });
 
   it("queues a second ask while a run works, frames it as waiting, and runs it next", async () => {
@@ -156,8 +160,9 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     // The overlay learns that a run works from its state stream: wait for it.
     await expect.poll(() => o("[data-quick] [data-send]").getAttribute("aria-label")).toBe("Queue");
     await o("[data-quick] [data-send]").click();
-    await o(".framequeue").waitFor();
-    expect(await o(".framequeue").textContent()).toContain("Queued · next");
+    // The waiting ask's label has a dashed border, and its frame is faint and dashed.
+    await o('.flabel[data-state="queued"]').waitFor();
+    expect(await o('.flabel[data-state="queued"]').getAttribute("title")).toContain("waits its turn");
     await o(".box.frame.queued").waitFor();
     await sameLayout();
     // The first run ends, and the second starts and writes on its own.
@@ -166,7 +171,7 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     });
     await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
     expect((await state()).queue).toBeUndefined();
-    await expect.poll(() => o(".framequeue").count()).toBe(0);
+    await expect.poll(() => o('.flabel[data-state="queued"]').count()).toBe(0);
     expect(disk()).toContain("<h1>Take two</h1>");
   });
 });

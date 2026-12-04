@@ -87,9 +87,9 @@ export const ICONS = {
   ),
   /** lucide square, filled: stop the run. */
   stop: icon('<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>', 16),
-  /** lucide x: skip the shown take, on the frame's bar. */
+  /** lucide x: skip the shown take, in its card. */
   skip: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 15, ' style="stroke-width:2.2"'),
-  /** lucide check: keep the shown take, on the frame's bar. */
+  /** lucide check: keep the shown take, in its card. */
   check: icon('<path d="M20 6 9 17l-5-5"/>', 15, ' style="stroke-width:2.2"'),
   /** lucide x, small: leave a chip out. */
   x: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 12),
@@ -100,23 +100,15 @@ export const ICONS = {
   ),
   /** lucide message-square: a comment chip. */
   commentChip: icon('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', 12),
-  /** A speech bubble with two lines: the note card of a take, on the frame's bar. */
-  note: icon('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>', 16),
+  /** lucide git-commit-horizontal: a dot on a line, the original: your code on disk. */
+  commit: icon('<circle cx="12" cy="12" r="3"/><path d="M3 12h6"/><path d="M15 12h6"/>', 16),
+  /** lucide chevron-down, small: a menu or a fold. */
+  chevron: icon('<path d="m6 9 6 6 6-6"/>', 12),
+  /** lucide check, small: the chosen item of a list. */
+  tick: icon('<path d="M20 6 9 17l-5-5"/>', 13),
   /** A mouse with its left button pressed: a click. */
   mouse: icon(
     '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v6"/><path d="M12 3a6 6 0 0 0-6 6h6z" fill="currentColor" stroke="none"/>',
     14,
   ),
-};
-
-// ─── The panel's take bar ──────────────────────────────────────
-
-/** The plain icons of the panel's take bar, as on the frame's bar: ✕ skips, ✓ keeps. lucide 0.469, at 16 px. */
-export const BAR_ICONS = {
-  /** lucide x: skip the chosen take. */
-  skip: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 16),
-  /** lucide check: keep the chosen take. */
-  keep: icon('<path d="M20 6 9 17l-5-5"/>', 16),
-  /** lucide maximize-2: open the full chat from the frame's bar. */
-  expand: icon('<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>', 16),
 };

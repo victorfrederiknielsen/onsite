@@ -274,8 +274,11 @@ describe("the menu on the Onsite button", () => {
     expect(ask.selection?.[0]?.src).toBe(PAGE_STAMPS.budget);
     expect(menu().hidden).toBe(true);
     expect(o!.open).toBe(true);
-    // A built-in preset without a count asks for the default takes.
+    // The panel shows the new ask's chat. Back on the list of asks, a built-in preset without a count starts a
+    // new ask with the default takes.
+    expect(o!.askId).toBe(fake.state.entries[0]!.id);
     await until(() => fake.state.running.length === 0);
+    o!.showList();
     await openMenu();
     await section("Presets");
     await until(() => $$("[data-menu] .mrun").length > 1);

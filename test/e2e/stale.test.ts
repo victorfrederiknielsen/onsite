@@ -87,21 +87,26 @@ describe.skipIf(!chrome)("a stale take (real Chrome, fake agent)", () => {
       ] as const);
 
     await o("[data-dock]").click();
-    const button = o(`[data-takebar] [data-take="${take}"]`);
+    // The ask has one take: Original in its card goes back to it.
+    if (!(await o(".tcard").count())) await o(".flabel").click();
+    const button = o(".tcard [data-original]");
     await button.click();
     await card.waitFor();
     expect((await card.textContent())?.trim()).toContain(
       "Take 1 was made on an older version of Customers.tsx. Showing it may break the page.",
     );
-    // The card sits in the middle of the panel, and the focus is on Show anyway.
-    const [c, p] = await Promise.all([card.boundingBox(), o("[data-panel]").boundingBox()]);
-    expect(Math.abs(c!.x + c!.width / 2 - (p!.x + p!.width / 2))).toBeLessThan(2);
+    // The question sits next to Original, in the window, off the button; the focus is on Show anyway.
+    const [c, b] = await Promise.all([card.boundingBox(), button.boundingBox()]);
+    expect(c!.x >= 0 && c!.y >= 0 && c!.x + c!.width <= 1280 && c!.y + c!.height <= 860).toBe(true);
+    const apart =
+      c!.y >= b!.y + b!.height || c!.y + c!.height <= b!.y || c!.x >= b!.x + b!.width || c!.x + c!.width <= b!.x;
+    expect(apart).toBe(true);
     expect(await focused("data-question-yes")).toBe("");
 
-    // Escape cancels: the original stays, and the focus goes back to the take.
+    // Escape cancels: the original stays, and the focus goes back to Original.
     await page.keyboard.press("Escape");
     await card.waitFor({ state: "detached" });
-    expect(await focused("data-take")).toBe(take);
+    expect(await focused("data-original")).toBe("");
     expect((await state()).shown).toBe("");
     expect(await page.textContent("h1")).toBe("New client");
 
@@ -112,7 +117,7 @@ describe.skipIf(!chrome)("a stale take (real Chrome, fake agent)", () => {
     await h1("Add a customer");
     expect((await state()).shown).toBe(take);
     await card.waitFor({ state: "detached" });
-    await expect.poll(() => focused("data-take")).toBe(take);
+    await expect.poll(() => focused("data-original")).toBe("");
 
     expect(dialogs).toEqual([]);
     expect(errors).toEqual([]);
