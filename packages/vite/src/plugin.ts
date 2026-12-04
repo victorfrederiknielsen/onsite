@@ -6,7 +6,8 @@
 // - sends the core's events to the page over Vite's own WebSocket;
 // - serves the shown take's files in place of the disk's (`load`,
 //   `resolveId`) and switches takes in one HMR round;
-// - adds the overlay to the page.
+// - adds the overlay to the page;
+// - serves the side-by-side page at STUDIO_PATH (studio.ts).
 
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -24,6 +25,7 @@ import {
   type OnsiteOptions,
   OVERLAY_PATH,
   ROUTE_PREFIX,
+  STUDIO_PATH,
   type TakeId,
   TMP_MARK,
 } from "@onsite/core";
@@ -34,6 +36,7 @@ import { marksOf } from "./marks.ts";
 import { sameOrigin } from "./origin.ts";
 import { type Handlers, sendError, serveRoute } from "./routes.ts";
 import { stamp } from "./stamp.ts";
+import { serveStudio } from "./studio.ts";
 import { inFolders, Shown, toFiles } from "./takes.ts";
 
 /** Options for tests only. They are not part of the published API. */
@@ -665,6 +668,11 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
             },
             (e) => sendError(res, e),
           );
+          return;
+        }
+        // The side-by-side page: a page the person opens, not a data route (studio.ts).
+        if (path === STUDIO_PATH) {
+          serveStudio(req, res, base);
           return;
         }
         if (path.startsWith(LOOK_FILES_PATH)) {

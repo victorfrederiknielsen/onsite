@@ -7,6 +7,7 @@
 import type { ChangedFile, Entry, RunId, StepView } from "@onsite/core";
 import { MAX_QUEUE, MAX_TAKES } from "@onsite/core";
 import { baseWords } from "./base.ts";
+import { renderDeckHead } from "./deck.ts";
 import { altKey, h, isMac, svg } from "./dom.ts";
 import { actTake, anyReady, chosenTake, showingOf, showsOriginal, type TakeTag, takeTags } from "./frames.ts";
 import { BAR_ICONS, ICONS, mark } from "./icons.ts";
@@ -90,7 +91,7 @@ export function renderDock(o: Overlay): HTMLElement[] {
 }
 
 /** The "⋯" button that opens the menu: beside the dock, or in the panel's header as an icon with a tooltip. */
-function renderMenuButton(o: Overlay, cls: "dockmore" | "ib"): HTMLElement {
+export function renderMenuButton(o: Overlay, cls: "dockmore" | "ib"): HTMLElement {
   return h(
     "button",
     {
@@ -176,7 +177,7 @@ export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
   const panel = h(
     "aside",
     { class: `panel scroll${opening ? " opening" : ""}`, "aria-label": "Onsite", "data-panel": "" },
-    renderHead(o),
+    o.docked ? renderDeckHead(o) : renderHead(o),
     o.hidden
       ? h(
           "div",
@@ -193,7 +194,8 @@ export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
       { class: "body scroll", id: "os-view", role: view ? "region" : null, "aria-label": view || null },
       o.tab === "thread" ? renderThread(o) : o.tab === "changes" ? renderChanges(o) : renderExport(o),
     ),
-    renderTakeBar(o),
+    // Docked in the side-by-side page, the header holds the take controls (deck.ts).
+    o.docked ? null : renderTakeBar(o),
     renderComposer(o),
   );
   return panel;
@@ -822,7 +824,7 @@ function renderAskStep(o: Overlay, k: number, text: string): HTMLElement {
  * takes, a label names the ask, and its frame on the page reaches the
  * others.
  */
-function renderTakeBar(o: Overlay): HTMLElement | null {
+export function renderTakeBar(o: Overlay): HTMLElement | null {
   const run = o.takeRun();
   if (!run) return null;
   const open = o.openTakes();
@@ -983,7 +985,7 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
 // ─── Composer ──────────────────────────────────────────────────────────
 
 /** One icon button of the composer, the panel's header or the take bar. */
-interface IconButton {
+export interface IconButton {
   /** The aria-label, and the tooltip's first line unless `tip` is set. */
   label: string;
   /** The tooltip's first line, when it is not the label. */
@@ -1026,7 +1028,7 @@ interface IconButton {
  * now is aria-disabled, not disabled: it keeps the focus, and its tooltip
  * can say why.
  */
-function iconButton(b: IconButton): HTMLButtonElement {
+export function iconButton(b: IconButton): HTMLButtonElement {
   return h(
     "button",
     {

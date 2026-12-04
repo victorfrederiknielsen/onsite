@@ -1,6 +1,7 @@
 // The menu on the Onsite button. A right-click on the dock, the
 // "⋯" button beside it, or the "⋯" in the panel's header opens it. It holds
-// Changes, Export, "Show the original everywhere" while a take shows,
+// Changes, Export, Side by side (or Back to the page in the side-by-side
+// page), "Show the original everywhere" while a take shows,
 // Skills, Presets, Settings and Hide icon. Skills, Presets and Settings
 // open as sections inside the same card, with a way back.
 //
@@ -19,6 +20,7 @@ import type {
   WorkingLogo,
 } from "@onsite/core";
 import { DESIGN_BASE_NAMES, DESIGN_BASES, MAX_RUNNING, MAX_TAKES } from "@onsite/core";
+import { SPLIT_ICON } from "./deck.ts";
 import { ANCHORS } from "./dock.ts";
 import { altKey, h, isTyping, svg } from "./dom.ts";
 import { showingOf } from "./frames.ts";
@@ -113,7 +115,7 @@ export class SettingsMenu {
 
   /** The ⋯ buttons say whether the menu is open. No render opens or closes the menu, so it sets them itself. */
   private expanded() {
-    for (const b of this.o.shadow.querySelectorAll("[data-menu-button]"))
+    for (const b of this.o.uiRoot.querySelectorAll("[data-menu-button]"))
       b.setAttribute("aria-expanded", String(this.open));
   }
 
@@ -160,7 +162,7 @@ export class SettingsMenu {
   draw() {
     if (!this.open) return;
     this.readDraft();
-    const active = this.o.shadow.activeElement;
+    const active = this.o.uiRoot.activeElement;
     const key = active && this.el.contains(active) ? active.getAttribute("data-mkey") : null;
     const body = this.el.querySelector<HTMLElement>(".sbody");
     const scroll = body?.scrollTop ?? 0;
@@ -223,6 +225,10 @@ export class SettingsMenu {
           click: () => void this.openTab("changes"),
         }),
         item("export", ICONS.export, "Export", { click: () => void this.openTab("export") }),
+        // The app in a frame with the chat beside it (studio.ts); in it, back to the normal page.
+        item("studio", SPLIT_ICON, this.o.docked ? "Back to the page" : "Side by side", {
+          click: () => this.o.sideBySide(),
+        }),
         // One press shows the original for every ask; the next press shows their takes again.
         everywhere
           ? item(

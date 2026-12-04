@@ -26,6 +26,15 @@ export const COMP_ATTR = "data-onsite-comp";
 export const ROUTE_PREFIX = "/__onsite/";
 /** The path of the overlay's one bundled browser file. */
 export const OVERLAY_PATH = "/__onsite/overlay.js";
+/**
+ * The path of the side-by-side page: Onsite's own page, with the app in a
+ * frame and the chat beside it. Its query `path` names the app's page,
+ * such as `/__onsite/studio?path=/projects`. A top-level GET from the
+ * page's own origin, or a typed URL, opens it.
+ */
+export const STUDIO_PATH = "/__onsite/studio";
+/** The attribute on the side-by-side page's `<html>`: the overlay script there draws the studio. */
+export const STUDIO_ATTR = "data-onsite-studio";
 
 /** The most takes one run makes. */
 export const MAX_TAKES = 3;
@@ -120,8 +129,11 @@ export interface LookRequest {
   viewport?: { w: number; h: number };
   /** The parts that the pictures show as boxes marked "not drawn". */
   notDrawn?: NotDrawn[];
-  /** The tab did not take the pictures, such as because it is hidden. */
-  skipped?: "hidden";
+  /**
+   * The tab did not take the pictures. "hidden": the tab is hidden.
+   * "studio": the side-by-side page, whose frame holds the app and answers.
+   */
+  skipped?: "hidden" | "studio";
 }
 
 /** A picture for the model: base64 data with its media type. */
@@ -877,6 +889,33 @@ export interface Prefs {
   working?: WorkingLogo;
   /** The overlay's motion. Missing means system. */
   motion?: MotionPref;
+  /** The app's size in the side-by-side page. Missing means Fit. */
+  viewport?: ViewportPref;
+}
+
+/**
+ * A size preset of the side-by-side page. "fit" fills the stage; the others
+ * have a fixed size: desktop 1440 × 900, laptop 1280 × 800, tablet
+ * 768 × 1024, phone 390 × 844.
+ */
+export type ViewportPreset = "fit" | "desktop" | "laptop" | "tablet" | "phone";
+
+/** The presets, in the order the side-by-side page shows them. */
+export const VIEWPORT_PRESETS: readonly ViewportPreset[] = ["fit", "desktop", "laptop", "tablet", "phone"];
+
+/** The smallest and the largest custom width or height of the app's frame, in CSS pixels. */
+export const VIEWPORT_MIN = 200;
+export const VIEWPORT_MAX = 4000;
+
+/**
+ * The app's size in the side-by-side page: a preset, or a custom size.
+ * With `preset`, `w` and `h` are left out. Without it, `w` and `h` are the
+ * custom size, each a whole number from VIEWPORT_MIN to VIEWPORT_MAX.
+ */
+export interface ViewportPref {
+  preset?: ViewportPreset;
+  w?: number;
+  h?: number;
 }
 
 /**
