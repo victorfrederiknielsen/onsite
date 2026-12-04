@@ -56,7 +56,11 @@ export function altMarks(o: AltInput): AltMarks {
         code = now;
         ranges = changedIn(ref ?? "", now);
       } else if (ref === null) {
-        continue; // the take adds the file, and the page shows another version of it
+        // The take adds the file, and the page shows another version of it: the
+        // whole file is the take's change. So the ask's frame holds that file in
+        // every version, and does not shrink to what a newer version changed.
+        code = now;
+        ranges = changedIn("", now);
       } else {
         code = now;
         const toNow = diff(ref, now);

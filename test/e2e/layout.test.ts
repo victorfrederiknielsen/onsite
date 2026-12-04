@@ -69,8 +69,8 @@ describe.skipIf(!chrome)("the overlay and the app's layout (real Chrome)", () =>
     });
     await route(page, "POST", "ask", { message: "Say what is due", context });
     await page.waitForFunction(() => document.querySelector(".page-head button")?.textContent === "New invoice +");
-    // The last write's flash: measure while its boxes show.
-    await page.locator(`${HOST} [data-flash]`).first().waitFor();
+    // The last write's flash: measure while its boxes show. The ask's frame holds both writes, so it pulses.
+    await page.locator(`${HOST} [data-flash], ${HOST} [data-pulse]`).first().waitFor();
     const flash = await page.evaluate(measure);
     const flashes = await events<FlashEvent>(page, "onsite:flash");
     expect(flashes[0]?.marks.stamps).toContain("src/pages/Invoices.tsx:12:9");

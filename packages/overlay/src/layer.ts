@@ -74,6 +74,34 @@ export function findMarked(marks: Partial<Marks>, host: Element | null, max = MA
   return [...out];
 }
 
+/**
+ * The element that a frame outlines for an ask with no selection: the
+ * smallest one that holds every element the ask's takes change. So the frame
+ * stays the same for every take and version of the ask, and holds the whole
+ * change. When the changes share no element below `body`, as an app root and
+ * a portal do, it holds the part with the most changed elements.
+ */
+export function changeFrame(els: Element[]): Element | null {
+  const top = (el: Element) => {
+    let x = el;
+    while (x.parentElement && x.parentElement !== document.body && x.parentElement !== document.documentElement)
+      x = x.parentElement;
+    return x;
+  };
+  const parts = new Map<Element, Element[]>();
+  for (const el of els) {
+    const t = top(el);
+    parts.set(t, [...(parts.get(t) ?? []), el]);
+  }
+  let most: Element[] = [];
+  for (const p of parts.values()) if (p.length > most.length) most = p;
+  let frame: Element | null = most[0] ?? null;
+  for (const el of most.slice(1)) {
+    while (frame && !frame.contains(el)) frame = frame.parentElement;
+  }
+  return frame;
+}
+
 /** The nearest stamped element at or above a node. */
 export function stamped(node: EventTarget | null): Element | null {
   return node instanceof Element ? node.closest(`[${SRC_ATTR}]`) : null;
@@ -657,8 +685,8 @@ export class PageLayer {
    * Draws the frame of each ask: only the elements the person selected, so
    * the change inside them shows clean. The elements a take changed inside
    * are not outlined; the hold-Alt view does that. An ask with no selection
-   * frames one element, the first one its takes change, to carry the
-   * label. While a run works, the border moves. The main element carries
+   * frames the smallest element that holds everything its takes change, in
+   * every version, so the frame does not move from one version to the next. While a run works, the border moves. The main element carries
    * the ask's label. The selected ask shows its card outside the frame,
    * unless the person closed it.
    */
@@ -676,7 +704,8 @@ export class PageLayer {
           const live = s.liveMarks.get(r);
           if (live) addMarks(m.all, live);
         }
-        els = findMarked(m.all, this.host).slice(0, 1);
+        const frame = changeFrame(findMarked(m.all, this.host));
+        els = frame ? [frame] : [];
         // No element is on the page now: the layer looks for one on each place, and draws again when one is back.
         if (els.length === 0) again = { stamps: [...f.selected, ...m.all.stamps], selectors: m.all.selectors };
       }
@@ -1782,12 +1811,14 @@ export class PageLayer {
    * and tint that fade in 720 ms, with an "updated" tag on the first. With
    * reduced motion, a still outline for 0.9 s.
    */
-  flash(marks: Marks): number {
+  flash(marks: Marks, ask: RunId | "" = ""): number {
     const still = reducedMotion();
     const found = findMarked(marks, this.host).filter((el) => shows(el.getBoundingClientRect()) || !hasLayout());
-    // A write inside a frame does not outline the elements it changed: the
-    // frame pulses once, so the change inside it shows clean.
-    const framed = this.frames.flatMap((f) => f.els);
+    // A write inside its own ask's frame does not outline the elements it
+    // changed: the frame pulses once, so the change inside it shows clean. A
+    // frame holds all of its ask's changes, so it can be large: a write of
+    // another ask inside it still gets its own outline.
+    const framed = this.frames.filter((f) => f.run === ask).flatMap((f) => f.els);
     const pulse = new Set<Element>();
     const els = found.filter((el) => {
       const around = framed.find((fr) => fr === el || fr.contains(el) || el.contains(fr));

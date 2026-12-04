@@ -860,9 +860,10 @@ export class Overlay {
         await frame();
         await frame();
         this.layer.draw();
-        if (this.layer.flash(e.marks) === 0) {
+        const ask = run ? this.askOf(run) : "";
+        if (this.layer.flash(e.marks, ask) === 0) {
           await sleep(250);
-          this.layer.flash(e.marks);
+          this.layer.flash(e.marks, ask);
         }
       })
       .catch(() => undefined);
