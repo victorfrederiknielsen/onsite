@@ -83,6 +83,7 @@ import { DockPill } from "./pill.ts";
 import { Question } from "./question.ts";
 import { type QuickSpot, quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
+import { settle } from "./settle.ts";
 import { held, lower } from "./space.ts";
 import { css, MOTION, reducedCss } from "./styles.ts";
 import { askTitleFor } from "./title.ts";
@@ -906,8 +907,10 @@ export class Overlay {
   /**
    * Draws the page for a look and posts the pictures. A hidden tab says so
    * and draws nothing. Before it draws, the updates in flight land, and
-   * React renders them. When the drawing fails, the tab does not answer:
-   * the core's wait ends the look.
+   * the app settles: no change in its DOM for SETTLE_QUIET_MS, or
+   * SETTLE_MAX_MS at most (settle.ts). So a page that still loads, or
+   * that React still renders, does not show half drawn. When the drawing
+   * fails, the tab does not answer: the core's wait ends the look.
    */
   private async answerLook(e: LookEvent) {
     if (document.visibilityState === "hidden") {
@@ -917,7 +920,7 @@ export class Overlay {
     if (this.updating > 0) {
       await Promise.race([new Promise<void>((ok) => this.updated.push(ok)), sleep(2000)]);
     }
-    await sleep(60);
+    await settle(this.host);
     await frame();
     await frame();
     let pictures: Awaited<ReturnType<typeof takeLook>>;

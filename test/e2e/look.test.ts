@@ -256,4 +256,50 @@ describe.skipIf(!chrome)("a look at the page (real Chrome, fake agent)", () => {
     }, `/__onsite/looks/${shot.file}`);
     for (const v of grey) expect(Math.abs(v! - 216)).toBeLessThan(30);
   });
+
+  it("waits for a page that still loads before it draws the start look", async () => {
+    // Test setup: a loading skeleton that changes every 50 ms for 800 ms, then shows its content in green.
+    await page.evaluate(() => {
+      document.querySelectorAll("iframe").forEach((f) => {
+        f.remove();
+      });
+      window.scrollTo(0, 0);
+      const box = document.createElement("div");
+      box.id = "skeleton";
+      box.style.cssText = "position:fixed;left:40px;top:120px;width:300px;height:200px;z-index:5;background:#ccc;";
+      document.body.append(box);
+      let n = 0;
+      const t = setInterval(() => {
+        n++;
+        box.textContent = `Loading ${n}`;
+        if (n === 16) {
+          clearInterval(t);
+          box.textContent = "";
+          box.style.background = "rgb(20, 160, 60)";
+        }
+      }, 50);
+    });
+    app.script({ steps: [] });
+    await route(page, "POST", "ask", { message: "Look while it loads", context });
+    await idle();
+    const s = await state();
+    const shot = s.entries.filter((e) => e.who === "person").at(-1)!.steps![0]!.shots![0]!;
+    const color = await page.evaluate(async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext("2d")!;
+      g.drawImage(img, 0, 0);
+      const [r, gr, b] = g.getImageData(190, 220, 1, 1).data;
+      return [r, gr, b];
+    }, `/__onsite/looks/${shot.file}`);
+    await page.evaluate(() => document.getElementById("skeleton")?.remove());
+    // The picture shows the loaded content, not the skeleton.
+    expect(Math.abs(color[0]! - 20)).toBeLessThan(40);
+    expect(Math.abs(color[1]! - 160)).toBeLessThan(40);
+    expect(Math.abs(color[2]! - 60)).toBeLessThan(40);
+  });
 });
