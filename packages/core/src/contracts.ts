@@ -665,7 +665,9 @@ export type LiveStep =
       chars: number;
     }
   | { type: "thinking"; tokens?: number }
-  | { type: "retrying"; attempt: number; max: number; status?: number };
+  | { type: "retrying"; attempt: number; max: number; status?: number }
+  /** One of Onsite's tools works, since `since` (ISO 8601). */
+  | { type: "tool"; tool: ToolName; path?: string; since: string };
 
 /** The reply so far of one working run. */
 export interface LiveReply {
@@ -1286,6 +1288,7 @@ export interface AgentAsk {
  *   "thinking".
  * - "thinking": the model thinks; `tokens` is the running estimate, when known.
  * - "retrying": a call to the Claude API failed; Claude Code tries again.
+ * - "tool": one of Onsite's tools starts; "idle" comes when it answers.
  * - "idle": the run does nothing now that the log does not show.
  * - "alive": the run got data from the model, or a tool call works. It
  *   comes at most every few seconds.
@@ -1295,6 +1298,7 @@ export type AgentEvent =
   | { type: "writing"; tool: "src_write" | "src_edit"; path?: string; take?: number; chars: number }
   | { type: "thinking"; tokens?: number }
   | { type: "retrying"; attempt: number; max: number; status?: number }
+  | { type: "tool"; tool: ToolName; path?: string }
   | { type: "idle" }
   | { type: "alive" };
 

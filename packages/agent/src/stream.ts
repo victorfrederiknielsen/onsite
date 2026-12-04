@@ -350,6 +350,8 @@ export class LastData {
     if (m.type === "assistant") return "a whole message";
     if (m.type === "user") return "a tool result";
     if (m.type === "system") return "a status message";
+    if (m.type === "tool_progress")
+      return `Claude Code waiting for the ${toolName(m.tool_name)} tool, ${Math.round(m.elapsed_time_seconds)} s into it`;
     if (m.type !== "stream_event") return m.type;
     const e = m.event;
     switch (e.type) {

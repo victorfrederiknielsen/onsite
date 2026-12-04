@@ -216,6 +216,23 @@ export function liveStepText(live: LiveReply | undefined, manyTakes: boolean, no
   const s = live?.step;
   if (s?.type === "thinking") return s.tokens ? `Thinking · ${tokenCount(s.tokens)} tokens` : "Thinking…";
   if (s?.type === "retrying") return `Claude is busy · trying again, ${s.attempt} of ${s.max}`;
+  if (s?.type === "tool") {
+    const file = s.path ? baseName(s.path) : "";
+    const what =
+      s.tool === "src_read"
+        ? `Reading ${file || "a file"}`
+        : s.tool === "src_list"
+          ? `Listing ${s.path || "the source folders"}`
+          : s.tool === "src_write" || s.tool === "src_edit"
+            ? `Saving ${file || "a file"}`
+            : s.tool === "take_note"
+              ? "Writing the take's note"
+              : s.tool === "skill_read"
+                ? "Reading a skill"
+                : "Looking at the page";
+    const ms = now - Date.parse(s.since);
+    return Number.isFinite(ms) && ms >= 5000 ? `${what} · ${clock(ms)}` : what;
+  }
   if (s?.type !== "writing") return "";
   const verb = s.tool === "src_edit" ? "Editing" : "Writing";
   const file = s.path ? baseName(s.path) : "a file";

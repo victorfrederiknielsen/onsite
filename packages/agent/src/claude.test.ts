@@ -16,7 +16,7 @@ import {
   type Tool,
   type Workspace,
 } from "@onsite/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createClaudeAgent, finalReply, maxCalls, maxTurns, type QueryFn } from "./claude.ts";
 import { InputFields, NowDoing } from "./stream.ts";
 import { createTools } from "./tools.ts";
@@ -388,6 +388,44 @@ describe("createClaudeAgent", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(inputs).toEqual([]);
     expect(answer).toMatchObject({ isError: true });
+  });
+
+  it("answers a tool call that hangs with an error after the limit, names it in the terminal, and goes on", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const events: AgentEvent[] = [];
+    const answers: unknown[] = [];
+    const tools = stubTools().map((t) => (t.name === "src_read" ? { ...t, call: () => never() } : t));
+    const { query } = stubQuery(async function* (_o, mcp) {
+      yield init();
+      const client = await mcp();
+      answers.push(await client.callTool({ name: "src_read", arguments: { path: "src/Labs.tsx" } }));
+      answers.push(await client.callTool({ name: "src_list", arguments: { path: "src" } }));
+      yield success();
+    });
+    try {
+      await createClaudeAgent({ query, toolLimitMs: 50 }).run(
+        ask,
+        context,
+        tools,
+        (e) => events.push(e),
+        new AbortController().signal,
+      );
+      expect(answers[0]).toMatchObject({ isError: true });
+      expect(JSON.stringify(answers[0])).toContain("did not answer");
+      // The next call runs: the run went on.
+      expect(answers[1]).not.toMatchObject({ isError: true });
+      expect(warn.mock.calls.flat().join(" ")).toContain("src_read tool did not answer");
+      expect(warn.mock.calls.flat().join(" ")).toContain("src/Labs.tsx");
+      // Each call shows as a live step while it works, and clears when it answers.
+      expect(events.filter((e) => e.type === "tool" || e.type === "idle")).toEqual([
+        { type: "tool", tool: "src_read", path: "src/Labs.tsx" },
+        { type: "idle" },
+        { type: "tool", tool: "src_list", path: "src" },
+        { type: "idle" },
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("fails when the session offers any other tool or MCP server", async () => {

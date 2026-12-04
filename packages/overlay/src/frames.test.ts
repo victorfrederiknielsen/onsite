@@ -159,6 +159,26 @@ describe("which asks show a frame", () => {
     expect(stepTag(read, false, live({ step: { type: "retrying", attempt: 3, max: 10, status: 529 } }), at)).toBe(
       "Claude is busy · trying again, 3 of 10",
     );
+    const since = (s: number) => new Date(at - s * 1000).toISOString();
+    expect(
+      stepTag(
+        read,
+        false,
+        live({ step: { type: "tool", tool: "src_read", path: "src/a/Labs.tsx", since: since(2) } }),
+        at,
+      ),
+    ).toBe("Reading Labs.tsx");
+    expect(
+      stepTag(
+        read,
+        false,
+        live({ step: { type: "tool", tool: "src_read", path: "src/a/Labs.tsx", since: since(40) } }),
+        at,
+      ),
+    ).toBe("Reading Labs.tsx · 0:40");
+    expect(stepTag(read, false, live({ step: { type: "tool", tool: "page_look", since: since(1) } }), at)).toBe(
+      "Looking at the page",
+    );
     // No data for 30 s or more: the run waits for Claude, whatever the last step was.
     const quiet = (s: number) => new Date(at - s * 1000).toISOString();
     expect(stepTag(read, false, live({ dataAt: quiet(29), step: { type: "thinking" } }), at)).toBe("Thinking…");
