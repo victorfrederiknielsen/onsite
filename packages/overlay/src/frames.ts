@@ -149,6 +149,7 @@ export function takeTags(ask: Entry, t: ThreadState, running: boolean, stopped: 
 export function stepTag(steps: StepView[] | undefined, manyTakes: boolean): string {
   const s = steps?.at(-1);
   if (!s) return "Working…";
+  if (s.tool === "page_look") return "Looking at the page";
   if (s.tool === "src_read") return `Reading ${baseName(s.path)}`;
   if (s.tool === "src_list") return `Looking through ${s.path || "the source folder"}`;
   return manyTakes && s.take ? `Writing take ${s.take} · ${baseName(s.path)}` : `Writing ${baseName(s.path)}`;

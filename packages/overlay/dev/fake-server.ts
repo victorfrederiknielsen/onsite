@@ -19,6 +19,7 @@ import type {
   ErrorBody,
   ExportRequest,
   ExportResponse,
+  LookRequest,
   NoteCard,
   OptionRequest,
   OptionResponse,
@@ -616,10 +617,17 @@ export class FakeOnsite {
       this.push();
       return { value: req.value, path: o.path };
     },
+    // The fake server asks for no look; it keeps each answer that comes.
+    "POST look": (req: LookRequest) => {
+      this.looks.push(req);
+      return {};
+    },
   };
 
   /** Each option move that the overlay sent, in order. */
   readonly moves: OptionRequest[] = [];
+  /** Each look answer that the overlay sent, in order. */
+  readonly looks: LookRequest[] = [];
   /** Each ask that the overlay sent: its message, count and base, in order. */
   readonly asks: Array<Pick<AskRequest, "message" | "count" | "base">> = [];
 

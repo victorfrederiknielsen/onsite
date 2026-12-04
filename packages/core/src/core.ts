@@ -9,6 +9,7 @@ import path from "node:path";
 import { writeAtomic } from "./atomic.ts";
 import type {
   AgentAsk,
+  AgentLook,
   AgentResult,
   AskRequest,
   AskResponse,
@@ -26,6 +27,7 @@ import type {
   InfoResponse,
   LogPayloads,
   LogType,
+  LookId,
   OnsiteCore,
   OptionResponse,
   PageContext,
@@ -36,13 +38,35 @@ import type {
   Tool,
   Workspace,
 } from "./contracts.ts";
-import { DEFAULT_RUNS_AT_ONCE, MAX_QUEUE, MAX_RUNNING, MAX_TAKES, TIME_PER_TAKE_MS } from "./contracts.ts";
+import {
+  DEFAULT_RUNS_AT_ONCE,
+  LOOK_WAIT_MS,
+  MAX_QUEUE,
+  MAX_RUNNING,
+  MAX_TAKES,
+  TIME_PER_TAKE_MS,
+} from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
 import { buildChanges, buildDiff } from "./export/changes.ts";
 import { changedLines, fileStat } from "./export/diff.ts";
 import { buildExport } from "./export/export.ts";
 import { askTitle, Fold, parseStamp, STOPPED_REASON, takeReady } from "./fold.ts";
 import { Log } from "./log.ts";
+import {
+  type CheckedLook,
+  checkLook,
+  HIDDEN,
+  LOOK_FILE,
+  LOOK_STOPPED,
+  type Looker,
+  lookImages,
+  lookText,
+  missedLook,
+  NO_ANSWER,
+  NO_PAGE,
+  type Showing,
+  saveLook,
+} from "./looks.ts";
 import { checkValue, stripMarks, writeOption } from "./options.ts";
 import { readPrefs, writePrefs } from "./prefs.ts";
 import { deletePreset, listPresets, savePreset } from "./presets.ts";
@@ -54,9 +78,19 @@ import { readOpt, TakeWorkspace, takeId } from "./workspace.ts";
 export interface CreateCoreOptions extends CoreOptions {
   /**
    * Builds the agent's tools over one run's workspace. The core also passes
-   * the reader of the run's turned-on skills, for the skill_read tool.
+   * the reader of the run's turned-on skills, for the skill_read tool, and
+   * the run's looker, for the page_look tool.
    */
-  makeTools: (ws: Workspace, skills?: SkillReader) => Tool[];
+  makeTools: (ws: Workspace, skills?: SkillReader, looker?: Looker) => Tool[];
+  /**
+   * How many pages can answer a look now: the plugin counts the dev
+   * server's WebSocket clients. With none, a look misses at once, and the
+   * run starts without a look. Unset: the core takes no look and the agent
+   * gets no page_look tool.
+   */
+  pages?: () => number;
+  /** For tests: how long a look waits for a page, in milliseconds. Default LOOK_WAIT_MS. */
+  lookWaitMs?: number;
   /** The @useonsite/vite version, for info(). Default "0.0.0". */
   version?: string;
   /** The plugin's `model` option, for info(). The plugin also gives it to the agent itself. */
@@ -105,6 +139,19 @@ interface Waiting {
    * run reads its files when it starts.
    */
   baseId?: TakeId;
+}
+
+/** A look that waits for a page to answer. */
+interface PendingLook {
+  run: RunId;
+  /** The stamps that the look asked the page to draw close up. */
+  stamps: string[];
+  /** The pages that could answer when the look went out. */
+  pages: number;
+  /** The tabs that answered that they are hidden. */
+  skips: number;
+  /** Ends the wait: with the checked pictures, or with why there are none. */
+  end(r: { look?: CheckedLook; missed?: string }): void;
 }
 
 /** A run that works now. */
@@ -211,6 +258,9 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   let shownCache: { seq: number; files: ReadonlyMap<string, string> } | undefined;
   /** The paths of each open take whose disk version is not the take's `before`. */
   let stale = new Map<TakeId, string[]>();
+  /** The looks that wait for a page to answer. */
+  const looking = new Map<LookId, PendingLook>();
+  const looksDir = path.join(onsiteDir, "looks");
 
   function emit(e: CoreEvent): void {
     for (const l of [...listeners]) {
@@ -285,7 +335,14 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   function newId(prefix: string): string {
     for (;;) {
       const id = prefix + randomBytes(4).toString("hex");
-      if (!fold.ask(id) && !fold.change(id) && !fold.commentView(id) && !fold.unfinished().some((c) => c.id === id)) {
+      if (
+        !fold.ask(id) &&
+        !fold.change(id) &&
+        !fold.commentView(id) &&
+        !fold.unfinished().some((c) => c.id === id) &&
+        !fold.look(id) &&
+        !looking.has(id)
+      ) {
         return id;
       }
     }
@@ -524,6 +581,86 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     return { change: p.id, files: p.files.map(fileStat) };
   }
 
+  // ─── Looks ──────────────────────────────────────────────────────────
+
+  /** Which take of a run's ask the page shows now. Each ask shows one of its takes. */
+  function showingOf(a: Active): Showing {
+    const t = fold.shownOf(a.ask);
+    const v = t ? fold.take(t)?.view : undefined;
+    return v ? { take: v.no, version: v.version } : { original: true };
+  }
+
+  /**
+   * Asks the page for a look and waits for the first tab that answers, at
+   * most LOOK_WAIT_MS. It saves the pictures and logs `looked`. A look of
+   * the run's start with no page open gives undefined and logs nothing;
+   * every other look that gets no picture logs why and gives the agent a
+   * text that says so. It never fails the run.
+   */
+  async function takeLook(a: Active, by: "start" | "tool", signal: AbortSignal): Promise<AgentLook | undefined> {
+    const id = newId("l");
+    const pages = Math.max(0, Math.floor(opts.pages?.() ?? 0));
+    const logMissed = (missed: string) => {
+      if (!a.ended && !closed)
+        append("looked", { run: a.run, look: id, by, shots: [], take: fold.shownOf(a.ask), missed });
+    };
+    if (pages === 0) {
+      if (by === "start") return undefined;
+      logMissed(NO_PAGE);
+      return missedLook(id, NO_PAGE, showingOf(a));
+    }
+    const stamps = (fold.ask(a.run)?.context.selection ?? [])
+      .map((s) => s.src)
+      .filter((s): s is string => typeof s === "string" && s !== "");
+    const got = await new Promise<{ look?: CheckedLook; missed?: string }>((resolve) => {
+      let timer: NodeJS.Timeout | undefined;
+      const onAbort = () => end({ missed: LOOK_STOPPED });
+      const end = (r: { look?: CheckedLook; missed?: string }) => {
+        if (!looking.has(id)) return;
+        looking.delete(id);
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        resolve(r);
+      };
+      looking.set(id, { run: a.run, stamps, pages, skips: 0, end });
+      timer = setTimeout(() => end({ missed: NO_ANSWER }), opts.lookWaitMs ?? LOOK_WAIT_MS);
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+      if (looking.has(id)) emit({ type: "look", id, run: a.run, stamps });
+    });
+    const showing = showingOf(a);
+    if (!got.look) {
+      const why = got.missed ?? NO_ANSWER;
+      if (why !== LOOK_STOPPED) logMissed(why);
+      return missedLook(id, why, showing);
+    }
+    let shots: LogPayloads["looked"]["shots"];
+    try {
+      shots = await saveLook(looksDir, id, got.look);
+    } catch (e) {
+      const why = `Onsite could not save the pictures: ${(e as Error).message}.`;
+      logMissed(why);
+      return missedLook(id, why, showing);
+    }
+    if (a.ended || closed) return missedLook(id, LOOK_STOPPED, showing);
+    const p: LogPayloads["looked"] = { run: a.run, look: id, by, shots, take: fold.shownOf(a.ask) };
+    if (got.look.viewport) p.viewport = got.look.viewport;
+    if (got.look.notDrawn.length > 0) p.notDrawn = got.look.notDrawn;
+    append("looked", p);
+    return { id, text: lookText(got.look, showing), images: lookImages(got.look) };
+  }
+
+  /** The looker of a run, for the page_look tool: one look per call, while the run works. */
+  function lookerOf(a: Active): Looker {
+    return {
+      async look(signal) {
+        if (a.ended) return { text: "This run has ended.", isError: true };
+        const l = (await takeLook(a, "tool", signal))!;
+        return l.images.length > 0 ? { text: l.text, images: l.images } : { text: l.text };
+      },
+    };
+  }
+
   // ─── Runs ───────────────────────────────────────────────────────────
 
   function startRun(
@@ -624,13 +761,18 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         if (baseView.card) ask.baseCard = baseView.card;
         if (baseView.options?.length) ask.baseOptions = baseView.options.map((o) => ({ ...o }));
       }
-      const tools: Tool[] = opts.makeTools(ws, skillReader(skills));
+      // page_look only when the core can reach pages: the plugin tells it how many listen.
+      const tools: Tool[] = opts.makeTools(ws, skillReader(skills), opts.pages ? lookerOf(a) : undefined);
       // Each take the ask wants adds TIME_PER_TAKE_MS to the run's limit.
       const limit = opts.runTimeoutMs ?? count * TIME_PER_TAKE_MS;
       timer = setTimeout(() => {
         a.timedOut = limit;
         a.ctrl.abort();
       }, limit);
+      // The agent sees the page before its first step. With no page open,
+      // the run starts at once, without a look.
+      const look = await takeLook(a, "start", a.ctrl.signal);
+      if (look) ask.look = look;
       // The agent sends the reply so far on every token. The core holds the
       // newest text and sends it at most once per TEXT_EVERY_MS.
       const sendText = () => {
@@ -674,6 +816,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   function finish(a: Active, o: { res?: AgentResult; err?: unknown; late?: boolean }): void {
     a.ended = true;
     clearTimeout(a.textTimer);
+    // A look of the run that still waits ends with the run.
+    for (const l of [...looking.values()]) if (l.run === a.run) l.end({ missed: LOOK_STOPPED });
     a.ws?.close();
     const takes = a.ws?.takes() ?? [];
     const ids = takes.map((t) => t.id);
@@ -1209,8 +1353,28 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       });
     },
 
+    async look(req) {
+      if (!isObject(req) || typeof req.id !== "string") bad("a look needs its id");
+      const l = looking.get(req.id);
+      if (!l) throw new OnsiteError("not_found", "no look waits with this id; another tab may have answered first");
+      if (req.skipped !== undefined) {
+        // A hidden tab draws nothing. When every page is hidden, the look ends now.
+        l.skips++;
+        if (l.skips >= l.pages) l.end({ missed: HIDDEN });
+        return;
+      }
+      // A bad answer throws to its tab; the look waits on for another one.
+      l.end({ look: checkLook(req, l.stamps) });
+    },
+
+    lookFile(file) {
+      if (typeof file !== "string" || !LOOK_FILE.test(file) || !fold.look(file.slice(0, 9))) return null;
+      return path.join(looksDir, file);
+    },
+
     async close() {
       if (closed) return;
+      for (const l of [...looking.values()]) l.end({ missed: LOOK_STOPPED });
       // The asks that wait never start: the log says why.
       for (const w of waiting.splice(0)) append("failed", { id: w.run, reason: CLOSED_REASON });
       const runs = workingRuns();

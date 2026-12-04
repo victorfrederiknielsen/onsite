@@ -48,7 +48,13 @@ export function copyApp(): string {
 }
 
 export async function startApp(
-  opts: { https?: boolean; plugins?: unknown[]; prepare?: (root: string) => void; runsAtOnce?: number } = {},
+  opts: {
+    https?: boolean;
+    plugins?: unknown[];
+    prepare?: (root: string) => void;
+    runsAtOnce?: number;
+    looks?: boolean;
+  } = {},
 ): Promise<App> {
   const root = copyApp();
   // Changes the copy before the server starts, such as to add a package to its node_modules.
@@ -60,7 +66,10 @@ export async function startApp(
   }
   let next: Script = { steps: [] };
   const agent = new FakeAgent(() => next);
-  const core = await createCore({ root, agent, makeTools: createTools });
+  // With looks, the core asks the open pages for pictures, as the plugin's own core does.
+  let live: ViteDevServer | undefined;
+  const pages = () => live?.ws.clients.size ?? 0;
+  const core = await createCore({ root, agent, makeTools: createTools, ...(opts.looks ? { pages } : {}) });
   const server = await createServer({
     root,
     configFile: false,
@@ -69,6 +78,7 @@ export async function startApp(
     plugins: [createPlugin({}, { core: () => core }), react(), ...(opts.plugins ?? [])] as never,
     server: { host: "127.0.0.1", port: 0, strictPort: false },
   });
+  live = server;
   await server.listen();
   const port = (server.httpServer!.address() as AddressInfo).port;
   return {

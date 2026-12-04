@@ -26,6 +26,7 @@ const TYPES: ReadonlySet<string> = new Set<LogType>([
   "shown",
   "comment",
   "resolved",
+  "looked",
 ]);
 
 function isEvent(v: unknown): v is LogEvent {

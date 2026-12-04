@@ -196,6 +196,8 @@ export class Fold {
    * original (see showing()).
    */
   private rawShown = new Map<RunId, TakeId>();
+  /** The IDs of the looks in the log. */
+  private looks = new Set<string>();
   /** Every ask by its id, in the order the asks started. */
   private askInfo = new Map<RunId, AskInfo>();
   /** The ask of each run. */
@@ -264,7 +266,25 @@ export class Fold {
         if (i !== undefined) this.comments[i]!.resolved = e.payload.resolved;
         break;
       }
+      case "looked":
+        this.looked(e.payload);
+        this.touch(this.askOfRun(e.payload.run));
+        break;
     }
+  }
+
+  /** A look of a run: a step with its pictures. It changes no take. */
+  private looked(p: LogPayloads["looked"]): void {
+    if (typeof p.look !== "string") return;
+    this.looks.add(p.look);
+    const s: StepView = { tool: "page_look", path: "", look: p.look, shots: (p.shots ?? []).map((x) => ({ ...x })) };
+    if (p.missed) s.missed = p.missed;
+    this.step(p.run, s);
+  }
+
+  /** True when the log has a look with this ID. */
+  look(id: string): boolean {
+    return this.looks.has(id);
   }
 
   /** Notes that the ask had news: its seq is the event's now. */

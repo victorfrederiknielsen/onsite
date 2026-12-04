@@ -8,16 +8,19 @@
 //   `resolveId`) and switches takes in one HMR round;
 // - adds the overlay to the page.
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type CoreEvent,
   type FlashEvent,
+  LOOK_FILES_PATH,
   type Marks,
   type OnsiteCore,
+  OnsiteError,
   type OnsiteOptions,
   OVERLAY_PATH,
   ROUTE_PREFIX,
@@ -28,6 +31,7 @@ import type { EnvironmentModuleNode, Plugin, ViteDevServer } from "vite";
 import { altMarks } from "./alt.ts";
 import { type CoreInput, makeCore } from "./core.ts";
 import { marksOf } from "./marks.ts";
+import { sameOrigin } from "./origin.ts";
 import { type Handlers, sendError, serveRoute } from "./routes.ts";
 import { stamp } from "./stamp.ts";
 import { inFolders, Shown, toFiles } from "./takes.ts";
@@ -429,6 +433,13 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
       else if (e.type === "shown") onShown(e);
       else if (e.type === "writing") onWriting(e);
       else if (e.type === "written") onWritten(e);
+      // After the HMR updates before it, so the page draws the newest writes.
+      else if (e.type === "look") {
+        const look = { id: e.id, run: e.run, stamps: e.stamps };
+        enqueue(async () => {
+          server?.ws.send("onsite:look", look);
+        });
+      }
     } catch (err) {
       log(`the ${e.type} event failed`, err);
     }
@@ -445,7 +456,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
         // The old core never started.
       }
     }
-    const input: CoreInput = { root, src: rels, model: opts.model };
+    const input: CoreInput = { root, src: rels, model: opts.model, pages };
     const c = await (internal.core ?? makeCore)(input);
     core = c;
     c.on(onEvent);
@@ -453,6 +464,39 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
     // so a restart of the dev server shows the same takes.
     serveShown(c.state().showing);
     return c;
+  };
+
+  /**
+   * How many pages can answer a look: the open WebSocket clients of the
+   * dev server. When the server does not tell, one may.
+   */
+  const pages = () => {
+    const clients = (server?.ws as { clients?: Set<unknown> } | undefined)?.clients;
+    return clients ? clients.size : server ? 1 : 0;
+  };
+
+  /**
+   * Serves a look's picture from `.onsite/looks/`: a GET from the page's
+   * own origin, as every route, of a file that a look in the log has.
+   */
+  const serveLookFile = async (req: IncomingMessage, res: ServerResponse, name: string) => {
+    try {
+      if (!sameOrigin(req)) throw new OnsiteError("bad_origin", "Only the dev server's own page may call Onsite.");
+      if (req.method !== "GET" && req.method !== "HEAD") throw new OnsiteError("not_found", "No such route.");
+      const file = (await need()).lookFile(name);
+      if (!file || !isFile(file)) throw new OnsiteError("not_found", "No such picture.");
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "image/jpeg");
+      res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Length", String(statSync(file).size));
+      if (req.method === "HEAD") return void res.end();
+      createReadStream(file)
+        .on("error", (e) => sendError(res, e))
+        .pipe(res);
+    } catch (e) {
+      sendError(res, e);
+    }
   };
 
   /** Waits for the core. Rejects when it failed to start. */
@@ -551,6 +595,12 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
       }),
     // The person moved an option in a take's card: the core rewrites the value, HMR shows it.
     "POST option": (r) => withCore((c) => c.setOption(r)),
+    // The overlay's pictures for a look; the first tab that answers wins.
+    "POST look": (r) =>
+      withCore(async (c) => {
+        await c.look(r);
+        return {};
+      }),
   };
 
   // ─── The plugin ───────────────────────────────────────────────────────
@@ -615,6 +665,10 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
             },
             (e) => sendError(res, e),
           );
+          return;
+        }
+        if (path.startsWith(LOOK_FILES_PATH)) {
+          void serveLookFile(req, res, path.slice(LOOK_FILES_PATH.length));
           return;
         }
         void serveRoute(req, res, path, url.searchParams, handlers, need);
