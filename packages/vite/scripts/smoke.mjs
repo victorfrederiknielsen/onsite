@@ -7,7 +7,8 @@
 // - the overlay script is served,
 // - the app's JSX carries the source stamps,
 // - a route under /__onsite/ answers.
-// It needs no network and no model. Run it before a publish.
+// It needs no model. It installs from the npm cache only, and uses the
+// network only for a package that the cache misses. Run it before a publish.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,7 +19,17 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const pkgDir = fileURLToPath(new URL("..", import.meta.url));
 const repo = path.resolve(pkgDir, "../..");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+// The exact version that the repository has installed, so its tarball is in
+// the npm cache. A range such as "^8.4.0" lets an offline install pick a newer
+// version that npm knows of but never downloaded, and fail.
 const version = (file, name) => {
+  for (const dir of [path.dirname(path.join(repo, file)), repo]) {
+    try {
+      return JSON.parse(readFileSync(path.join(dir, "node_modules", name, "package.json"), "utf8")).version;
+    } catch {
+      // Not installed in this folder: try the next.
+    }
+  }
   const p = JSON.parse(readFileSync(path.join(repo, file), "utf8"));
   return p.dependencies?.[name] ?? p.devDependencies?.[name];
 };
@@ -68,10 +79,19 @@ try {
     'import { createRoot } from "react-dom/client";\ncreateRoot(document.getElementById("root")).render(<h1>Smoke test</h1>);\n',
   );
 
-  execFileSync(npm, ["install", "--offline", "--no-audit", "--no-fund", "--loglevel=error"], {
-    cwd: app,
-    stdio: "inherit",
-  });
+  try {
+    execFileSync(npm, ["install", "--offline", "--no-audit", "--no-fund", "--loglevel=silent"], {
+      cwd: app,
+      stdio: "inherit",
+    });
+  } catch {
+    // The plugin's own dependencies are ranges: the cache may miss the newest match.
+    console.log("Onsite: the npm cache misses a package; installing with the network for what it misses.");
+    execFileSync(npm, ["install", "--prefer-offline", "--no-audit", "--no-fund", "--loglevel=error"], {
+      cwd: app,
+      stdio: "inherit",
+    });
+  }
 
   const vite = await import(pathToFileURL(path.join(app, "node_modules/vite/dist/node/index.js")).href);
   server = await vite.createServer({ root: app, logLevel: "error", server: { port: 0, host: "127.0.0.1" } });
