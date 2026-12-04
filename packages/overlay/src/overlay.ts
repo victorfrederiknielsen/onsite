@@ -80,7 +80,7 @@ import { LogoMotion, motionFrom, workingFrom } from "./logo.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
 import { DockPill } from "./pill.ts";
 import { Question } from "./question.ts";
-import { quickSpot, quickWidth } from "./quick.ts";
+import { type QuickSpot, quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
 import { held, lower } from "./space.ts";
 import { css, MOTION, reducedCss } from "./styles.ts";
@@ -353,6 +353,8 @@ export class Overlay {
   private nextPin = 1;
   /** The quick chat hid while its text had the focus: the focus comes back with it (T-033). */
   private quickRefocus = false;
+  /** The side of its element that the quick chat opened on: it keeps that side while it fits (T-044). */
+  private quickSide: { el: Element; side: QuickSpot["side"] } | null = null;
   private tipTimer = 0;
   private resizeTimer = 0;
   /** While a resize has not rested: the anchor that the target check will choose then (T-042). */
@@ -994,13 +996,17 @@ export class Overlay {
       h: card.offsetHeight || 80,
       tab: tab ? { w: tab.offsetWidth, h: tab.offsetHeight } : undefined,
     };
-    // The quick chat and the card of a take's note keep off each other (T-042, B2-6).
-    const cardBox = this.layer.cardBox();
-    const spot = quickSpot(frame, size, v, cardBox ? [cardBox] : []);
+    // The card of a take's note and the bars go first; the quick chat keeps off them as placed now (T-044).
+    const room = this.layer.quickRoom();
+    // It keeps the side it opened on beside this element while that side fits (T-044, B3-3).
+    const kept = this.quickSide && this.quickSide.el === el ? this.quickSide.side : undefined;
+    const spot = quickSpot(frame, size, v, room(0), kept);
+    if (!kept && el) this.quickSide = { el, side: spot.side };
     // Held at the viewport's edge, it is fixed, so a scroll does not move it (space.ts, T-040).
-    // The card of a take's note moves with the page too, unless it is fixed.
-    const cardAt = (dy: number) => (cardBox ? [this.layer.cardFixed() ? cardBox : lower(cardBox, dy)] : []);
-    card.style.position = held(spot.top, (dy) => quickSpot(lower(frame, dy), size, v, cardAt(dy)).top) ? "fixed" : "";
+    // The card and the bars move with the page too, unless they are fixed.
+    card.style.position = held(spot.top, (dy) => quickSpot(lower(frame, dy), size, v, room(dy), kept).top)
+      ? "fixed"
+      : "";
     card.style.left = `${spot.left}px`;
     card.style.top = `${spot.top}px`;
     card.style.setProperty("--tab-x", `${spot.tabX}px`);
@@ -1606,14 +1612,6 @@ export class Overlay {
     if (!panel) return null;
     const v = viewport();
     return besideRect(at, v, PANEL_W, at === this.anchor ? panel.offsetHeight : panelHeight(at, v));
-  }
-
-  /** The quick chat's box while it shows, or null (T-042). */
-  private quickNow(): Box | null {
-    const card = this.quickBox.firstElementChild as HTMLElement | null;
-    if (!card || card.style.visibility === "hidden") return null;
-    const r = card.getBoundingClientRect();
-    return r.width > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
   }
 
   /** Back to the saved anchor when the panel closes or the targets clear. */
@@ -2516,7 +2514,7 @@ export class Overlay {
       altMarks: this.altMarks,
       altMenu: this.altMenu,
       avoid: this.panelBox(this.resizeAnchor ?? this.anchor),
-      quick: this.quickNow(),
+      dock: dockBox(this.resizeAnchor ?? this.anchor, viewport()),
       frames,
       barRun: barRun(frames, this.chosenBar),
       frameMarks: this.frameMarks,
@@ -2697,6 +2695,7 @@ export class Overlay {
     if (!this.quick) {
       this.quickWas = false;
       this.quickRefocus = false;
+      this.quickSide = null;
       if (this.quickBox.firstChild) this.quickBox.replaceChildren();
       return;
     }
