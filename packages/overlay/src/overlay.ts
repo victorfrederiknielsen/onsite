@@ -719,6 +719,7 @@ export class Overlay {
         this.resizeAnchor = next;
         this.layer.position();
       }
+      this.placePill();
       this.recheckScheme();
     });
     // A CSS transition or keyframe animation moves elements with no change to the DOM: the layer follows it (T-033, T-041).
@@ -1654,8 +1655,7 @@ export class Overlay {
     beside(panel, PANEL_W);
     // One height for every view: the header stays in place while the thread grows or the view changes (T-035).
     if (panel) panel.style.height = `${panelHeight(a, v)}px`;
-    // The toast's pill grows along the dock's row and stops at the open panel's edge (T-037).
-    if (this.pill.shows) this.pill.place(a, v, panel ? this.panelBox() : null);
+    // The toast's pill lays out after the page layer, in placePill (T-045).
     beside(this.tipEl, TIP_W, TIP_GAP);
     if (this.menu.open) {
       // With the panel open, the menu opens over it, under its ⋯ button, and the panel stays open (T-035).
@@ -1672,6 +1672,30 @@ export class Overlay {
       }
     }
     this.question.place();
+  }
+
+  /**
+   * Lays the toast's pill out at the dock. It grows along the dock's row and
+   * stops at the open panel's edge (T-037). Where it can, it keeps off the
+   * card of a take's note, the quick chat and the selected elements
+   * (T-045). It reads their boxes as they show now, so it lays out after
+   * the page layer has drawn or moved.
+   */
+  private placePill() {
+    if (!this.pill.shows) return;
+    const parts: Box[] = [];
+    const card = this.layer.cardBox();
+    if (card) parts.push(card);
+    const quick = this.quickNow();
+    if (quick) parts.push(quick);
+    // A selection's outline lies 4 px out from its element, and its number 11 px further out at the top-left corner (layer.ts).
+    for (const el of this.pins) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 || r.height > 0)
+        parts.push({ left: r.left - 15, top: r.top - 15, width: r.width + 19, height: r.height + 19 });
+    }
+    const panel = this.mover.querySelector(".panel") ? this.panelBox() : null;
+    this.pill.place(this.anchor, viewport(), panel, parts);
   }
 
   /**
@@ -2529,6 +2553,7 @@ export class Overlay {
     if (this.pill.shows) this.setTip(false);
     this.place();
     this.layer.draw();
+    this.placePill();
     // A new logo takes the brackets' place at once, not one frame later.
     this.logo.paint();
     this.goBack();

@@ -17,10 +17,12 @@ import {
   overPanel,
   PANEL_H,
   PANEL_W,
+  PILL_GAP,
   type PillBox,
   panelHeight,
   pillBox,
   pillSide,
+  pillSides,
   TIP_GAP,
   TIP_W,
 } from "./dock.ts";
@@ -257,5 +259,65 @@ describe("the toast's pill (T-037)", () => {
     expect(pillBox("bottom-left", v, 5000, DOCK, beside)).toMatchObject({ left: EDGE, width: 600 - EDGE });
     // A panel that reaches the dock leaves the pill the dock's size.
     expect(pillBox("bottom-right", v, 5000, DOCK, { ...beside, width: 1240 - 600 }).width).toBe(DOCK);
+  });
+});
+
+describe("the toast's pill keeps off other parts (T-045)", () => {
+  const v = { w: 1280, h: 800 };
+
+  it("can grow either way from a centre dock, and one way from a dock at the side", () => {
+    const sides = Object.fromEntries(ANCHORS.map((a) => [a, pillSides(a)]));
+    expect(sides).toEqual({
+      "top-left": ["right"],
+      "top-center": ["right", "left"],
+      "top-right": ["left"],
+      "bottom-left": ["right"],
+      "bottom-center": ["right", "left"],
+      "bottom-right": ["left"],
+    });
+    // Grown to the left, a centre pill keeps the dock's right edge.
+    const dock = dockBox("bottom-center", v);
+    expect(pillBox("bottom-center", v, 300, DOCK, null, "left")).toMatchObject({
+      side: "left",
+      left: dock.left + DOCK - 300,
+      width: 300,
+    });
+    expect(pillBox("bottom-center", v, 5000, DOCK, null, "left").left).toBe(EDGE);
+  });
+
+  it("stops short of a part on its row and its side", () => {
+    const dock = dockBox("bottom-right", v);
+    // The card's lower part lies on the dock's row, to the left of the dock.
+    const card = { left: 525, top: 238, width: 320, height: dock.top + 39 - 238 };
+    const b = pillBox("bottom-right", v, 5000, DOCK, null, "left", [card]);
+    expect(b.left).toBe(card.left + card.width + PILL_GAP);
+    expect(b.left + b.width).toBe(dock.left + DOCK);
+    expect(overlap(b, card)).toBe(0);
+    // A part narrower than the gap away from the pill's row, or on the far side of the dock, does not stop it.
+    const above = { ...card, height: dock.top - PILL_GAP - 238 };
+    expect(pillBox("bottom-right", v, 5000, DOCK, null, "left", [above]).width).toBe(v.w - 2 * EDGE);
+    const right = { left: 300, top: dock.top, width: 100, height: 40 };
+    expect(pillBox("bottom-left", v, 5000, DOCK, null, "right", [{ ...right, left: 0, width: 20 }]).width).toBe(
+      v.w - 2 * EDGE,
+    );
+    // The nearest part on the side stops it.
+    const near = pillBox("bottom-left", v, 5000, DOCK, null, "right", [right, { ...right, left: 200 }]);
+    expect(near).toMatchObject({ left: EDGE, width: 200 - PILL_GAP - EDGE });
+  });
+
+  it("stops a taller pill at a part that a one-line pill misses", () => {
+    const dock = dockBox("top-left", v);
+    // The quick chat starts 6 px under the one-line pill's row and the gap: a two-line pill meets it.
+    const quick = { left: 298, top: dock.top + DOCK + PILL_GAP + 6, width: 360, height: 44 };
+    expect(pillBox("top-left", v, 5000, DOCK, null, "right", [quick]).width).toBe(v.w - 2 * EDGE);
+    expect(pillBox("top-left", v, 5000, 72, null, "right", [quick]).width).toBe(298 - PILL_GAP - EDGE);
+  });
+
+  it("is the dock's size when a part reaches the dock", () => {
+    for (const a of ANCHORS) {
+      const dock = dockBox(a, v);
+      const under = { left: dock.left - 10, top: dock.top, width: DOCK + 20, height: DOCK };
+      for (const side of pillSides(a)) expect(pillBox(a, v, 5000, DOCK, null, side, [under]).width, a).toBe(DOCK);
+    }
   });
 });
