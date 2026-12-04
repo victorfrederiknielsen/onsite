@@ -649,7 +649,9 @@ export interface AskView {
  * What a working run does now, between two logged steps. In memory only.
  * - "writing": the model streams the input of a src_write or src_edit
  *   call. The call is logged when it lands.
- * - "thinking": the model streams a thinking block.
+ * - "thinking": the model thinks. `tokens` is Claude Code's running estimate of
+ *   the thinking tokens, when it sends one.
+ * - "retrying": a call to the Claude API failed, and Claude Code tries again.
  */
 export type LiveStep =
   | {
@@ -662,7 +664,10 @@ export type LiveStep =
       /** The characters of the call's input so far. */
       chars: number;
     }
-  | { type: "thinking" };
+  | { type: "thinking"; tokens?: number }
+  | { type: "retrying"; attempt: number; max: number; status?: number }
+  /** One of Onsite's tools works, since `since` (ISO 8601). */
+  | { type: "tool"; tool: ToolName; path?: string; since: string };
 
 /** The reply so far of one working run. */
 export interface LiveReply {
@@ -1281,7 +1286,9 @@ export interface AgentAsk {
  *   call. `take` is the call's take input (1 to the ask's count), once the
  *   input names it. It holds until the call lands, or until "idle" or
  *   "thinking".
- * - "thinking": the model streams a thinking block.
+ * - "thinking": the model thinks; `tokens` is the running estimate, when known.
+ * - "retrying": a call to the Claude API failed; Claude Code tries again.
+ * - "tool": one of Onsite's tools starts; "idle" comes when it answers.
  * - "idle": the run does nothing now that the log does not show.
  * - "alive": the run got data from the model, or a tool call works. It
  *   comes at most every few seconds.
@@ -1289,7 +1296,9 @@ export interface AgentAsk {
 export type AgentEvent =
   | { type: "text"; text: string }
   | { type: "writing"; tool: "src_write" | "src_edit"; path?: string; take?: number; chars: number }
-  | { type: "thinking" }
+  | { type: "thinking"; tokens?: number }
+  | { type: "retrying"; attempt: number; max: number; status?: number }
+  | { type: "tool"; tool: ToolName; path?: string }
   | { type: "idle" }
   | { type: "alive" };
 

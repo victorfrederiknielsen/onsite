@@ -31,6 +31,7 @@ import {
   type PageContext,
   TIME_PER_TAKE_MS,
   type Tool,
+  type ToolName,
   type ToolResult,
   type Usage,
 } from "@onsite/core";
@@ -50,6 +51,13 @@ export const maxTurns = (count: number) => maxCalls(count) + 5;
 
 /** The longest a run waits for data from Claude, while no tool call works, before it fails. */
 export const QUIET_LIMIT_MS = 3 * 60_000;
+
+/** The longest an Onsite tool call may take before the agent gets an error and goes on. Every tool answers in well under this. */
+export const TOOL_LIMIT_MS = 60_000;
+/** The same for page_look, which waits for a page itself (LOOK_WAIT_MS) and for it to settle. */
+export const LOOK_TOOL_LIMIT_MS = 45_000;
+/** A tool call that takes this long or more is written to the dev server's terminal, with its input. */
+const SLOW_TOOL_MS = 10_000;
 
 /** How often the agent tells the core that the run is alive ("alive" events), at most. */
 export const ALIVE_EVERY_MS = 5000;
@@ -74,6 +82,8 @@ export interface ClaudeAgentOptions {
    * works, in milliseconds. Then the run fails. Default: QUIET_LIMIT_MS.
    */
   quietMs?: number;
+  /** For tests: the time limit of every tool call, in milliseconds. Default: TOOL_LIMIT_MS, and LOOK_TOOL_LIMIT_MS for page_look. */
+  toolLimitMs?: number;
   /** For tests: how often an "alive" event goes out, at most, in milliseconds. Default: ALIVE_EVERY_MS. */
   aliveEveryMs?: number;
   /**
@@ -164,7 +174,7 @@ async function runQuery(
   // Exactly the tools of this run: the SDK allows them, and the init check refuses any other.
   const allowed = tools.map((t) => sdkToolName(t.name));
   const look = tools.some((t) => t.name === "page_look");
-  const served = serveTools(tools, ac.signal, maxCalls(ask.count), last);
+  const served = serveTools(tools, ac.signal, maxCalls(ask.count), last, onEvent, opts.toolLimitMs);
   const options = sdkOptions(opts, ask, served, allowed, ac, look);
   const q = (opts.query ?? (sdkQuery as QueryFn))({ prompt: firstMessage(ask, context), options });
   const it = q[Symbol.asyncIterator]();
@@ -191,6 +201,8 @@ async function runQuery(
           failure = new Error(`The agent session offered tools that Onsite does not allow: ${extra.join(", ")}.`);
           break;
         }
+      } else if (msg.type === "system" && (msg.subtype === "thinking_tokens" || msg.subtype === "api_retry")) {
+        doing.system(msg as unknown as { subtype: string } & Record<string, unknown>);
       } else if (msg.type === "stream_event" && msg.parent_tool_use_id === null) {
         reply.stream(msg.event);
         tokens.stream(msg.event);
@@ -308,6 +320,9 @@ function sdkOptions(
     agents: {},
     hooks: {},
     includePartialMessages: true,
+    // Thinking streams as a summary. With the thinking left out, a long think sends nothing but pings,
+    // and the run shows its last step for minutes, as if it hung.
+    thinking: { type: "adaptive", display: "summarized" },
     persistSession: false,
     // The prompt holds text the developer did not type: no @file expansion, no slash commands.
     verbatimPrompts: true,
@@ -328,7 +343,14 @@ function withLine(e: Error, line: string): Error {
  * never race. After `most` calls, or after Stop, a call answers an error.
  * `last` knows while a call works, so the stall check waits for it.
  */
-function serveTools(tools: Tool[], signal: AbortSignal, most: number, last: LastData): SdkMcpToolDefinition[] {
+function serveTools(
+  tools: Tool[],
+  signal: AbortSignal,
+  most: number,
+  last: LastData,
+  onEvent: (e: AgentEvent) => void,
+  toolLimitMs?: number,
+): SdkMcpToolDefinition[] {
   let calls = 0;
   let queue: Promise<unknown> = Promise.resolve();
   const one = async (t: Tool, args: unknown) => {
@@ -337,10 +359,31 @@ function serveTools(tools: Tool[], signal: AbortSignal, most: number, last: Last
     if (calls > most) {
       return result({ text: `This run has used its ${most} tool calls. Stop and reply.`, isError: true });
     }
+    const started = Date.now();
+    const input = inputLine(args);
+    const limit = toolLimitMs ?? (t.name === "page_look" ? LOOK_TOOL_LIMIT_MS : TOOL_LIMIT_MS);
+    let timer: NodeJS.Timeout | undefined;
+    // A tool that never answers would hold the run for good: after the limit, the agent gets an error and goes on.
+    const late = new Promise<ToolResult>((ok) => {
+      timer = setTimeout(() => {
+        console.warn(`Onsite: the ${t.name} tool did not answer in ${duration(limit)} (${input}). The run goes on.`);
+        ok({
+          text: `The ${t.name} tool did not answer in ${duration(limit)}, so Onsite stopped waiting. Go on without it.`,
+          isError: true,
+        });
+      }, limit);
+    });
+    onEvent({ type: "tool", tool: t.name as ToolName, ...pathOf(args) });
     try {
-      return result(await t.call(args, signal));
+      return result(await Promise.race([t.call(args, signal), late]));
     } catch (e) {
       return result({ text: `The tool failed: ${e instanceof Error ? e.message : String(e)}`, isError: true });
+    } finally {
+      clearTimeout(timer);
+      const ms = Date.now() - started;
+      if (ms >= SLOW_TOOL_MS && ms < limit)
+        console.warn(`Onsite: the ${t.name} tool took ${Math.round(ms / 1000)} s (${input}).`);
+      onEvent({ type: "idle" });
     }
   };
   return tools.map((t) => ({
@@ -355,6 +398,19 @@ function serveTools(tools: Tool[], signal: AbortSignal, most: number, last: Last
       return run.finally(() => last.toolEnd());
     },
   }));
+}
+
+/** A tool call's input in short, for the terminal: its path, else its keys. */
+function inputLine(args: unknown): string {
+  const a = (args ?? {}) as Record<string, unknown>;
+  const path = typeof a.path === "string" ? a.path : typeof a.name === "string" ? a.name : "";
+  return path ? `input: ${path}` : `input keys: ${Object.keys(a).join(", ") || "none"}`;
+}
+
+/** The path of a tool call, for its live step, when it names one. */
+function pathOf(args: unknown): { path?: string } {
+  const p = (args as { path?: unknown } | null)?.path;
+  return typeof p === "string" ? { path: p } : {};
 }
 
 /** An MCP tool result: the text, then each picture as image content. */

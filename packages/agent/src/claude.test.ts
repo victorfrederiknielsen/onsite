@@ -16,7 +16,7 @@ import {
   type Tool,
   type Workspace,
 } from "@onsite/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createClaudeAgent, finalReply, maxCalls, maxTurns, type QueryFn } from "./claude.ts";
 import { InputFields, NowDoing } from "./stream.ts";
 import { createTools } from "./tools.ts";
@@ -266,6 +266,8 @@ describe("createClaudeAgent", () => {
     expect(o.persistSession).toBe(false);
     expect(o.verbatimPrompts).toBe(true);
     expect(o.maxTurns).toBe(maxTurns(1));
+    // Thinking streams as a summary, so a long think shows as "Thinking…" and not as a hang.
+    expect(o.thinking).toEqual({ type: "adaptive", display: "summarized" });
     expect(o.model).toBe("claude-x");
     expect(o.cwd).toBe("/app");
     expect(typeof o.systemPrompt).toBe("string");
@@ -386,6 +388,44 @@ describe("createClaudeAgent", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(inputs).toEqual([]);
     expect(answer).toMatchObject({ isError: true });
+  });
+
+  it("answers a tool call that hangs with an error after the limit, names it in the terminal, and goes on", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const events: AgentEvent[] = [];
+    const answers: unknown[] = [];
+    const tools = stubTools().map((t) => (t.name === "src_read" ? { ...t, call: () => never() } : t));
+    const { query } = stubQuery(async function* (_o, mcp) {
+      yield init();
+      const client = await mcp();
+      answers.push(await client.callTool({ name: "src_read", arguments: { path: "src/Labs.tsx" } }));
+      answers.push(await client.callTool({ name: "src_list", arguments: { path: "src" } }));
+      yield success();
+    });
+    try {
+      await createClaudeAgent({ query, toolLimitMs: 50 }).run(
+        ask,
+        context,
+        tools,
+        (e) => events.push(e),
+        new AbortController().signal,
+      );
+      expect(answers[0]).toMatchObject({ isError: true });
+      expect(JSON.stringify(answers[0])).toContain("did not answer");
+      // The next call runs: the run went on.
+      expect(answers[1]).not.toMatchObject({ isError: true });
+      expect(warn.mock.calls.flat().join(" ")).toContain("src_read tool did not answer");
+      expect(warn.mock.calls.flat().join(" ")).toContain("src/Labs.tsx");
+      // Each call shows as a live step while it works, and clears when it answers.
+      expect(events.filter((e) => e.type === "tool" || e.type === "idle")).toEqual([
+        { type: "tool", tool: "src_read", path: "src/Labs.tsx" },
+        { type: "idle" },
+        { type: "tool", tool: "src_list", path: "src" },
+        { type: "idle" },
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("fails when the session offers any other tool or MCP server", async () => {
@@ -732,6 +772,29 @@ describe("what the run does between two tool calls", () => {
     }
     // At the start, then after 1.2 s, 2.4 s and 3.0 s... once each second has passed since the last.
     expect(sent.map((e) => (e.type === "writing" ? e.chars : -1))).toEqual([0, 8, 16]);
+  });
+
+  it("shows a hidden think by its token estimate, at most once a second, and an API retry", () => {
+    let now = 0;
+    const sent: AgentEvent[] = [];
+    const doing = new NowDoing(
+      (e) => sent.push(e),
+      1000,
+      () => now,
+    );
+    for (const tokens of [120, 300, 900]) {
+      doing.system({ subtype: "thinking_tokens", estimated_tokens: tokens, estimated_tokens_delta: 1 });
+      now += 400;
+    }
+    now += 400;
+    doing.system({ subtype: "thinking_tokens", estimated_tokens: 2400, estimated_tokens_delta: 1 });
+    doing.system({ subtype: "api_retry", attempt: 2, max_retries: 10, retry_delay_ms: 1000, error_status: 529 });
+    doing.system({ subtype: "status", status: "requesting" });
+    expect(sent).toEqual([
+      { type: "thinking", tokens: 120 },
+      { type: "thinking", tokens: 2400 },
+      { type: "retrying", attempt: 2, max: 10, status: 529 },
+    ]);
   });
 
   it("reads the path and the take from JSON in any order and any pieces", () => {

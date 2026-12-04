@@ -190,6 +190,13 @@ export function clock(ms: number): string {
 }
 
 /** The size of a call's input: "0.4 kB", "2.1 kB", "12 kB". */
+/** A token count in short: "800", "4.2k", "12k". */
+export function tokenCount(n: number): string {
+  if (n < 1000) return String(Math.round(n));
+  const k = n / 1000;
+  return `${k < 10 ? k.toFixed(1).replace(/\.0$/, "") : Math.round(k)}k`;
+}
+
 export function size(chars: number): string {
   const kb = chars / 1000;
   return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} kB`;
@@ -207,7 +214,25 @@ export function liveStepText(live: LiveReply | undefined, manyTakes: boolean, no
   const at = Date.parse(live?.dataAt ?? "");
   if (Number.isFinite(at) && now - at >= QUIET_SHOW_MS) return `Waiting for Claude · ${clock(now - at)}`;
   const s = live?.step;
-  if (s?.type === "thinking") return "Thinking…";
+  if (s?.type === "thinking") return s.tokens ? `Thinking · ${tokenCount(s.tokens)} tokens` : "Thinking…";
+  if (s?.type === "retrying") return `Claude is busy · trying again, ${s.attempt} of ${s.max}`;
+  if (s?.type === "tool") {
+    const file = s.path ? baseName(s.path) : "";
+    const what =
+      s.tool === "src_read"
+        ? `Reading ${file || "a file"}`
+        : s.tool === "src_list"
+          ? `Listing ${s.path || "the source folders"}`
+          : s.tool === "src_write" || s.tool === "src_edit"
+            ? `Saving ${file || "a file"}`
+            : s.tool === "take_note"
+              ? "Writing the take's note"
+              : s.tool === "skill_read"
+                ? "Reading a skill"
+                : "Looking at the page";
+    const ms = now - Date.parse(s.since);
+    return Number.isFinite(ms) && ms >= 5000 ? `${what} · ${clock(ms)}` : what;
+  }
   if (s?.type !== "writing") return "";
   const verb = s.tool === "src_edit" ? "Editing" : "Writing";
   const file = s.path ? baseName(s.path) : "a file";

@@ -806,7 +806,12 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         if (a.ended) return;
         a.dataAt = Date.now();
         if (e.type === "text") a.live = e.text;
-        else if (e.type === "thinking") a.step = { type: "thinking" };
+        else if (e.type === "thinking")
+          a.step = e.tokens ? { type: "thinking", tokens: e.tokens } : { type: "thinking" };
+        else if (e.type === "tool")
+          a.step = { type: "tool", tool: e.tool, ...(e.path ? { path: e.path } : {}), since: new Date().toISOString() };
+        else if (e.type === "retrying")
+          a.step = { type: "retrying", attempt: e.attempt, max: e.max, ...(e.status ? { status: e.status } : {}) };
         else if (e.type === "idle") a.step = undefined;
         else if (e.type === "writing") {
           // A call in a run of one take names no take: it is take 1.
