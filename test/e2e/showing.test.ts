@@ -31,7 +31,8 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
   const save = (t: string) => text("button[type=submit]", t);
 
   beforeAll(async () => {
-    app = await startApp();
+    // One run at a time: these tests send a second ask while the first works, and it waits.
+    app = await startApp({ runsAtOnce: 1 });
     browser = await launch();
     page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
     page.on("console", (m) => {
@@ -80,7 +81,7 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
     await expect
       .poll(async () => {
         const s = await state();
-        return s.running === "" && !s.queue ? s.showing.length : -1;
+        return s.running.length === 0 && !s.queue ? s.showing.length : -1;
       })
       .toBe(2);
     expect(await page.textContent("h1")).toBe("Add a customer");
@@ -157,7 +158,7 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
     // The edit finds the first ask's heading, and the second ask's button stays.
     await h1("Add a new customer");
     expect((await page.textContent("button[type=submit]"))?.trim()).toBe("Create customer");
-    await expect.poll(async () => (await state()).running).toBe("");
+    await expect.poll(async () => (await state()).running).toEqual([]);
     const asked = readFileSync(join(app.root, ".onsite", "log.jsonl"), "utf8")
       .split("\n")
       .filter(Boolean)

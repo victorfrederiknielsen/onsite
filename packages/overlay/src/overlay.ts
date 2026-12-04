@@ -27,7 +27,7 @@ import type {
   ThreadState,
   WorkingLogo,
 } from "@onsite/core";
-import { MAX_QUEUE, MAX_TAKES, SRC_ATTR } from "@onsite/core";
+import { DEFAULT_RUNS_AT_ONCE, MAX_QUEUE, MAX_RUNNING, MAX_TAKES, SRC_ATTR } from "@onsite/core";
 import { type Base, pickBase } from "./base.ts";
 import { type Client, type Connection, connect, type HotLike, httpClient, viteHot } from "./client.ts";
 import { pageContext } from "./context/index.ts";
@@ -174,7 +174,16 @@ interface Drag {
   target: DockAnchor;
 }
 
-const EMPTY: ThreadState = { entries: [], takes: [], comments: [], shown: "", showing: [], running: "", seq: 0 };
+const EMPTY: ThreadState = {
+  entries: [],
+  takes: [],
+  comments: [],
+  asks: [],
+  shown: "",
+  showing: [],
+  running: [],
+  seq: 0,
+};
 
 /** A per-tab convenience: the panel's open state and tab survive a reload. */
 const store = {
@@ -225,7 +234,8 @@ export class Overlay {
 
   // The server's state.
   thread: ThreadState = EMPTY;
-  live: { run: string; text: string } | null = null;
+  /** The reply so far of each working run, by run. */
+  live = new Map<RunId, string>();
   pref: SchemePref = "auto";
   pageScheme: Scheme = "light";
   changes: ChangesView | null = null;
@@ -235,6 +245,8 @@ export class Overlay {
   model: string | undefined = undefined;
   /** The composer's default number of takes (Prefs.takes). */
   takes = 1;
+  /** The runs that work at once (Prefs.runsAtOnce). More asks wait in the queue. */
+  runsAtOnce = DEFAULT_RUNS_AT_ONCE;
   /** The design base for new asks (Prefs.designBase); undefined for Off. */
   designBase: DesignBase | undefined = undefined;
   /** How the logo moves while a run works (Prefs.working). The tab keeps it too, for the first render. */
@@ -561,9 +573,9 @@ export class Overlay {
     this.conn = connect(this.client, hot, {
       state: (s) => this.onState(s),
       text: (e) => {
-        if (e.run !== this.thread.running) return;
-        this.live = { run: e.run, text: e.text };
-        this.renderLive();
+        if (!this.thread.running.includes(e.run)) return;
+        this.live.set(e.run, e.text);
+        this.renderLive(e.run);
       },
       flash: (e) => this.onFlash(e),
       afterUpdate: () => this.afterUpdate(),
@@ -575,6 +587,7 @@ export class Overlay {
       this.hidden = prefs.hidden === true;
       this.model = prefs.model || undefined;
       this.takes = clampTakes(prefs.takes);
+      this.runsAtOnce = clampRuns(prefs.runsAtOnce);
       this.designBase = prefs.designBase || undefined;
       this.keepMotion(prefs);
       // The composer starts at the default, unless the person changed it already.
@@ -614,10 +627,13 @@ export class Overlay {
     // A new shown take: the panel's take bar follows it again.
     if (s.shown !== before.shown) this.barAsk = "";
     if (shownTake) this.lastRun = shownTake.of;
-    if (!s.running) this.live = null;
-    else if (s.live?.run === s.running && (this.live?.run !== s.running || s.live.text.length >= this.live.text.length))
-      this.live = { run: s.running, text: s.live.text };
-    else if (this.live && this.live.run !== s.running) this.live = null;
+    // The reply so far of each working run: the longer of the state's and the text events'.
+    for (const run of [...this.live.keys()]) if (!s.running.includes(run)) this.live.delete(run);
+    for (const l of s.live ?? []) {
+      if (!s.running.includes(l.run)) continue;
+      const had = this.live.get(l.run);
+      if (had === undefined || l.text.length >= had.length) this.live.set(l.run, l.text);
+    }
     // Drop what points at things that are gone.
     this.chosen = this.chosen.filter((id) => s.comments.some((c) => c.id === id && !c.resolved));
     if (this.openComment && !s.comments.some((c) => c.id === this.openComment && !c.resolved)) this.openComment = "";
@@ -628,8 +644,10 @@ export class Overlay {
     if (takesChanged && this.alt !== "off") void this.loadMarks();
     if (takesChanged) this.diff = null;
     // A new run: its bar opens at once, in place of the bar the person chose.
-    if (s.running && s.running !== before.running) this.chosenBar = undefined;
-    if (takesChanged || s.running !== before.running || writes(s) !== writes(before)) this.loadFrameMarksSoon();
+    const started = s.running.some((r) => !before.running.includes(r));
+    if (started) this.chosenBar = undefined;
+    if (takesChanged || s.running.join(" ") !== before.running.join(" ") || writes(s) !== writes(before))
+      this.loadFrameMarksSoon();
     this.render();
     this.loadChangesSoon();
     if (this.open && this.tab === "export") this.loadExportSoon();
@@ -658,7 +676,8 @@ export class Overlay {
     // The run's frame grows by the elements of each write as it lands.
     const run =
       this.thread.takes.find((t) => t.id === e.take)?.of ??
-      (this.thread.running && takeOf(this.thread.running, this.thread.takes, e.take) ? this.thread.running : "");
+      this.thread.running.find((r) => takeOf(r, this.thread.takes, e.take)) ??
+      "";
     if (run) {
       const m = this.liveMarks.get(run) ?? { stamps: [], selectors: [] };
       addMarks(m, e.marks);
@@ -1369,6 +1388,7 @@ export class Overlay {
     this.hidden = out.hidden === true;
     this.model = out.model || undefined;
     this.takes = clampTakes(out.takes);
+    this.runsAtOnce = clampRuns(out.runsAtOnce);
     this.designBase = out.designBase || undefined;
     this.keepMotion(out);
     return out;
@@ -1878,9 +1898,26 @@ export class Overlay {
     return this.thread.shown ? this.thread.takes.find((t) => t.id === this.thread.shown) : undefined;
   }
 
+  /** True when a run works now. */
+  anyRunning(): boolean {
+    return this.thread.running.length > 0;
+  }
+
+  /**
+   * True when a new ask waits in the queue, by the core's rule: Prefs.runsAtOnce
+   * runs work already, or an ask that waits could start first. An ask
+   * that waits for a run of its own ask cannot.
+   */
+  wouldQueue(): boolean {
+    const s = this.thread;
+    if (s.running.length >= this.runsAtOnce) return true;
+    const askOf = (run: RunId) => s.asks?.find((a) => a.runs.includes(run));
+    return (s.queue ?? []).some((w) => !askOf(w)?.runs.some((r) => s.running.includes(r)));
+  }
+
   /** True when MAX_QUEUE asks wait already: a new ask must wait for one to start. */
   queueFull(): boolean {
-    return Boolean(this.thread.running) && (this.thread.queue?.length ?? 0) >= MAX_QUEUE;
+    return this.wouldQueue() && (this.thread.queue?.length ?? 0) >= MAX_QUEUE;
   }
 
   /**
@@ -2038,8 +2075,8 @@ export class Overlay {
     }
   }
 
-  async stop() {
-    const run = this.thread.running;
+  /** Stops a working run: the newest one when none is named. The other runs go on. */
+  async stop(run: RunId | undefined = this.thread.running.at(-1)) {
     if (!run) return;
     try {
       await this.client.call("POST stop", { run });
@@ -2627,7 +2664,7 @@ export class Overlay {
     const media = reduced ? "all" : "not all";
     if (this.reducedStyle.media !== media) this.reducedStyle.media = media;
     // The logo moves while a run works, and settles on its corners when the run ends.
-    this.logo.update(Boolean(this.thread.running), this.working, reduced);
+    this.logo.update(this.anyRunning(), this.working, reduced);
     // With the icon hidden, the toast shows at the bottom centre.
     if (this.hidden && this.pill.shows) this.pill.drop();
     if (this.drag || this.snapTimer) this.stale = true;
@@ -2819,13 +2856,14 @@ export class Overlay {
    * (dom.ts, morph), so a selection in it holds. A thread at the
    * bottom follows it.
    */
-  private renderLive() {
-    const el = this.ui.querySelector<HTMLElement>("[data-live]");
-    if (!el || !this.live) return this.render();
+  private renderLive(run: RunId) {
+    const el = this.ui.querySelector<HTMLElement>(`[data-live="${CSS.escape(run)}"]`);
+    const text = this.live.get(run);
+    if (!el || text === undefined) return this.render();
     const body = this.ui.querySelector<HTMLElement>(".body");
     // Read before the text grows: a long piece of text at once must not leave the bottom behind.
     const stick = body ? atEnd(body) : false;
-    morphChildren(el, liveReply(this.live.text));
+    morphChildren(el, liveReply(text));
     if (body && stick) body.scrollTop = body.scrollHeight;
   }
 
@@ -2920,13 +2958,18 @@ function keepPlace(body: HTMLElement, places: Place[]) {
   }
 }
 
-/** How many writes the running run has made: the frame grows with each one. */
+/** How many writes the working runs have made: their frames grow with each one. */
 const writes = (s: ThreadState) =>
-  s.running
-    ? (s.entries.find((e) => e.id === s.running && e.who === "person")?.steps ?? []).filter((x) => x.take).length
-    : 0;
+  s.entries
+    .filter((e) => e.who === "person" && s.running.includes(e.id))
+    .reduce((n, e) => n + (e.steps ?? []).filter((x) => x.take).length, 0);
 
 /** A number of takes from 1 to MAX_TAKES; 1 for anything else. */
 function clampTakes(v: unknown): number {
   return typeof v === "number" && Number.isInteger(v) ? Math.max(1, Math.min(MAX_TAKES, v)) : 1;
+}
+
+/** A number of runs at once from 1 to MAX_RUNNING; the default for anything else. */
+function clampRuns(v: unknown): number {
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_RUNNING ? v : DEFAULT_RUNS_AT_ONCE;
 }

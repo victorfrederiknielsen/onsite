@@ -201,7 +201,7 @@ describe("the menu on the Onsite button", () => {
       { id: "r1", at, who: "person", kind: "ask", text: "Bigger heading" },
       { id: "r1", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
     ];
-    s.takes = [{ id: "r1-1", no: 1, of: "r1", state: "open", files: [] }];
+    s.takes = [{ id: "r1-1", no: 1, of: "r1", version: 1, line: "r1-1", state: "open", files: [] }];
     fake.state = s;
     // The panel is closed, so the menu reads the changes itself: three files.
     await openMenu();
@@ -275,7 +275,7 @@ describe("the menu on the Onsite button", () => {
     expect(menu().hidden).toBe(true);
     expect(o!.open).toBe(true);
     // A built-in preset without a count asks for the default takes.
-    await until(() => fake.state.running === "");
+    await until(() => fake.state.running.length === 0);
     await openMenu();
     await section("Presets");
     await until(() => $$("[data-menu] .mrun").length > 1);
@@ -375,6 +375,28 @@ describe("the menu on the Onsite button", () => {
     expect($('[data-menu] [data-mkey="set:dock:top-left"]')?.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("saves the runs at once, 2 by default, and a second ask then waits only with 1", async () => {
+    const one = emptyState();
+    one.entries = [{ id: "r1", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Hi", steps: [] }];
+    one.running = ["r1"];
+    await mount(undefined, one);
+    await openMenu();
+    await section("Settings");
+    const group = () => $('[data-menu] [aria-label="Runs at once"]')!;
+    const pressed = () => group().querySelector('[aria-pressed="true"]')?.textContent;
+    expect([...group().querySelectorAll("button")].map((b) => b.textContent)).toEqual(["1", "2", "3"]);
+    expect(pressed()).toBe("2");
+    expect(group().closest(".mset")?.querySelector(".mhint")?.textContent).toBe(
+      "How many asks the agent works on at the same time. More asks wait in the queue.",
+    );
+    // Two at once and one works: a new ask starts at once.
+    expect(o!.wouldQueue()).toBe(false);
+    $('[data-menu] [data-mkey="set:Runs at once:1"]')!.click();
+    await until(() => fake.prefs.runsAtOnce === 1 && o!.runsAtOnce === 1);
+    expect(pressed()).toBe("1");
+    expect(o!.wouldQueue()).toBe(true);
+  });
+
   it("saves the design base, Off by default, and says what it does", async () => {
     await mount();
     await openMenu();
@@ -467,7 +489,7 @@ describe("Working animation and Motion", () => {
   const working = (): ThreadState => {
     const s = emptyState();
     s.entries = [{ id: "r1", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Hi", steps: [] }];
-    s.running = "r1";
+    s.running = ["r1"];
     s.seq = 1;
     return s;
   };
@@ -484,7 +506,7 @@ describe("Working animation and Motion", () => {
 
   it("moves the brackets while a run works, by Corner hops at first, and settles when the run ends", async () => {
     await mount(undefined, working());
-    await until(() => o!.thread.running === "r1");
+    await until(() => o!.thread.running.includes("r1"));
     expect(o!.working).toBe("hops");
     expect(o!.logo.moving).toBe(true);
     expect(pulses()).toBe(false);
@@ -502,7 +524,7 @@ describe("Working animation and Motion", () => {
 
   it("saves the working animation, and Pulse pulses the dot with no travel", async () => {
     await mount(undefined, working());
-    await until(() => o!.thread.running === "r1");
+    await until(() => o!.thread.running.includes("r1"));
     await openMenu();
     await section("Settings");
     expect(pressed("Working animation")).toBe("Corner hops");
@@ -532,7 +554,7 @@ describe("Working animation and Motion", () => {
         ({ matches: q.includes("reduced-motion"), addEventListener() {}, removeEventListener() {} }) as never,
     );
     await mount(undefined, working());
-    await until(() => o!.thread.running === "r1");
+    await until(() => o!.thread.running.includes("r1"));
     // System follows it: no travel, the dot pulses.
     expect(o!.motion).toBe("system");
     expect(o!.host.dataset.motion).toBe("reduce");
@@ -598,9 +620,9 @@ describe("Show the original everywhere", () => {
       { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
     ];
     s.takes = [
-      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
-      { id: "r1-2", no: 2, of: "r1", state: "open", files: [] },
-      { id: "r2-1", no: 1, of: "r2", state: "open", files: [] },
+      { id: "r1-1", no: 1, of: "r1", version: 1, line: "r1-1", state: "open", files: [] },
+      { id: "r1-2", no: 2, of: "r1", version: 1, line: "r1-2", state: "open", files: [] },
+      { id: "r2-1", no: 1, of: "r2", version: 1, line: "r2-1", state: "open", files: [] },
     ];
     s.showing = ["r1-2", "r2-1"];
     s.shown = "r2-1";

@@ -25,9 +25,9 @@ export interface Base {
  *    ask, the newest wins.
  * 2. When no shown take holds those files: the take shown last.
  *
- * An ask that waits in the queue builds only on a take of a finished run
- *: not of the working run, nor of an ask that waits. When only
- * such takes serve the selection, it starts from the disk: undefined.
+ * An ask builds only on a take of a finished run: not of a working run,
+ * nor of an ask that waits. When only such takes serve the selection, it
+ * starts from the disk: undefined.
  */
 export function pickBase(
   s: Pick<ThreadState, "takes" | "showing" | "shown" | "running" | "queue">,
@@ -35,7 +35,7 @@ export function pickBase(
 ): Base | undefined {
   const take = (id: TakeId) => s.takes.find((t) => t.id === id);
   const usable = (t: TakeView | undefined): t is TakeView =>
-    t?.state === "open" && t.of !== s.running && !s.queue?.includes(t.of);
+    t?.state === "open" && !s.running.includes(t.of) && !s.queue?.includes(t.of);
   const showing = s.showing.flatMap((id) => {
     const t = take(id);
     return t?.state === "open" ? [t] : [];

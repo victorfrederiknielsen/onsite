@@ -23,7 +23,7 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
   const marker = () => page.evaluate(() => (window as unknown as { __marker?: number }).__marker);
   const disk = () => readFileSync(join(app.root, FILE), "utf8");
   const state = () => route<ThreadState>(page, "GET", "state");
-  const idle = () => expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+  const idle = () => expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
   const bar = (name: string) => o("[data-takebar]").getByRole("button", { name, exact: true });
   const ask = async (text: string) => {
     await o("textarea").fill(text);

@@ -74,6 +74,8 @@ function done(notes: Array<{ card?: NoteCard; note?: string; options?: OptionVie
       id: `r1-${i + 1}`,
       no: i + 1,
       of: "r1",
+      version: 1,
+      line: `r1-${i + 1}`,
       state: "open",
       files: [],
       label: ["a bar", "a ring"][i]!,
@@ -275,9 +277,9 @@ describe("the card of a take's note", () => {
     await o!.send();
     await until(() => card() !== null, 5000);
     // The run still works: the card shows beside the bar, which the run has from the ask on.
-    expect(o!.thread.running).not.toBe("");
+    expect(o!.thread.running).not.toEqual([]);
     expect(card()!.querySelector("h3")?.textContent).toBe(FAKE_CARDS[0]!.title);
-    await until(() => o!.thread.running === "", 5000);
+    await until(() => o!.thread.running.length === 0, 5000);
     expect(card()).not.toBeNull();
   });
 });

@@ -91,13 +91,13 @@ describe("fold", () => {
   it("names the running run, and puts steps on the person's entry", () => {
     const l = new TLog().add("asked", asked("q1"));
     l.add("step", { run: "q1", tool: "src_list", path: "src" });
-    let s = l.fold().state({ run: "q1", text: "so far" });
-    expect(s.running).toBe("q1");
-    expect(s.live).toEqual({ run: "q1", text: "so far" });
+    let s = l.fold().state([{ run: "q1", text: "so far" }]);
+    expect(s.running).toEqual(["q1"]);
+    expect(s.live).toEqual([{ run: "q1", text: "so far" }]);
     expect(s.entries[0]!.steps).toEqual([{ tool: "src_list", path: "src" }]);
     l.add("took", { id: "q1", reply: "", takeIds: [], stopped: true });
-    s = l.fold().state({ run: "q1", text: "so far" });
-    expect(s.running).toBe("");
+    s = l.fold().state([{ run: "q1", text: "so far" }]);
+    expect(s.running).toEqual([]);
     expect(s.live).toBeUndefined();
     expect(s.entries[1]).toMatchObject({ who: "agent", text: "Stopped before any change.", stopped: true });
   });
@@ -106,10 +106,10 @@ describe("fold", () => {
     const l = new TLog().add("asked", asked("q1", 3));
     const s = l
       .fold()
-      .state({ run: "q1", text: "First:\n**Take 1: A bar** — fills up.\nTake 3: A big number\nTake 9: no" });
-    expect(s.live?.labels).toEqual(["A bar", "", "A big number"]);
+      .state([{ run: "q1", text: "First:\n**Take 1: A bar** — fills up.\nTake 3: A big number\nTake 9: no" }]);
+    expect(s.live?.[0]?.labels).toEqual(["A bar", "", "A big number"]);
     expect(s.entries[0]!.count).toBe(3);
-    expect(l.fold().state({ run: "q1", text: "No names yet." }).live).toEqual({ run: "q1", text: "No names yet." });
+    expect(l.fold().state([{ run: "q1", text: "No names yet." }]).live).toEqual([{ run: "q1", text: "No names yet." }]);
     // An ask of one take carries no count.
     expect(new TLog().add("asked", asked("q2")).fold().state().entries[0]!.count).toBeUndefined();
   });
@@ -163,7 +163,7 @@ describe("fold", () => {
     l.add("wrote", wrote("q1", 1, "x"));
     l.add("failed", { id: "q1", reason: "model error" });
     const s = l.fold().state();
-    expect(s.running).toBe("");
+    expect(s.running).toEqual([]);
     expect(s.entries[1]).toMatchObject({ who: "error", text: "model error" });
     expect(s.takes[0]!.state).toBe("open");
   });

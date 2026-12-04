@@ -71,8 +71,8 @@ export interface FrameRun {
  * after the run, every take is. The same rule as the core's takeReady
  * (core/src/fold.ts): the overlay gets only the core's contracts.
  */
-export const isReady = (t: Pick<TakeView, "of" | "note">, running: RunId | ""): boolean =>
-  t.of !== running || t.note !== undefined;
+export const isReady = (t: Pick<TakeView, "of" | "note">, running: readonly RunId[]): boolean =>
+  !running.includes(t.of) || t.note !== undefined;
 
 /**
  * The runs that show a frame, oldest first: a run that works, an ask that
@@ -82,7 +82,7 @@ export function frameRuns(t: ThreadState): FrameRun[] {
   const out: FrameRun[] = [];
   for (const e of t.entries) {
     if (e.who !== "person") continue;
-    const running = t.running === e.id;
+    const running = t.running.includes(e.id);
     const queued = (t.queue?.indexOf(e.id) ?? -1) + 1;
     const takes = t.takes.filter((x) => x.of === e.id && x.state === "open").sort((a, b) => a.no - b.no);
     if (!running && !queued && takes.length === 0) continue;
@@ -111,7 +111,7 @@ export function frameRuns(t: ThreadState): FrameRun[] {
 export function takeTags(ask: Entry, t: ThreadState, running: boolean, stopped: boolean): TakeTag[] {
   const all = t.takes.filter((x) => x.of === ask.id);
   const count = Math.max(ask.count ?? 1, ...all.map((x) => x.no));
-  const names = running && t.live?.run === ask.id ? (t.live.labels ?? []) : [];
+  const names = running ? (t.live?.find((l) => l.run === ask.id)?.labels ?? []) : [];
   const tags: TakeTag[] = [];
   for (let no = 1; no <= count; no++) {
     const take = all.find((x) => x.no === no);

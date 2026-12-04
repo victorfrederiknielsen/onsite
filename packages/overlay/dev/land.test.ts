@@ -134,7 +134,7 @@ describe("takes as they land", () => {
 
     // The run ends: every tag is ready, and the same bar stays.
     fake.release("after-2");
-    await until(() => o!.thread.running === "" && !o!.busy);
+    await until(() => o!.thread.running.length === 0 && !o!.busy);
     expect(bar()).toBe(el);
     expect(states()).toEqual(["ready", "ready", "ready"]);
     expect(keep().title).toBe("Keep take 1: write it to your files");
@@ -216,12 +216,12 @@ describe("takes as they land", () => {
     skip().click();
     await until(() => fake.state.takes[1]?.state === "skipped" && !o!.busy);
     // The run goes on; take 2 keeps its place, struck through; the page shows take 1.
-    expect(o!.thread.running).not.toBe("");
+    expect(o!.thread.running).not.toEqual([]);
     await until(() => states().join(" ") === "ready gone writing");
     expect(tag(2).getAttribute("aria-label")).toBe("Take 2 · skipped");
     await until(() => fake.state.shown.endsWith("-1"));
     fake.release("after-2");
-    await until(() => o!.thread.running === "" && !o!.busy);
+    await until(() => o!.thread.running.length === 0 && !o!.busy);
     expect(states()).toEqual(["ready", "gone", "ready"]);
   });
 
@@ -231,7 +231,7 @@ describe("takes as they land", () => {
     await until(() => o!.thread.seq === fake.state.seq && !o!.busy);
     keep().click();
     await until(() => fake.state.takes[0]?.state === "kept");
-    await until(() => o!.thread.running === "" && !o!.busy);
+    await until(() => o!.thread.running.length === 0 && !o!.busy);
     expect(fake.state.entries.find((e) => e.who === "agent" && e.stopped)).toBeDefined();
     // Every take of the ask is done with: the frame and its bar go.
     await until(() => bar() === null);
@@ -259,9 +259,9 @@ describe("takes as they land", () => {
     $("[data-takebar] [data-frame-skip]")!.click();
     await until(() => fake.state.takes.find((t) => t.no === 1)?.state === "skipped" && !o!.busy);
     await until(() => pstates()[0] === "gone");
-    expect(o!.thread.running).not.toBe("");
+    expect(o!.thread.running).not.toEqual([]);
     fake.release("after-2");
-    await until(() => o!.thread.running === "" && !o!.busy);
+    await until(() => o!.thread.running.length === 0 && !o!.busy);
     expect(pstates()).toEqual(["gone", "ready", "ready"]);
   });
 });

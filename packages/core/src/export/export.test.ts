@@ -102,7 +102,7 @@ async function scenario(
   });
   await new Promise<void>((resolve) => {
     const off = core.on(() => {
-      if (core.state().running === "") {
+      if (core.state().running.length === 0) {
         off();
         resolve();
       }
@@ -322,7 +322,7 @@ describe("export", () => {
     const { run } = await core.ask({ message: "Animate the hero", context: pageContext() });
     await new Promise<void>((resolve) => {
       const off = core.on(() => {
-        if (core.state().running === "") {
+        if (core.state().running.length === 0) {
           off();
           resolve();
         }

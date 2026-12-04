@@ -74,7 +74,7 @@ describe.skipIf(!chrome)("the overlay and the app's layout (real Chrome)", () =>
     const flash = await page.evaluate(measure);
     const flashes = await events<FlashEvent>(page, "onsite:flash");
     expect(flashes[0]?.marks.stamps).toContain("src/pages/Invoices.tsx:12:9");
-    await expect.poll(async () => (await route<{ running: string }>(page, "GET", "state")).running).toBe("");
+    await expect.poll(async () => (await route<{ running: string[] }>(page, "GET", "state")).running.length).toBe(0);
 
     // Hold Alt: outlines and a label per group of takes; open the label's version menu.
     await page.keyboard.down("Alt");

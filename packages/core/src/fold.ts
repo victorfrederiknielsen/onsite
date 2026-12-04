@@ -2,15 +2,18 @@
 // the takes with their files. The fold is incremental.
 
 import type {
+  AskView,
   ChangeId,
   CommentId,
   CommentView,
   Entry,
   FileChange,
   FileStat,
+  LiveReply,
   LogEvent,
   LogPayloads,
   RunId,
+  Selection,
   StepView,
   Take,
   TakeId,
@@ -18,7 +21,7 @@ import type {
   TakeView,
   ThreadState,
 } from "./contracts.ts";
-import { MAX_TAKES } from "./contracts.ts";
+import { ASK_TITLE_MAX, MAX_TAKES } from "./contracts.ts";
 import { fileStat } from "./export/diff.ts";
 
 /** The reason of a run that was working when Onsite stopped. */
@@ -32,11 +35,48 @@ interface Building {
   n: number;
   base?: TakeId;
   run: RunId;
+  /** The ask of the take's run. */
+  ask: RunId;
   order: string[];
   files: Map<string, FileChange>;
   writes: Take["writes"];
   /** The file stats, or undefined when a write made them stale. */
   stats?: FileStat[];
+}
+
+/** An ask as the fold builds it: its first run's id, its title and its runs. */
+interface AskInfo {
+  id: RunId;
+  title: string;
+  runs: RunId[];
+  /** The seq of the ask's newest event. */
+  seq: number;
+}
+
+/**
+ * A title cleaned for an ask: one line, no control characters, at most
+ * ASK_TITLE_MAX characters. "" when nothing is left.
+ */
+export function cleanTitle(s: string): string {
+  const t = s.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return t.length > ASK_TITLE_MAX ? `${t.slice(0, ASK_TITLE_MAX - 1).trimEnd()}…` : t;
+}
+
+/**
+ * The title of a new ask: the given title when it has text; else the
+ * first selected element's component name or tag; else the first three
+ * words of the message; else "Ask".
+ */
+export function askTitle(message: string, selection: readonly Selection[] | undefined, title?: unknown): string {
+  const given = typeof title === "string" ? cleanTitle(title) : "";
+  if (given) return given;
+  const first = Array.isArray(selection) ? selection[0] : undefined;
+  for (const name of [first?.comp, first?.tag]) {
+    const t = typeof name === "string" ? cleanTitle(name) : "";
+    if (t) return t;
+  }
+  const words = typeof message === "string" ? message.trim().split(/\s+/).slice(0, 3).join(" ") : "";
+  return cleanTitle(words) || "Ask";
 }
 
 /**
@@ -91,11 +131,11 @@ export function parseStamp(src: string): { file: string; line: number } {
  * True when a take is ready: the person can look at it, keep it or skip it
  *. While its run works, a take is ready once the agent
  * noted it with take_note. After the run, every take with a write is
- * ready, so a missed note never hides a take. `running` is the run that
- * works now, or "".
+ * ready, so a missed note never hides a take. `running` holds the runs
+ * that work now.
  */
-export const takeReady = (t: Pick<TakeView, "of" | "note">, running: RunId | ""): boolean =>
-  t.of !== running || t.note !== undefined;
+export const takeReady = (t: Pick<TakeView, "of" | "note">, running: readonly RunId[]): boolean =>
+  !running.includes(t.of) || t.note !== undefined;
 
 /**
  * Puts a note on a take's view: the plain text, and the card
@@ -150,12 +190,21 @@ export class Fold {
   private commentAt = new Map<CommentId, number>();
   private commentPayloads = new Map<CommentId, LogPayloads["comment"]>();
   /**
-   * The take that each run shows, as the log set it; a run that shows the
+   * The take that each ask shows, as the log set it; an ask that shows the
    * original has no entry. The order is the order of the switches: the
    * last entry is the newest. A take that is no longer open counts as the
    * original (see showing()).
    */
   private rawShown = new Map<RunId, TakeId>();
+  /** Every ask by its id, in the order the asks started. */
+  private askInfo = new Map<RunId, AskInfo>();
+  /** The ask of each run. */
+  private runAsk = new Map<RunId, RunId>();
+  /**
+   * The number before the first new take of each run: the ask's last take
+   * number when the run's first take came. A run that makes versions has none.
+   */
+  private offsets = new Map<RunId, number>();
 
   constructor(events: readonly LogEvent[] = []) {
     for (const e of events) this.apply(e);
@@ -166,12 +215,15 @@ export class Fold {
     switch (e.type) {
       case "asked":
         this.asked(e.at, e.payload);
+        this.touch(this.askOfRun(e.payload.id));
         break;
       case "wrote":
         this.wrote(e.payload);
+        this.touch(this.askOfRun(e.payload.run));
         break;
       case "step":
         this.step(e.payload.run, { tool: e.payload.tool, path: e.payload.path });
+        this.touch(this.askOfRun(e.payload.run));
         break;
       case "noted": {
         if (typeof e.payload.text !== "string") break;
@@ -179,17 +231,21 @@ export class Fold {
         this.notes.set(e.payload.take, e.payload);
         const i = this.tv.get(e.payload.take);
         if (i !== undefined) putNote(this.takes[i]!, e.payload);
+        this.touch(this.askOfRun(e.payload.run));
         break;
       }
       case "tuned":
         this.tuned(e.payload);
+        this.touch(this.askOf(e.payload.take));
         break;
       case "took":
         this.took(e.at, e.payload);
+        this.touch(this.askOfRun(e.payload.id));
         break;
       case "failed":
         this.openRuns.delete(e.payload.id);
         this.entries.push({ id: e.payload.id, at: e.at, who: "error", text: e.payload.reason });
+        this.touch(this.askOfRun(e.payload.id));
         break;
       case "changing":
         this.started.set(e.payload.id, e.payload);
@@ -211,35 +267,77 @@ export class Fold {
     }
   }
 
+  /** Notes that the ask had news: its seq is the event's now. */
+  private touch(ask: RunId): void {
+    const a = this.askInfo.get(ask);
+    if (a) a.seq = this.seq;
+  }
+
   /** The run of a take: from its writes, else from its ID, which is `${run}-${n}`. */
   runOf(take: TakeId): RunId {
     return this.builds.get(take)?.run ?? take.replace(/-\d+$/, "");
   }
 
+  /** The ask of a run: the id of the ask's first run. A run that the log does not know is its own ask. */
+  askOfRun(run: RunId): RunId {
+    return this.runAsk.get(run) ?? run;
+  }
+
+  /** The ask of a take. */
+  askOf(take: TakeId): RunId {
+    return this.builds.get(take)?.ask ?? this.askOfRun(this.runOf(take));
+  }
+
+  /** The view of a take, as the fold holds it. */
+  private viewOf(take: TakeId | undefined): TakeView | undefined {
+    const i = take === undefined ? undefined : this.tv.get(take);
+    return i === undefined ? undefined : this.takes[i];
+  }
+
   /**
    * A `shown` event (contracts.ts, LogPayloads). With `run`, it switches
-   * that run only. Without `run`, it is the older shape: one take
-   * for the whole app, so every other run shows the original. Old logs
+   * that ask only. Without `run`, it is the older shape: one take
+   * for the whole app, so every other ask shows the original. Old logs
    * fold to what they showed then.
    */
   private shownEvent(p: LogPayloads["shown"]): void {
     if (p.run === undefined) this.rawShown.clear();
     if (p.take === "") {
-      if (p.run !== undefined) this.rawShown.delete(p.run);
+      if (p.run !== undefined) {
+        const ask = this.askOfRun(p.run);
+        this.rawShown.delete(ask);
+        this.touch(ask);
+      }
       return;
     }
-    const run = this.runOf(p.take);
-    // Delete first, so the run's entry moves to the end: the newest switch.
-    this.rawShown.delete(run);
-    this.rawShown.set(run, p.take);
+    const ask = this.askOf(p.take);
+    // Delete first, so the ask's entry moves to the end: the newest switch.
+    this.rawShown.delete(ask);
+    this.rawShown.set(ask, p.take);
+    this.touch(ask);
   }
 
-  /** The run shows the original from now on, if it showed the take. */
-  private unshow(run: RunId, take?: TakeId): void {
-    if (take === undefined || this.rawShown.get(run) === take) this.rawShown.delete(run);
+  /** The ask shows the original from now on, if it showed the take. */
+  private unshow(ask: RunId, take?: TakeId): void {
+    if (take === undefined || this.rawShown.get(ask) === take) this.rawShown.delete(ask);
   }
 
   private asked(at: string, p: LogPayloads["asked"]): void {
+    // A run that names an ask the log does not know starts a new one.
+    const parent = typeof p.ask === "string" ? this.askOfRun(p.ask) : undefined;
+    const info = parent === undefined ? undefined : this.askInfo.get(parent);
+    if (info) {
+      info.runs.push(p.id);
+      this.runAsk.set(p.id, info.id);
+    } else {
+      this.askInfo.set(p.id, {
+        id: p.id,
+        title: askTitle(p.message, p.context?.selection, p.title),
+        runs: [p.id],
+        seq: this.seq,
+      });
+      this.runAsk.set(p.id, p.id);
+    }
     this.askedAt.set(p.id, this.entries.length);
     this.asks.set(p.id, p);
     const en: Entry = { id: p.id, at, who: "person", kind: p.kind, text: p.message };
@@ -262,7 +360,8 @@ export class Fold {
     let b = this.builds.get(p.take);
     if (!b) {
       const base = this.asks.get(p.run)?.base;
-      b = { id: p.take, n: p.n, run: p.run, order: [], files: new Map(), writes: [] };
+      const ask = this.askOfRun(p.run);
+      b = { id: p.take, n: p.n, run: p.run, ask, order: [], files: new Map(), writes: [] };
       if (base) b.base = base;
       // A take starts from its run's base take, as it was then.
       const bb = base ? this.builds.get(base) : undefined;
@@ -272,10 +371,18 @@ export class Fold {
           b.files.set(path, { ...bb.files.get(path)! });
         }
       }
+      const at = this.place(p.take, p.run, p.n, ask, base);
+      const view: TakeView = {
+        id: p.take,
+        no: at.no,
+        of: p.run,
+        version: at.version,
+        line: at.line,
+        state: "open",
+        files: [],
+      };
       this.builds.set(p.take, b);
       this.tv.set(p.take, this.takes.length);
-      // Each run numbers its takes from 1: the run's frame and bar name them 1, 2, 3.
-      const view: TakeView = { id: p.take, no: b.n, of: p.run, state: "open", files: [] };
       const note = this.notes.get(p.take);
       if (note !== undefined) putNote(view, note);
       this.takes.push(view);
@@ -287,6 +394,33 @@ export class Fold {
     b.stats = undefined;
     const no = this.takes[this.tv.get(p.take)!]!.no;
     this.step(p.run, { tool: "src_write", path: p.path, take: no, from: p.from, to: p.to });
+  }
+
+  /**
+   * The number, version and line of a new take n of a run. A run whose
+   * base take is in its own ask makes the next version of that take: the
+   * same number and line, one version more than the line's newest. Any
+   * other run numbers its takes after the ask's last take, as version 1:
+   * the first run of an ask numbers them 1, 2, 3.
+   */
+  private place(
+    take: TakeId,
+    run: RunId,
+    n: number,
+    ask: RunId,
+    base: TakeId | undefined,
+  ): Pick<TakeView, "no" | "version" | "line"> {
+    const bv = this.viewOf(base);
+    if (bv && this.askOf(bv.id) === ask) {
+      const newest = Math.max(0, ...this.takes.filter((t) => t.line === bv.line).map((t) => t.version));
+      return { no: bv.no, version: newest + 1, line: bv.line };
+    }
+    let off = this.offsets.get(run);
+    if (off === undefined) {
+      off = Math.max(0, ...this.takes.filter((t) => t.of !== run && this.askOf(t.id) === ask).map((t) => t.no));
+      this.offsets.set(run, off);
+    }
+    return { no: off + n, version: 1, line: take };
   }
 
   /**
@@ -367,25 +501,36 @@ export class Fold {
     if (p.undoes) en.undoes = p.undoes;
     const ti = p.takeId === undefined ? undefined : this.tv.get(p.takeId);
     if (ti !== undefined) en.take = this.takes[ti]!.no;
-    // After a keep, the kept take's run and the runs of the takes it sets
+    // After a keep, the kept take's ask and the asks of the takes it sets
     // aside show the code on disk; an undo of the keep leaves it so: the
     // takes come back to the switcher, and the page shows the code as the
-    // undo left it. Other runs keep what they show.
+    // undo left it. Other asks keep what they show.
     switch (p.kind) {
       case "keep":
         this.set(p.id, p.takeId, "kept");
         for (const id of p.aside ?? []) this.set(p.id, id, "aside");
-        for (const id of [...(p.takeId ? [p.takeId] : []), ...(p.aside ?? [])]) this.unshow(this.runOf(id));
+        for (const id of [...(p.takeId ? [p.takeId] : []), ...(p.aside ?? [])]) {
+          this.unshow(this.askOf(id));
+          this.touch(this.askOf(id));
+        }
         break;
-      case "skip":
-        if (p.takeId) this.unshow(this.runOf(p.takeId), p.takeId);
-        this.set(p.id, p.takeId, "skipped");
+      case "skip": {
+        // A skip drops the take's whole line: every open version of it.
+        const v = this.viewOf(p.takeId);
+        const line = v ? this.takes.filter((t) => t.line === v.line && (t === v || t.state === "open")) : [];
+        for (const t of line) {
+          this.unshow(this.askOf(t.id), t.id);
+          this.set(p.id, t.id, "skipped");
+        }
+        if (v) this.touch(this.askOf(v.id));
         break;
+      }
       case "undo":
         if (p.undoes) {
           for (const [id, st] of this.prior.get(p.undoes) ?? []) {
             const i = this.tv.get(id);
             if (i !== undefined) this.takes[i]!.state = st;
+            this.touch(this.askOf(id));
           }
           this.undone.add(p.undoes);
           const i = this.changeAt.get(p.undoes);
@@ -423,30 +568,30 @@ export class Fold {
     return i !== undefined && this.takes[i]!.state === "open";
   }
 
-  /** The open take that was shown last, or "" when every run shows the original. */
+  /** The open take that was shown last, or "" when every ask shows the original. */
   shown(): TakeId | "" {
     for (const take of [...this.rawShown.values()].reverse()) if (this.isOpen(take)) return take;
     return "";
   }
 
-  /** The open takes that the app shows, one per run at most, in run order. */
+  /** The open takes that the app shows, one per ask at most, in ask order. */
   showing(): TakeId[] {
     const out: TakeId[] = [];
-    for (const run of this.asks.keys()) {
-      const take = this.rawShown.get(run);
+    for (const ask of this.askInfo.keys()) {
+      const take = this.rawShown.get(ask);
       if (take !== undefined && this.isOpen(take)) out.push(take);
     }
     return out;
   }
 
-  /** The open take that a run shows, or "" for the original. */
-  shownOf(run: RunId): TakeId | "" {
-    const take = this.rawShown.get(run);
+  /** The open take that an ask shows, or "" for the original. A run's id names its ask. */
+  shownOf(ask: RunId): TakeId | "" {
+    const take = this.rawShown.get(this.askOfRun(ask));
     return take !== undefined && this.isOpen(take) ? take : "";
   }
 
   /**
-   * The files of the shown takes that a newer run's shown take also
+   * The files of the shown takes that a newer ask's shown take also
    * holds, by take: each path with the newest take that holds it. The app
    * serves that take's version.
    */
@@ -476,10 +621,40 @@ export class Fold {
     return [...this.openRuns];
   }
 
-  /** The run that works now, by the log: the last run with no outcome, or "". */
-  running(): RunId | "" {
-    const all = this.open();
-    return all.length > 0 ? all[all.length - 1]! : "";
+  /** The reads and writes of a run so far, from the person's entry. */
+  stepsOf(run: RunId): StepView[] {
+    const i = this.askedAt.get(run);
+    return i === undefined ? [] : [...(this.entries[i]!.steps ?? [])];
+  }
+
+  /** The runs of an ask, in log order. Empty for an ask that the log does not know. */
+  runsOf(ask: RunId): RunId[] {
+    return [...(this.askInfo.get(this.askOfRun(ask))?.runs ?? [])];
+  }
+
+  /** True when the log knows this ask: the id of an ask's first run. */
+  hasAsk(ask: RunId): boolean {
+    return this.askInfo.has(ask);
+  }
+
+  /** The asks as the overlay shows them. `running` and `queue` are the runs that work and wait. */
+  askViews(running: readonly RunId[], queue: readonly RunId[]): AskView[] {
+    const takes = new Map<RunId, TakeView[]>();
+    for (const t of this.takes) {
+      const ask = this.askOf(t.id);
+      takes.set(ask, [...(takes.get(ask) ?? []), t]);
+    }
+    return [...this.askInfo.values()].map((a) => {
+      const mine = takes.get(a.id) ?? [];
+      const state: AskView["state"] = a.runs.some((r) => running.includes(r))
+        ? "working"
+        : a.runs.some((r) => queue.includes(r))
+          ? "waiting"
+          : mine.length > 0 && mine.every((t) => t.state !== "open")
+            ? "done"
+            : "ready";
+      return { id: a.id, title: a.title, runs: [...a.runs], shown: this.shownOf(a.id), state, seq: a.seq };
+    });
   }
 
   /** The changes that started and did not end, in log order. */
@@ -556,32 +731,36 @@ export class Fold {
   }
 
   /**
-   * The thread state, a copy. live is the running run's reply so far, held
-   * by the core. queue holds the asks that wait: they have no outcome in
-   * the log either, but they do not work. stale holds the paths of each
+   * The thread state, a copy. live holds each working run's reply so far,
+   * held by the core. queue holds the asks that wait: they have no outcome
+   * in the log either, but they do not work. stale holds the paths of each
    * open take that moved on disk.
    */
   state(
-    live?: { run: RunId; text: string },
+    live: ReadonlyArray<{ run: RunId; text: string }> = [],
     queue: RunId[] = [],
     stale?: ReadonlyMap<TakeId, readonly string[]>,
   ): ThreadState {
-    const working = this.open().filter((r) => !queue.includes(r));
+    const running = this.open().filter((r) => !queue.includes(r));
     const s: ThreadState = {
       entries: structuredClone(this.entries),
       takes: this.takeViews(stale),
       comments: this.commentViews(),
+      asks: this.askViews(running, queue),
       shown: this.shown(),
       showing: this.showing(),
-      running: working.at(-1) ?? "",
+      running,
       seq: this.seq,
     };
-    if (live && live.run === s.running) {
-      s.live = { ...live };
-      // The take names so far, for the bar's tags while the run works.
-      const names = labels(live.text);
-      const most = Math.max(0, ...[...names.keys()].filter((n) => n <= MAX_TAKES));
-      if (most > 0) s.live.labels = Array.from({ length: most }, (_, i) => names.get(i + 1) ?? "");
+    if (running.length > 0) {
+      s.live = running.map((run) => {
+        const out: LiveReply = { run, text: live.find((l) => l.run === run)?.text ?? "" };
+        // The take names so far, for the bar's tags while the run works.
+        const names = labels(out.text);
+        const most = Math.max(0, ...[...names.keys()].filter((n) => n <= MAX_TAKES));
+        if (most > 0) out.labels = Array.from({ length: most }, (_, i) => names.get(i + 1) ?? "");
+        return out;
+      });
     }
     if (queue.length > 0) s.queue = [...queue];
     return s;

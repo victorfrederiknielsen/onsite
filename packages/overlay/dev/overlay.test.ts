@@ -31,14 +31,17 @@ let fake: FakeOnsite;
 let hot: FakeHot;
 
 /** Mounts the overlay on the fake server. `pace` is the time of each scripted step of a run, in milliseconds. */
-function mount(initial?: ThreadState, pace = 2, opts: { toastMs?: number } = {}) {
+/** Mounts the overlay on a fake server. `runsAtOnce` sets the fake's prefs before the overlay reads them. */
+function mount(initial?: ThreadState, pace = 2, opts: { toastMs?: number; runsAtOnce?: number } = {}) {
   hot = new FakeHot();
   fake = new FakeOnsite(
     <E extends WsEventName>(event: E, data: WsEvents[E]) => queueMicrotask(() => hot.emit(event, data)),
     pace,
     initial,
   );
-  o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20, ...opts });
+  const { runsAtOnce, ...rest } = opts;
+  if (runsAtOnce !== undefined) fake.prefs = { ...fake.prefs, runsAtOnce };
+  o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20, ...rest });
   return o;
 }
 
@@ -90,7 +93,7 @@ describe("the overlay", () => {
     expect(ask.text).toBe("Make the budget easier to read");
     expect(ask.selection?.[0]).toMatchObject({ src: PAGE_STAMPS.budget, comp: "ProjectCard", tag: "div" });
     await until(() => $("[data-live]")?.textContent?.includes("budget") === true);
-    await until(() => o!.thread.running === "" && o!.thread.takes.length === 2);
+    await until(() => o!.thread.running.length === 0 && o!.thread.takes.length === 2);
     await until(() => $("[data-takebar]") !== null);
     // Each ask numbers its takes from 1; Original is a toggle apart from them.
     expect($$("[data-takebar] [data-take]").map((b) => b.textContent)).toEqual(["1", "2"]);
@@ -151,8 +154,8 @@ describe("the overlay", () => {
   it("restores the reply so far after a reload", async () => {
     const s = emptyState();
     s.entries = [{ id: "r9", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Hi", steps: [] }];
-    s.running = "r9";
-    s.live = { run: "r9", text: "Half a reply" };
+    s.running = ["r9"];
+    s.live = [{ run: "r9", text: "Half a reply" }];
     mount(s);
     o!.setOpen(true);
     await until(() => $("[data-live]")?.textContent === "Half a reply");
@@ -161,8 +164,8 @@ describe("the overlay", () => {
   it("streams the reply in the final reply's paragraphs and lines, and keeps it one element when the run ends", async () => {
     const s = emptyState();
     s.entries = [{ id: "r9", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Hi", steps: [] }];
-    s.running = "r9";
-    s.live = { run: "r9", text: "First paragraph." };
+    s.running = ["r9"];
+    s.live = [{ run: "r9", text: "First paragraph." }];
     mount(s);
     o!.setOpen(true);
     await until(() => $("[data-live] p") !== null);
@@ -180,7 +183,7 @@ describe("the overlay", () => {
     expect(reply.querySelector("p:last-child > .caret:last-child")).not.toBeNull();
     // The run ends with the same text: the reply, its paragraphs and their text stay.
     const next = structuredClone(s);
-    next.running = "";
+    next.running = [];
     delete next.live;
     next.seq += 1;
     next.entries.push({ id: "r9", at: "2026-11-28T10:00:05Z", who: "agent", kind: "ask", text: full });
@@ -210,7 +213,7 @@ describe("the overlay", () => {
   it("outlines what the takes changed while Alt is held, and hides it on release", async () => {
     mount();
     await fake.routes["POST ask"]({ message: "x", count: 2, context: { selection: [], page: o!.thread as never } });
-    await until(() => fake.state.running === "");
+    await until(() => fake.state.running.length === 0);
     await until(() => o!.thread.takes.length === 2);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true }));
     // One ask, one label, though its two takes changed different elements.
@@ -353,8 +356,8 @@ describe("the overlay", () => {
   it("shows Stop and Queue while a run works, with the shortcut in Queue's tooltip", async () => {
     const s = emptyState();
     s.entries = [{ id: "r1", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Long" }];
-    s.running = "r1";
-    mount(s);
+    s.running = ["r1"];
+    mount(s, 2, { runsAtOnce: 1 });
     o!.setOpen(true);
     await until(() => named("[data-send]") === "Queue");
     expect(named("[data-stop]")).toBe("Stop");
@@ -428,8 +431,8 @@ describe("the overlay", () => {
   it("pins while a run works: a comment starts no run and never queues", async () => {
     const s = emptyState();
     s.entries = [{ id: "r1", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Long" }];
-    s.running = "r1";
-    mount(s);
+    s.running = ["r1"];
+    mount(s, 2, { runsAtOnce: 1 });
     o!.setOpen(true);
     await until(() => named("[data-send]") === "Queue");
     o!.togglePin(document.querySelector("h1")!);
@@ -439,7 +442,7 @@ describe("the overlay", () => {
     $("[data-pin-comment]")!.click();
     await until(() => fake.state.comments.length === 1 && !o!.busy);
     expect(fake.state.queue ?? []).toHaveLength(0);
-    expect(fake.state.running).toBe("r1");
+    expect(fake.state.running).toEqual(["r1"]);
   });
 
   it("says to choose an element when ⌥↵ comes with no selection", () => {
@@ -542,7 +545,7 @@ describe("the quiet panel", () => {
       },
       { id: "r1", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
     ];
-    s.takes = [{ id: "r1-1", no: 1, of: "r1", state: "open", files: [] }];
+    s.takes = [{ id: "r1-1", no: 1, of: "r1", version: 1, line: "r1-1", state: "open", files: [] }];
     s.shown = "r1-1";
     mount(s);
     o!.setOpen(true);
@@ -852,7 +855,7 @@ describe("the open panel keeps its header in place", () => {
     await o!.send();
     await until(() => $("[data-live]") !== null);
     expect(box()).toEqual(first);
-    await until(() => o!.thread.running === "" && $("[data-takebar]") !== null);
+    await until(() => o!.thread.running.length === 0 && $("[data-takebar]") !== null);
     expect(box()).toEqual(first);
     for (const tab of ["changes", "export", "thread"] as const) {
       o!.setTab(tab);
@@ -895,9 +898,9 @@ describe("the take bar", () => {
       { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
     ];
     s.takes = [
-      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
-      { id: "r1-2", no: 2, of: "r1", state: "open", files: [] },
-      { id: "r2-1", no: 1, of: "r2", state: "open", files: [] },
+      { id: "r1-1", no: 1, of: "r1", version: 1, line: "r1-1", state: "open", files: [] },
+      { id: "r1-2", no: 2, of: "r1", version: 1, line: "r1-2", state: "open", files: [] },
+      { id: "r2-1", no: 1, of: "r2", version: 1, line: "r2-1", state: "open", files: [] },
     ];
     s.shown = "r1-2";
     return s;
@@ -1053,8 +1056,8 @@ describe("a stale take", () => {
       { id: "r1", at, who: "agent", kind: "takes", text: "Done.", takes: [1, 2] },
     ];
     s.takes = [
-      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
-      { id: "r1-2", no: 2, of: "r1", state: "open", files: [] },
+      { id: "r1-1", no: 1, of: "r1", version: 1, line: "r1-1", state: "open", files: [] },
+      { id: "r1-2", no: 2, of: "r1", version: 1, line: "r1-2", state: "open", files: [] },
     ];
     s.shown = "r1-2";
     return s;
@@ -1255,15 +1258,33 @@ describe("two asks that show a take each", () => {
       { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
     ];
     s.takes = [
-      { id: "r1-1", no: 1, of: "r1", state: "open", files: [stat("src/components/ProjectCard.tsx")] },
+      {
+        id: "r1-1",
+        no: 1,
+        of: "r1",
+        version: 1,
+        line: "r1-1",
+        state: "open",
+        files: [stat("src/components/ProjectCard.tsx")],
+      },
       {
         id: "r1-2",
         no: 2,
         of: "r1",
+        version: 1,
+        line: "r1-2",
         state: "open",
         files: [stat("src/components/ProjectCard.tsx"), stat("src/styles.css")],
       },
-      { id: "r2-1", no: 1, of: "r2", state: "open", files: [stat("src/pages/Projects.tsx"), stat("src/styles.css")] },
+      {
+        id: "r2-1",
+        no: 1,
+        of: "r2",
+        version: 1,
+        line: "r2-1",
+        state: "open",
+        files: [stat("src/pages/Projects.tsx"), stat("src/styles.css")],
+      },
     ];
     s.showing = ["r1-2", "r2-1"];
     s.shown = "r2-1";
@@ -1423,9 +1444,9 @@ describe("two asks that show a take each", () => {
 
     it("lets a queued ask build on a finished ask's take that serves the selection, never on the working run's", async () => {
       const s = both();
-      s.running = "r2";
+      s.running = ["r2"];
       s.entries = s.entries.filter((e) => !(e.id === "r2" && e.who === "agent"));
-      mount(s);
+      mount(s, 2, { runsAtOnce: 1 });
       o!.setOpen(true);
       await until(() => named("[data-send]") === "Queue");
       // The title shows the working run's take: the queued ask starts from the disk.
@@ -1476,6 +1497,8 @@ describe("the frame of a run", () => {
       id: `r1-${i + 1}`,
       no: i + 1,
       of: "r1",
+      version: 1,
+      line: `r1-${i + 1}`,
       state: "open" as const,
       files: [],
       label: ["a bar", "a ring", "a bigger title"][i],
@@ -1497,7 +1520,7 @@ describe("the frame of a run", () => {
         steps: [{ tool: "src_read", path: "src/components/ProjectCard.tsx" }],
       },
     ];
-    s.running = "r7";
+    s.running = ["r7"];
     // A box on screen, so the layer shows the tag (happy-dom has no layout).
     const budget = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
     budget.getBoundingClientRect = () => new DOMRect(100, 200, 180, 40);
@@ -1554,7 +1577,7 @@ describe("the frame of a run", () => {
         steps: [{ tool: "src_read", path: "src/components/ProjectCard.tsx" }],
       },
     ];
-    s.running = "r7";
+    s.running = ["r7"];
     mount(s);
     await until(() => framed("r7") === 1);
     expect(frames("r7")[0]?.classList.contains("working")).toBe(true);
@@ -1604,7 +1627,7 @@ describe("the frame of a run", () => {
     o!.textarea.dispatchEvent(new Event("input"));
     o!.setCount(2);
     await o!.send();
-    await until(() => o!.thread.running === "" && $(".framebar") !== null);
+    await until(() => o!.thread.running.length === 0 && $(".framebar") !== null);
     expect(frames().length).toBeGreaterThan(0);
     expect(frames().every((b) => b.classList.contains("done"))).toBe(true);
     expect($(".frametag")).toBeNull();
@@ -1721,7 +1744,7 @@ describe("the frame of a run", () => {
       },
       { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [2] },
     );
-    s.takes.push({ id: "r2-1", no: 2, of: "r2", state: "open", files: [] });
+    s.takes.push({ id: "r2-1", no: 2, of: "r2", version: 1, line: "r2-1", state: "open", files: [] });
     s.shown = "r2-1";
     mount(s);
     await until(() => $(".framebar") !== null);
@@ -2265,7 +2288,7 @@ describe("the quick chat", () => {
     mount();
     // A take, so the Alt view would have something to show.
     await fake.routes["POST ask"]({ message: "x", count: 1, context: { selection: [], page: o!.thread as never } });
-    await until(() => o!.thread.takes.length === 1 && o!.thread.running === "");
+    await until(() => o!.thread.takes.length === 1 && o!.thread.running.length === 0);
     const key = (type: string, init: KeyboardEventInit) =>
       o!.textarea.dispatchEvent(new KeyboardEvent(type, { bubbles: true, composed: true, cancelable: true, ...init }));
     const pinOnce = async (text: string) => {
@@ -2312,7 +2335,7 @@ describe("the quick chat", () => {
   it("hides the Alt view on ⌥↵ when Alt was held long enough to show it", async () => {
     mount();
     await fake.routes["POST ask"]({ message: "x", count: 1, context: { selection: [], page: o!.thread as never } });
-    await until(() => o!.thread.takes.length === 1 && o!.thread.running === "");
+    await until(() => o!.thread.takes.length === 1 && o!.thread.running.length === 0);
     altClick(budget());
     await sleep(0);
     o!.textarea.value = "Slow fingers";
@@ -2357,11 +2380,11 @@ describe("the queue", () => {
 
   it("queues an ask while a run works, frames its element, and starts it when the run ends", async () => {
     // Slow steps, so the first run still works when the second ask goes.
-    mount(undefined, 150);
+    mount(undefined, 150, { runsAtOnce: 1 });
     altClick(budget());
     await typeAndSend("Make the budget easier to read");
-    await until(() => o!.thread.running !== "");
-    const first = o!.thread.running;
+    await until(() => o!.thread.running.length > 0);
+    const first = o!.thread.running[0];
     // A second ask from the quick chat while the first works: the button says Queue.
     altClick(document.querySelector("h1")!);
     o!.textarea.value = "A calmer heading";
@@ -2378,17 +2401,50 @@ describe("the queue", () => {
     expect($$(`.box.frame.queued[data-frame="${second}"]`)).toHaveLength(1);
     expect($("[data-dock]")?.getAttribute("aria-label")).toContain("1 waiting");
     // The first run ends; the second starts on its own.
-    await until(() => o!.thread.running === second, 4000);
+    await until(() => o!.thread.running.includes(second), 4000);
     expect(o!.thread.entries.some((e) => e.id === first && e.who === "agent")).toBe(true);
     expect(o!.thread.queue).toBeUndefined();
   });
 
-  it("cancels an ask that waits from its frame's tag and from the thread", async () => {
+  it("starts a second ask at once with two runs at once: Send stays, both replies stream, and Stop stops the newest", async () => {
     mount(undefined, 150);
+    o!.setOpen(true);
+    await until(() => o!.runsAtOnce === 2);
+    o!.togglePin(budget());
+    await typeAndSend("one");
+    await until(() => o!.thread.running.length === 1);
+    const first = o!.thread.running[0]!;
+    // One run works, and a second is free: the button still says Send, with Stop beside it.
+    o!.togglePin(document.querySelector("h1")!);
+    o!.textarea.value = "two";
+    o!.textarea.dispatchEvent(new Event("input"));
+    expect(named("[data-send]")).toBe("Send");
+    expect($("[data-stop]")).not.toBeNull();
+    await o!.send();
+    await until(() => o!.thread.running.length === 2);
+    const second = o!.thread.running[1]!;
+    expect(o!.thread.queue).toBeUndefined();
+    // Both runs are at work: each turn has its own live reply.
+    await until(() => (o!.live.get(first) ?? "") !== "" && (o!.live.get(second) ?? "") !== "", 4000);
+    expect($(`[data-live="${first}"]`)).not.toBeNull();
+    expect($(`[data-live="${second}"]`)).not.toBeNull();
+    // Now every run at once works: a third ask would wait.
+    expect(named("[data-send]")).toBe("Queue");
+    // Stop stops the newest run; the first goes on.
+    $("[data-stop]")!.click();
+    await until(() => o!.thread.running.length === 1);
+    expect(o!.thread.running).toEqual([first]);
+    expect(o!.thread.entries.find((e) => e.id === second && e.who === "agent")?.stopped).toBe(true);
+    await o!.stop(first);
+    await until(() => o!.thread.running.length === 0);
+  });
+
+  it("cancels an ask that waits from its frame's tag and from the thread", async () => {
+    mount(undefined, 150, { runsAtOnce: 1 });
     o!.setOpen(true);
     o!.togglePin(budget());
     await typeAndSend("one");
-    await until(() => o!.thread.running !== "");
+    await until(() => o!.thread.running.length > 0);
     o!.togglePin(document.querySelector("h1")!);
     await typeAndSend("two");
     o!.togglePin(budget());
@@ -2414,12 +2470,12 @@ describe("the queue", () => {
       { id: "r2", at, who: "person", kind: "ask", text: "Something long" },
     ];
     s.takes = [
-      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
-      { id: "r2-1", no: 1, of: "r2", state: "open", files: [] },
+      { id: "r1-1", no: 1, of: "r1", version: 1, line: "r1-1", state: "open", files: [] },
+      { id: "r2-1", no: 1, of: "r2", version: 1, line: "r2-1", state: "open", files: [] },
     ];
     s.shown = "r1-1";
-    s.running = "r2";
-    mount(s);
+    s.running = ["r2"];
+    mount(s, 2, { runsAtOnce: 1 });
     o!.setOpen(true);
     await until(() => named("[data-send]") === "Queue");
     expect(o!.baseTake()?.id).toBe("r1-1");
@@ -2441,9 +2497,9 @@ describe("the queue", () => {
       kind: "ask" as const,
       text: id,
     }));
-    s.running = "r1";
+    s.running = ["r1"];
     s.queue = ["r2", "r3", "r4"];
-    mount(s);
+    mount(s, 2, { runsAtOnce: 1 });
     o!.setOpen(true);
     await until(() => named("[data-send]") === "Queue");
     o!.textarea.value = "One more";
@@ -2470,7 +2526,7 @@ describe("updates in place", () => {
         steps: [{ tool: "src_read", path: "src/components/ProjectCard.tsx" }],
       },
     ];
-    s.running = "r1";
+    s.running = ["r1"];
     mount(s);
     o!.setOpen(true);
     await until(() => $(".panel .status .spin") !== null);
@@ -2549,7 +2605,7 @@ describe("a render never turns one button into another", () => {
   const stopped = () => fake.state.entries.some((e) => e.who === "agent" && e.stopped);
 
   it("makes Stop and Queue new nodes after Send, and gives the focus to Queue, never to Stop", async () => {
-    mount();
+    mount(undefined, 2, { runsAtOnce: 1 });
     fake.hold("after-read");
     o!.setOpen(true);
     // The open panel puts the focus on the textarea a moment later.
@@ -2570,18 +2626,18 @@ describe("a render never turns one button into another", () => {
     // One more Enter or Space presses Queue: with no draft it cannot act, and the run goes on.
     (focused() as HTMLElement).click();
     await sleep(30);
-    expect(o!.thread.running).not.toBe("");
+    expect(o!.thread.running).not.toEqual([]);
     expect(stopped()).toBe(false);
   });
 
   it("keeps the focus on Queue when a queued ask starts, and gives a Stop with the focus to the textarea", async () => {
-    mount();
+    mount(undefined, 2, { runsAtOnce: 1 });
     fake.hold("after-read");
     o!.setOpen(true);
     type("one");
     await o!.send();
     await until(() => fake.waitsAt("after-read"));
-    const first = o!.thread.running;
+    const first = o!.thread.running[0];
     type("two");
     const queue = $("[data-panel] [data-send]")!;
     queue.focus();
@@ -2591,18 +2647,18 @@ describe("a render never turns one button into another", () => {
     // The run ends and the queued ask starts: Queue stays, with the focus.
     fake.release("after-read");
     fake.hold("after-read");
-    await until(() => fake.waitsAt("after-read") && o!.thread.running !== first);
+    await until(() => fake.waitsAt("after-read") && !o!.thread.running.includes(first!));
     expect(focused()?.getAttribute("aria-label")).toBe("Queue");
     // Stop has the focus when that run ends and the next queued ask starts: the next Stop is a new node.
     type("three");
     await o!.send();
     await until(() => (o!.thread.queue?.length ?? 0) === 1 && !o!.busy);
-    const second = o!.thread.running;
+    const second = o!.thread.running[0];
     const stop = $("[data-panel] [data-stop]")!;
     stop.focus();
     fake.release("after-read");
     fake.hold("after-read");
-    await until(() => fake.waitsAt("after-read") && o!.thread.running !== second);
+    await until(() => fake.waitsAt("after-read") && !o!.thread.running.includes(second!));
     expect($("[data-panel] [data-stop]")).not.toBe(stop);
     expect(focused()).toBe(o!.textarea);
     expect(stopped()).toBe(false);
@@ -2617,8 +2673,8 @@ describe("a render never turns one button into another", () => {
       { id: "r2", at, who: "agent", kind: "ask", text: "Done.", takes: [1] },
     ];
     s.takes = [
-      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
-      { id: "r2-1", no: 1, of: "r2", state: "open", files: [] },
+      { id: "r1-1", no: 1, of: "r1", version: 1, line: "r1-1", state: "open", files: [] },
+      { id: "r2-1", no: 1, of: "r2", version: 1, line: "r2-1", state: "open", files: [] },
     ];
     s.shown = "r1-1";
     mount(s);
@@ -2661,12 +2717,12 @@ describe("a render never turns one button into another", () => {
       { id: "r4", at, who: "person", kind: "ask", text: "Waits" },
     ];
     s.takes = [
-      { id: "r1-1", no: 1, of: "r1", state: "open", files: [] },
-      { id: "r1-2", no: 2, of: "r1", state: "open", files: [] },
-      { id: "r2-1", no: 1, of: "r2", state: "open", files: [] },
+      { id: "r1-1", no: 1, of: "r1", version: 1, line: "r1-1", state: "open", files: [] },
+      { id: "r1-2", no: 2, of: "r1", version: 1, line: "r1-2", state: "open", files: [] },
+      { id: "r2-1", no: 1, of: "r2", version: 1, line: "r2-1", state: "open", files: [] },
     ];
     s.shown = "r1-2";
-    s.running = "r3";
+    s.running = ["r3"];
     s.queue = ["r4"];
     s.comments = [comment("m1", "Too tight"), comment("m2", "Too loud")];
     mount(s);

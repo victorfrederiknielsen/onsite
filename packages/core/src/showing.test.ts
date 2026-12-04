@@ -53,13 +53,19 @@ const write = (p: string, content: string, take?: number) => ({
   input: { path: p, content, ...(take ? { take } : {}) },
 });
 
+/** Lets one run work at a time, so the asks after the first wait in the queue. */
+function oneAtOnce(dir: string): void {
+  writeApp(dir, ".onsite/prefs.json", JSON.stringify({ scheme: "auto", runsAtOnce: 1 }));
+}
+
 /**
- * Two asks on different elements: the second waits in the queue while the
- * first works, so it starts from the disk. Each run's script is
- * picked by its message. Both runs show their take 1 when they end.
+ * Two asks on different elements, one run at a time: the second waits in
+ * the queue while the first works, so it starts from the disk. Each run's
+ * script is picked by its message. Both runs show their take 1 when they end.
  */
 async function twoRuns(scripts: Record<string, Script>, countA = 1) {
   const dir = app();
+  oneAtOnce(dir);
   const agent = new FakeAgent((ask) => scripts[ask.message]!);
   const core = await createCore({ root: dir, agent, makeTools: createTools, home: path.join(dir, "no-home") });
   cleanups.push(() => core.close());
@@ -68,7 +74,7 @@ async function twoRuns(scripts: Record<string, Script>, countA = 1) {
   const a = await core.ask({ message: "a", count: countA, context: pageContext() });
   const b = await core.ask({ message: "b", context: pageContext() });
   expect(b.queued).toBe(1);
-  await until(core, (s) => s.running === "" && !s.queue && s.showing.length === 2);
+  await until(core, (s) => s.running.length === 0 && !s.queue && s.showing.length === 2);
   return { dir, core, events, a: a.run, b: b.run };
 }
 
@@ -247,10 +253,10 @@ describe("two asks", () => {
     const core = await createCore({ root: dir, agent, makeTools: createTools, home: path.join(dir, "no-home") });
     cleanups.push(() => core.close());
     const a = await core.ask({ message: "a", count: 2, context: pageContext() });
-    await until(core, (s) => s.running === "");
+    await until(core, (s) => s.running.length === 0);
     // The second ask refines the shown take of the first.
     const b = await core.ask({ message: "b", context: pageContext() });
-    await until(core, (s) => s.running === "" && s.showing.length === 2);
+    await until(core, (s) => s.running.length === 0 && s.showing.length === 2);
     expect(core.take(`${b.run}-1`)?.base).toBe(`${a.run}-1`);
     // The refining take holds the card too, so it covers the first take.
     expect(view(core, `${a.run}-1`)?.covered).toEqual([{ path: CARD, by: `${b.run}-1` }]);
@@ -292,7 +298,7 @@ describe("a new ask while two asks show a take each", () => {
     const { dir, core, a, b } = await twoRuns(scripts());
     expect(core.state().shown).toBe(`${b}-1`);
     const c = await core.ask({ message: "c", context: at(CARD) });
-    await until(core, (s) => s.running === "" && s.showing.length === 3);
+    await until(core, (s) => s.running.length === 0 && s.showing.length === 3);
     expect(baseOf(dir, c.run)).toBe(`${a}-1`);
     expect(core.take(`${c.run}-1`)?.base).toBe(`${a}-1`);
     // The new take holds the card change, and leaves the chart to ask 2.
@@ -305,7 +311,7 @@ describe("a new ask while two asks show a take each", () => {
     const { dir, core, a, b } = await twoRuns(scripts());
     await core.show(`${a}-1`);
     const c = await core.ask({ message: "c", context: at(CARD, CHART) });
-    await until(core, (s) => s.running === "");
+    await until(core, (s) => s.running.length === 0);
     expect(baseOf(dir, c.run)).toBe(`${b}-1`);
   });
 
@@ -313,19 +319,20 @@ describe("a new ask while two asks show a take each", () => {
     const { dir, core, a } = await twoRuns(scripts());
     await core.show(`${a}-1`);
     const c = await core.ask({ message: "c", context: pageContext() });
-    await until(core, (s) => s.running === "");
+    await until(core, (s) => s.running.length === 0);
     expect(baseOf(dir, c.run)).toBe(`${a}-1`);
   });
 
   it("builds on the take that the ask names, whatever is selected", async () => {
     const { dir, core, b } = await twoRuns(scripts());
     const c = await core.ask({ message: "c", context: at(CARD), base: `${b}-1` });
-    await until(core, (s) => s.running === "");
+    await until(core, (s) => s.running.length === 0);
     expect(baseOf(dir, c.run)).toBe(`${b}-1`);
   });
 
   it("lets a queued ask build only on a finished run's take that serves the selection", async () => {
     const dir = app();
+    oneAtOnce(dir);
     const run: Record<string, Script> = {
       a: { steps: [write(CARD, cardA)] },
       // Long enough to stay working while the test queues its asks.
@@ -335,7 +342,7 @@ describe("a new ask while two asks show a take each", () => {
     const core = await createCore({ root: dir, agent, makeTools: createTools, home: path.join(dir, "no-home") });
     cleanups.push(() => core.close());
     const a = await core.ask({ message: "a", context: at(CARD) });
-    await until(core, (s) => s.running === "" && s.showing.length === 1);
+    await until(core, (s) => s.running.length === 0 && s.showing.length === 1);
     // Ask 2 starts from the original, so its take does not hold the card.
     // It shows its take after its first write; then the person shows ask 1's take last.
     await core.show("");
@@ -349,7 +356,7 @@ describe("a new ask while two asks show a take each", () => {
     // The chart shows the working run's take: a queued ask starts from the
     // disk, not from ask 1's take that shows last.
     const onChart = await core.ask({ message: "d", context: at(CHART) });
-    expect(core.state().running).toBe(b.run);
+    expect(core.state().running).toEqual([b.run]);
     expect([onCard.queued, onChart.queued]).toEqual([1, 2]);
     expect(baseOf(dir, onCard.run)).toBe(`${a.run}-1`);
     expect(baseOf(dir, onChart.run)).toBeUndefined();
@@ -357,7 +364,7 @@ describe("a new ask while two asks show a take each", () => {
     // Both elements: the newer ask still works, so the base is ask 1's take.
     const onBoth = await core.ask({ message: "e", context: at(CHART, CARD) });
     expect(baseOf(dir, onBoth.run)).toBe(`${a.run}-1`);
-    expect(core.state().running).toBe(b.run);
+    expect(core.state().running).toEqual([b.run]);
     for (const r of [onCard.run, onBoth.run]) await core.cancel(r);
   });
 });

@@ -179,7 +179,7 @@ describe.skipIf(!chrome)("scrolling with the overlay open (real Chrome, fake age
       .poll(
         async () => {
           const s = await route<ThreadState>(page, "GET", "state");
-          return !s.running && s.entries.some((e) => e.who === "agent");
+          return !s.running.length && s.entries.some((e) => e.who === "agent");
         },
         { timeout: 10_000 },
       )

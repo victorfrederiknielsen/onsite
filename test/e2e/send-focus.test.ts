@@ -24,8 +24,8 @@ describe.skipIf(!chrome)("the focus after Send (real Chrome, fake agent)", () =>
     expect(app.agent.waitsAt(name)).toBe(true);
   };
   const idle = async () => {
-    for (let i = 0; i < 300 && (await state()).running; i++) await sleep(50);
-    expect((await state()).running).toBeFalsy();
+    for (let i = 0; i < 300 && (await state()).running.length; i++) await sleep(50);
+    expect((await state()).running.length).toBeFalsy();
   };
   /** The aria-label of the overlay's focused element, or "" with none. */
   const focused = () =>
@@ -33,7 +33,8 @@ describe.skipIf(!chrome)("the focus after Send (real Chrome, fake agent)", () =>
   const stopped = async () => (await state()).entries.some((e) => e.who === "agent" && e.stopped);
 
   beforeAll(async () => {
-    app = await startApp();
+    // One run at a time: these tests send a second ask while the first works, and it waits.
+    app = await startApp({ runsAtOnce: 1 });
     browser = await launch();
     page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
     page.on("pageerror", (e) => errors.push(e.message));
@@ -61,7 +62,7 @@ describe.skipIf(!chrome)("the focus after Send (real Chrome, fake agent)", () =>
     await page.keyboard.press("Enter");
     await page.keyboard.press(" ");
     await sleep(500);
-    expect((await state()).running).toBeTruthy();
+    expect((await state()).running.length).toBeTruthy();
     expect(await stopped()).toBe(false);
     app.agent.open("enter");
     await idle();
@@ -77,7 +78,7 @@ describe.skipIf(!chrome)("the focus after Send (real Chrome, fake agent)", () =>
     expect(await focused()).toBe("Queue");
     await page.keyboard.press(" ");
     await sleep(300);
-    expect((await state()).running).toBeTruthy();
+    expect((await state()).running.length).toBeTruthy();
     // A second ask waits; the first run ends and the queued ask starts.
     app.script({ steps: [{ text: "Two. " }, { gate: "second" }, { text: "Done." }] });
     await o("[data-panel] textarea").fill("A calmer card");
@@ -90,7 +91,7 @@ describe.skipIf(!chrome)("the focus after Send (real Chrome, fake agent)", () =>
     expect(await focused()).toBe("Queue");
     await page.keyboard.press("Enter");
     await sleep(500);
-    expect((await state()).running).toBeTruthy();
+    expect((await state()).running.length).toBeTruthy();
     expect(await stopped()).toBe(false);
     app.agent.open("second");
     await idle();

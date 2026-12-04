@@ -137,8 +137,8 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
     await page.keyboard.type(text);
     await page.keyboard.press("Control+Enter");
     await expect
-      .poll(async () => (await route<ThreadState>(page, "GET", "state")).running, { timeout: 10_000 })
-      .toBe("");
+      .poll(async () => (await route<ThreadState>(page, "GET", "state")).running.length, { timeout: 10_000 })
+      .toBe(0);
     await o(".tcard").waitFor();
     await settled(o(".tcard"));
     await page.waitForTimeout(500);

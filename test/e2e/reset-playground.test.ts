@@ -99,7 +99,7 @@ describe.skipIf(!chrome || !hasGit)("Reset playground (real Chrome, a copy in a 
   const disk = (p: string) => readFileSync(join(root, p), "utf8");
   const head = (p: string) => git(root, "show", `HEAD:${p}`);
   const state = () => route<ThreadState>(page, "GET", "state");
-  const idle = () => expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+  const idle = () => expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
   const h1 = (text: string) =>
     page.waitForFunction((t) => document.querySelector("h1")?.textContent === t, text, { timeout: 20_000 });
   const script = (s: Script) => writeFileSync(scriptFile(), JSON.stringify(s));

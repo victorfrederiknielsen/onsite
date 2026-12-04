@@ -18,7 +18,7 @@ import type {
   SkillInfo,
   WorkingLogo,
 } from "@onsite/core";
-import { DESIGN_BASE_NAMES, DESIGN_BASES, MAX_TAKES } from "@onsite/core";
+import { DESIGN_BASE_NAMES, DESIGN_BASES, MAX_RUNNING, MAX_TAKES } from "@onsite/core";
 import { ANCHORS } from "./dock.ts";
 import { altKey, h, isTyping, svg } from "./dom.ts";
 import { showingOf } from "./frames.ts";
@@ -638,7 +638,7 @@ export class SettingsMenu {
   }
 
   async runPreset(p: Preset) {
-    if (this.o.thread.running) {
+    if (this.o.wouldQueue()) {
       this.o.showToast("A change is running. Wait for it, or stop it.");
       return;
     }
@@ -744,6 +744,16 @@ export class SettingsMenu {
         "How many takes the composer asks for, until you change it.",
       ),
       row(
+        "Runs at once",
+        seg(
+          "Runs at once",
+          o.runsAtOnce,
+          Array.from({ length: MAX_RUNNING }, (_, i) => [i + 1, String(i + 1)] as [number, string]),
+          (n) => void this.setRunsAtOnce(n),
+        ),
+        "How many asks the agent works on at the same time. More asks wait in the queue.",
+      ),
+      row(
         "Scheme",
         seg<SchemePref>(
           "Scheme",
@@ -835,6 +845,17 @@ export class SettingsMenu {
       this.o.showToast(`Could not change the default takes: ${(e as Error).message}`);
     }
     this.draw();
+  }
+
+  /** Saves how many runs work at once. More runs start the asks that wait at once; fewer stop none. */
+  async setRunsAtOnce(n: number) {
+    try {
+      await this.o.savePrefs({ runsAtOnce: n });
+    } catch (e) {
+      this.o.showToast(`Could not change the runs at once: ${(e as Error).message}`);
+    }
+    this.draw();
+    this.o.render();
   }
 
   // ─── Shared ──────────────────────────────────────────────────────────
