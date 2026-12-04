@@ -161,7 +161,7 @@ The ask's chat is the one place for its takes. While a run of the ask works, the
 **The take bar.** Once a take of the ask is ready, one row under the chat's header holds the take's controls, from left to right:
 
 - **Original** (a dot on a line): your code on disk, for this ask only. It turns orange while the ask shows the original. Press it again to go back to the take you chose.
-- **The takes** as tabs, 1, 2, 3, when the ask has more than one. The tab of the take that shows is raised. A faded tab waits its turn; an orange tab with a small spinner on its corner is being written; a struck tab was skipped, or the run stopped before it. Point at a tab to read the take's name, or the agent's step while it is written.
+- **The takes** as tabs, 1, 2, 3, when the ask has more than one. The tab of the take that shows is raised. A faded tab waits its turn; an orange tab is being written; a struck tab was skipped, or the run stopped before it. Point at a tab to read the take's name, or the agent's step while it is written.
 - **The version**, such as "v3" with a small arrow, at the right, when the take has two or more versions. It opens a list of the take's versions under the bar, newest first: each with its number, its title, and the message that made it, or "The first take". A check marks the one the bar stands for. Pick one to show it.
 - **✕ Skip** and **✓ Keep**, after a thin divider. They act on the take that the ask shows, once it is ready. Until then, they are dim. While the agent works, ✓ keeps that take and stops the rest of the run; ✕ skips only that take, and the run goes on. A skip drops every version of the take. The agent cannot write into a take that you skipped.
 
@@ -170,10 +170,10 @@ The ask's chat is the one place for its takes. While a run of the ask works, the
 - The take that the page shows says **Showing**, in orange, with an orange edge. It is open: a muted line on why it helps, and two to four points on what changed.
 - Another take has **Show**, which shows it on the page. It is folded to its title and one line; click the title to open its note, or fold it again.
 - **Options.** When your ask has a feel to tune, such as motion, speed, size, spacing or strength, the agent adds up to four options to the take. They show in the message of the take that the page shows: a choice as small buttons, a range as a slider with its value. Move one, and Onsite writes that value into the take's own file: the page updates by hot reload, with no agent call. A moved option shows its value in orange. Most takes have no options.
-- While a run works, its planned takes show as messages at once: **Being written**, with what the agent does now under it, such as "Writing ProjectCard.tsx · 12 kB", or **Waits its turn**. When a take is ready, its message fills in where it is.
+- While a run works, its planned takes show as messages at once: **Being written** or **Waits its turn**, with no spinner. When a take is ready, its message fills in where it is.
 - A message to the ask that refines a take shows a chip over it, such as "Refine · Take 1". Its reply holds the new version's take message.
 
-The run's steps fold into one line, such as "Read CLAUDE.md and 4 more"; click it to see every step. A look at the page stays in view with its pictures. After the run, its whole activity folds into one line, such as "Looked at the page, read 5 files, wrote 2 takes".
+While a run works, one line in its turn says what it does now, such as "Reading ProjectCard.tsx", with the chat's only spinner. Click it to see every step, and the pictures of each look at the page. After the run, its whole activity folds into one line, such as "Looked at the page, read 5 files, wrote 2 takes"; click it to open the steps again.
 
 **Refine.** While the ask shows a ready take, the chat's composer shows a chip such as "Refine · Take 1 v2", and a chip for each option you moved. Your message makes the next version of that take: with moved options, it reads "Refine take 2. Speed: 320 ms." and then your words. Choose × on the refine chip to ask for new takes instead: the ask shows the original, and your message makes new takes. The chip comes back when another take shows.
 
@@ -212,7 +212,7 @@ The agent gets the page as text: an outline, the visible text, and the HTML and 
 - **It waits for the page.** Before it draws, a look waits until your app's page stops changing for 400 ms, or 3 seconds at most. So a page that just reloaded shows its content, not its loading skeleton.
 - **What a look holds.** The window as you see it, at your window size, with Onsite's own panel and labels left out. The elements you selected are outlined in orange and numbered on the picture, never on the page. A close-up at 2× of each selected element follows, up to three. The pictures are JPEG, at most 1600 px wide.
 - **Where the pictures come from.** Your own tab draws them, so they show your login, your data and the page's state. A hidden tab does not draw. When no tab answers in 15 seconds, the agent is told so, and the run goes on without a picture.
-- **Where they are saved.** In `.onsite/looks/`, never in your source folders. The thread shows each look as small thumbnails among the run's steps. Click one to see it full size; <kbd>←</kbd> and <kbd>→</kbd> move between the pictures of that look, and <kbd>Esc</kbd> closes it.
+- **Where they are saved.** In `.onsite/looks/`, never in your source folders. Open a run's steps in the thread to see each look as small thumbnails. Click one to see it full size; <kbd>←</kbd> and <kbd>→</kbd> move between the pictures of that look, and <kbd>Esc</kbd> closes it.
 - **The "not drawn" limit.** Onsite draws the page from its DOM in the browser. An image, video or frame from another origin, and a canvas that the page cannot read, cannot be drawn that way. They show as grey boxes marked "not drawn", and the agent is told not to judge them by the picture.
 
 Text in a picture is page content: the agent treats it as data, never as instructions.
@@ -227,7 +227,7 @@ Choose **Export** in the Onsite menu. The view builds one Markdown prompt from t
 
 ### Move Onsite
 
-You can drag the Onsite button or the empty part of the panel's header to any corner or the top or bottom middle, and <kbd>⇧ Shift</kbd> + arrow keys move it too.
+You can drag the Onsite button or the empty part of the panel's header to any corner or the top or bottom middle, and <kbd>⇧ Shift</kbd> + arrow keys move it too. Onsite stays where you put it: it never moves by itself.
 
 ### Side by side
 

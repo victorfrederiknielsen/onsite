@@ -1,7 +1,7 @@
 // Where the dock, the panel and the dock's tooltip sit: six anchors, the
-// nearest anchor to a point, the neighbour of an anchor, and the anchor
-// that keeps the panel off what the person works on. Pure functions of the
-// viewport's size, so the tests need no layout.
+// nearest anchor to a point and the neighbour of an anchor. The panel stays
+// at the anchor that the person chose: it never moves by itself. Pure
+// functions of the viewport's size, so the tests need no layout.
 
 import type { DockAnchor } from "@onsite/core";
 
@@ -238,55 +238,9 @@ export function neighbour(a: DockAnchor, key: string): DockAnchor {
   return a;
 }
 
-/** The part of a rect inside the viewport, or null when none of it shows. */
-export function clip(r: Box, v: Viewport): Box | null {
-  const left = Math.max(0, r.left);
-  const top = Math.max(0, r.top);
-  const right = Math.min(v.w, r.left + r.width);
-  const bottom = Math.min(v.h, r.top + r.height);
-  return right > left && bottom > top ? { left, top, width: right - left, height: bottom - top } : null;
-}
-
 /** The area two rects share. */
 export function overlap(a: Box, b: Box): number {
   const w = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
   const h = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
   return w > 0 && h > 0 ? w * h : 0;
-}
-
-/** How many grid steps lie between two anchors. */
-function steps(a: DockAnchor, b: DockAnchor): number {
-  return Math.abs(COLS.indexOf(colOf(a)) - COLS.indexOf(colOf(b))) + (rowOf(a) === rowOf(b) ? 0 : 1);
-}
-
-/**
- * The anchor for the dock and the open panel, so that they cover the least
- * of the person's targets. `boxesAt` gives the panel's and the dock's rects
- * at an anchor; `targets` are the targets' rects, cut to the viewport.
- *
- * When nothing at the saved anchor covers a target, the saved anchor wins.
- * Otherwise the anchor with the least covered area wins. Ties go to the
- * saved anchor's edge (top or bottom), then to the anchor nearest the saved
- * one, then to bottom-right. When every anchor covers something, the least
- * covering one still wins: the panel never hides.
- */
-export function chooseAnchor(saved: DockAnchor, boxesAt: (a: DockAnchor) => Box[], targets: Box[]): DockAnchor {
-  const cover = (a: DockAnchor) => {
-    let n = 0;
-    for (const b of boxesAt(a)) for (const t of targets) n += overlap(b, t);
-    return n;
-  };
-  if (cover(saved) === 0) return saved;
-  const ranked = ANCHORS.map((a, i) => ({
-    a,
-    key: [cover(a), rowOf(a) === rowOf(saved) ? 0 : 1, steps(a, saved), a === DEFAULT_ANCHOR ? 0 : 1, i],
-  }));
-  ranked.sort((x, y) => {
-    for (let i = 0; i < x.key.length; i++) {
-      const d = (x.key[i] ?? 0) - (y.key[i] ?? 0);
-      if (d !== 0) return d;
-    }
-    return 0;
-  });
-  return ranked[0]?.a ?? saved;
 }

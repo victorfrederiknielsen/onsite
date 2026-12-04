@@ -41,15 +41,12 @@ import {
   type Box,
   besideBox,
   besideRect,
-  chooseAnchor,
-  clip,
   DRAG_MIN,
   dockBox,
   dockCenter,
   nearestAnchor,
   neighbour,
   overPanel,
-  PANEL_H,
   PANEL_W,
   panelHeight,
   rowOf,
@@ -144,10 +141,6 @@ const ALT_WAIT_TYPING = 400;
 
 /** How long the pointer rests on the dock before its tooltip shows, in milliseconds. */
 const TIP_DELAY = 400;
-/** How long the window rests after a resize before the panel checks the person's targets again, in milliseconds. */
-const RESIZE_WAIT = 200;
-/** The panel's height for the target check, before the panel has a height of its own. */
-const PANEL_GUESS = PANEL_H;
 /** The composer's text grows to this height, in pixels, then it scrolls. */
 const TEXT_MAX = 120;
 
@@ -484,15 +477,10 @@ export class Overlay {
   /** The side of its element that the quick chat opened on: it keeps that side while it fits. */
   private quickSide: { el: Element; side: QuickSpot["side"] } | null = null;
   private tipTimer = 0;
-  private resizeTimer = 0;
-  /** While a resize has not rested: the anchor that the target check will choose then. */
-  private resizeAnchor: DockAnchor | null = null;
   /** The timer of a snap that runs. The dock and the panel are not drawn again until it ends. */
   private snapTimer = 0;
   /** A render came while a drag or a snap ran: draw again when it ends. */
   private stale = false;
-  /** A target check came while a snap ran: check when it ends. */
-  private checkLater = false;
   /** A drag of the dock ended: the click that follows does not open the panel. */
   private noClick = false;
   /** The render puts the focus back on a new dock: that is not a new focus. */
@@ -562,8 +550,6 @@ export class Overlay {
       toggleAltMenu: (k) => {
         this.altMenu = this.altMenu === k ? "" : k;
         this.layer.draw();
-        if (this.altMenu) this.avoid();
-        else this.goBack();
       },
       openComment: (id) => {
         this.openComment = id;
@@ -572,8 +558,6 @@ export class Overlay {
       resolve: (id) => void this.resolve(id, true),
       chooseComment: (id) => this.chooseComment(id),
       altKeyName: altKey,
-      // After the draw that changed them: the panel checks its targets again.
-      framesChanged: () => queueMicrotask(() => this.avoid()),
       // The quick chat follows its element as the page scrolls and changes. A selected
       // element that React replaced is found again first: the draw then places again.
       // The render also gives the chips their selection's element now.
@@ -711,10 +695,9 @@ export class Overlay {
       if (this.count === 1) this.count = this.takes;
       const dock = anchorFrom(prefs.dock);
       if (dock !== this.saved && !this.drag) {
-        const avoiding = this.anchor !== this.saved;
         this.saved = dock;
         store.set("dock", dock);
-        if (!avoiding) this.anchor = dock;
+        this.anchor = dock;
       }
       this.render();
       // The scheme follows the page under the dock, which may sit elsewhere now.
@@ -992,21 +975,9 @@ export class Overlay {
     }
     on("scroll", () => this.onScroll(), { capture: true, passive: true });
     on("resize", () => {
-      // The dock and the panel keep their anchor; the target check waits until the resize rests.
-      // The page layer places at once, so the panel and the drawings move in the same frame.
-      // Until the resize rests, a comment's card keeps off the place that the panel goes to then (panelBox).
-      clearTimeout(this.resizeTimer);
-      this.resizeTimer = window.setTimeout(() => {
-        this.resizeAnchor = null;
-        this.avoid();
-      }, RESIZE_WAIT);
+      // The dock and the panel keep their corner. The page layer places at once, so the panel and the drawings move in the same frame.
       this.place();
       this.layer.position();
-      const next = this.chooseAnchorNow();
-      if (next !== (this.resizeAnchor ?? this.anchor)) {
-        this.resizeAnchor = next;
-        this.layer.position();
-      }
       this.placePill();
       this.recheckScheme();
     });
@@ -1207,7 +1178,6 @@ export class Overlay {
     }
     this.render();
     if (this.quick) this.textarea.focus({ preventScroll: true });
-    if (i < 0) this.avoid();
   }
 
   /** Closes the quick chat. The selection clears; the draft stays for the next one. */
@@ -1961,11 +1931,10 @@ export class Overlay {
     if (open) {
       this.loadChangesSoon();
       queueMicrotask(() => this.textarea.focus());
-      this.avoid();
     }
   }
 
-  // ─── The dock's place: drag, keys, snap and the target check ────────
+  // ─── The dock's place: drag, keys and snap ───────────────────────
 
   /** The dock was clicked: open or close the panel, unless a drag of the dock just ended. */
   dockClick() {
@@ -2063,10 +2032,11 @@ export class Overlay {
 
   /**
    * Moves the dock and the panel to an anchor, with a transform from where
-   * they are now (FLIP). "person" saves the anchor in prefs; "avoid" and
-   * "back" do not. Under reduced motion they jump.
+   * they are now (FLIP). "person" saves the anchor in prefs; "back" does
+   * not. Under reduced motion they jump. Only the person moves the panel:
+   * it never moves by itself to keep off what it covers.
    */
-  private snapTo(next: DockAnchor, why: "person" | "avoid" | "back") {
+  private snapTo(next: DockAnchor, why: "person" | "back") {
     // The toast's pill does not glide with the dock: it goes at once, and grows again at the new anchor.
     if (next !== this.anchor) this.dropPill();
     const els = [...this.mover.querySelectorAll<HTMLElement>(".dock, .panel")];
@@ -2118,11 +2088,6 @@ export class Overlay {
     this.snapTimer = 0;
     for (const el of this.mover.querySelectorAll(".snapping")) el.classList.remove("snapping");
     if (this.stale) this.render();
-    else this.goBack();
-    if (this.checkLater) {
-      this.checkLater = false;
-      this.avoid();
-    }
   }
 
   private async saveDock(dock: DockAnchor) {
@@ -2134,63 +2099,14 @@ export class Overlay {
   }
 
   /**
-   * The elements the person works on now: the selection, an open version
-   * menu's elements, and the frame with the open bar (or of the run that
-   * works), with that bar.
+   * The open panel's box: where it ends up, not where a snap or its opening
+   * animation shows it now. A comment's card keeps clear of this box.
    */
-  private targets(): Element[] {
-    return [...this.pins, ...this.layer.menuTargets(), ...this.layer.frameTargets()];
-  }
-
-  /**
-   * Moves the dock and the open panel off the person's targets, for a while.
-   * It runs when a target is added, when the panel opens, and after a resize;
-   * never on scroll, during a drag, or during a snap.
-   */
-  avoid() {
-    // The docked panel sits beside the app, never over it.
-    if (!this.open || this.drag || this.deck) return;
-    if (this.snapTimer) {
-      this.checkLater = true;
-      return;
-    }
-    const next = this.chooseAnchorNow();
-    if (next !== this.anchor) this.snapTo(next, "avoid");
-  }
-
-  /** The anchor that the target check chooses for the targets as they are now, or the anchor now when it has none. */
-  private chooseAnchorNow(): DockAnchor {
-    if (!this.open || this.drag || this.deck) return this.anchor;
-    const v = viewport();
-    const rects = this.targets()
-      .map((el) => clip(el.getBoundingClientRect(), v))
-      .filter((r): r is Box => r !== null);
-    if (!rects.length) return this.anchor;
-    const height = this.mover.querySelector<HTMLElement>(".panel")?.offsetHeight || PANEL_GUESS;
-    return chooseAnchor(this.saved, (a) => [besideRect(a, v, PANEL_W, height), dockBox(a, v)], rects);
-  }
-
-  /**
-   * The open panel's box at an anchor: where it ends up, not where a snap
-   * or its opening animation shows it now. A comment's card keeps clear of
-   * this box, so it moves once when the panel moves. While a resize rests,
-   * the layer's state gives the anchor that the target check will choose,
-   * so the card goes there at once and does not move again when the panel
-   * glides (B10).
-   */
-  private panelBox(at: DockAnchor = this.anchor): Box | null {
+  private panelBox(): Box | null {
     const panel = this.ui.querySelector<HTMLElement>(".panel");
     // The docked panel is not over the page.
     if (!panel || this.deck) return null;
-    const v = viewport();
-    return besideRect(at, v, PANEL_W, at === this.anchor ? panel.offsetHeight : panelHeight(at, v));
-  }
-
-  /** Back to the saved anchor when the panel closes or the targets clear. */
-  private goBack() {
-    if (this.anchor === this.saved || this.drag || this.snapTimer || this.deck) return;
-    const targets = this.pins.length > 0 || this.altMenu !== "" || this.layer.frameTargets().length > 0;
-    if (!this.open || !targets) this.snapTo(this.saved, "back");
+    return besideRect(this.anchor, viewport(), PANEL_W, panel.offsetHeight);
   }
 
   /** Puts the dock, the panel and the tooltip at the anchor. */
@@ -3208,7 +3124,7 @@ export class Overlay {
       alt: this.alt,
       altMarks: this.altMarks,
       altMenu: this.altMenu,
-      avoid: this.panelBox(this.resizeAnchor ?? this.anchor),
+      avoid: this.panelBox(),
       frames,
       selected: frames.some((f) => f.ask === this.askId) ? this.askId : "",
       chatOpen: this.open && this.tab === "thread",
@@ -3256,7 +3172,6 @@ export class Overlay {
     this.placePill();
     // A new logo takes the brackets' place at once, not one frame later.
     this.logo.paint();
-    this.goBack();
   }
 
   /** Puts what a run does now, from a text event, on the state's live reply of the run. */
@@ -3547,7 +3462,6 @@ export class Overlay {
     clearTimeout(this.changesTimer);
     clearTimeout(this.exportTimer);
     clearTimeout(this.tipTimer);
-    clearTimeout(this.resizeTimer);
     clearTimeout(this.snapTimer);
     clearTimeout(this.frameTimer);
     clearTimeout(this.listTimer);

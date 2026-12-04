@@ -203,8 +203,6 @@ export function takeControls(v: TakeBarView, act: TakeActions): Node[] {
                 on: { click: () => on && !busy && t.take!.id !== f.shown && act.show(t.take!.id) },
               },
               String(t.no),
-              // The spinner sits on the tab's corner: it never changes the tab's size.
-              t.state === "writing" || t.busy ? h("span", { class: "spin", "aria-hidden": "true" }) : null,
             );
           }),
         )

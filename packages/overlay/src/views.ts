@@ -15,7 +15,7 @@ import { shotUrl } from "./lightbox.ts";
 import { logoMark } from "./logo.ts";
 import type { Overlay } from "./overlay.ts";
 import { headTime, renderTakeBar, renderVersionList } from "./takebar.ts";
-import { activityLine, foldLine, optionText, refinedNo, renderTakeMsg, runTakes } from "./takemsg.ts";
+import { activityLine, optionText, refinedNo, renderTakeMsg, runTakes } from "./takemsg.ts";
 import { renderReply } from "./text.ts";
 import {
   baseName,
@@ -460,12 +460,11 @@ function renderThread(o: Overlay, ask: AskView): HTMLElement {
 /**
  * One turn of an ask's chat: the person's message, the run's steps, the
  * reply, the take messages and a status line. A refine turn has a chip
- * over the message: "Refine · Take 1". While the run works, the looks at
- * the page show with their pictures, the other steps fold into one line,
- * such as "Read CLAUDE.md and 4 more", and the live step line says what
- * the run does now. After the run, the whole activity folds into one line,
- * such as "Looked at the page, read 5 files, wrote 2 takes". A click on a
- * fold line opens it.
+ * over the message: "Refine · Take 1". While the run works, one line says
+ * what it does now, with the chat's only spinner. After the run, the
+ * whole activity folds into one line, such as "Looked at the page, read 5
+ * files, wrote 2 takes". A click on either line opens every step, the
+ * looks at the page with their pictures too.
  */
 function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: Entry | undefined): HTMLElement {
   const running = o.thread.running.includes(ask.id);
@@ -518,33 +517,33 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
       svg(ICONS.next),
     );
   if (running) {
-    // While the run works: each look with its pictures, the other steps in one line, and what it does now.
+    // While the run works: one line, what it does now, or else its newest step. It is the chat's only spinner.
+    // A click opens every step under it, the looks with their pictures too.
     const live = o.thread.live?.find((l) => l.run === ask.id);
     const doing = liveStepText(live, many);
-    const list = h("ul", { class: "steps", "aria-label": "Steps", "data-key": "steps" });
-    steps.forEach((s, i) => {
-      if (s.tool === "page_look") list.append(stepLine(s, i));
-    });
-    const tools = foldLine(steps, many);
-    if (tools) {
-      list.append(h("li", { class: "step fold", "data-key": "fold" }, foldButton(tools, ICONS.read, "steps-fold")));
-      if (opened)
-        steps.forEach((s, i) => {
-          if (s.tool !== "page_look") list.append(stepLine(s, i));
-        });
-    }
-    if (doing) {
-      const write = live?.step?.type === "writing" && !doing.startsWith("Waiting");
-      list.append(
+    const last = steps.at(-1);
+    const text = doing || (last ? stepText(last, many) : "");
+    if (text) {
+      turn.append(
         h(
-          "li",
-          { class: `step now${write ? " write" : ""}`, "data-key": "now", "data-now": "" },
-          write ? svg(ICONS.write) : h("span", { class: "spin", "aria-hidden": "true" }),
-          h("span", null, doing),
+          "button",
+          {
+            class: "sfold now",
+            type: "button",
+            "aria-expanded": String(opened),
+            "data-key": "now",
+            "data-now": "",
+            "data-steps-fold": "",
+            on: { click: () => o.toggleSteps(ask.id) },
+          },
+          h("span", { class: "spin", "aria-hidden": "true" }),
+          h("span", null, text),
+          steps.length ? svg(ICONS.next) : null,
         ),
       );
+      if (opened && steps.length)
+        turn.append(h("ul", { class: "steps", "aria-label": "Steps", "data-key": "steps" }, steps.map(stepLine)));
     }
-    if (list.childNodes.length) turn.append(list);
   } else if (steps.length) {
     // After the run: its whole activity in one line, and every step under it once opened.
     const looked = steps.some((s) => s.tool === "page_look");

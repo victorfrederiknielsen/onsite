@@ -14,7 +14,7 @@ import {
   stepTag,
 } from "./frames.ts";
 import { takeBarView } from "./takebar.ts";
-import { activityLine, foldLine, refinedNo, runTakes } from "./takemsg.ts";
+import { activityLine, refinedNo, runTakes } from "./takemsg.ts";
 import { coverNote, doneMeta, tagTip, takeRef } from "./words.ts";
 
 const at = "2026-11-28T10:00:00Z";
@@ -410,7 +410,6 @@ describe("the take messages of a run", () => {
       [1, "ready", "A clear bar", true],
       [2, "writing", "A ring", false],
     ]);
-    expect(msgs[1]?.step).toBe("Writing take 2 · a.tsx");
   });
 
   it("shows a refine's version in the refine's turn, and marks the older version", () => {
@@ -453,14 +452,6 @@ describe("the steps' fold lines", () => {
   const read = (path: string): StepView => ({ tool: "src_read", path });
   const look: StepView = { tool: "page_look", path: "", look: "l1", shots: [] };
   const write = (path: string, n: number): StepView => ({ tool: "src_write", path, take: n });
-
-  it("folds the tool steps of a working run into the first and how many more; a look stays out", () => {
-    expect(foldLine([look, read("CLAUDE.md"), read("src/a.tsx"), write("src/a.tsx", 1)], true)).toBe(
-      "Read CLAUDE.md and 2 more",
-    );
-    expect(foldLine([read("CLAUDE.md")], false)).toBe("Read CLAUDE.md");
-    expect(foldLine([look], false)).toBe("");
-  });
 
   it("folds a finished run's activity into one line", () => {
     const steps = [look, read("CLAUDE.md"), read("a.tsx"), read("a.tsx"), write("a.tsx", 1), write("b.tsx", 2)];

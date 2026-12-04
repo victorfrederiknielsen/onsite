@@ -91,11 +91,12 @@ describe.skipIf(!chrome)("the frame of an ask (real Chrome, fake agent)", () => 
     await o("[data-send]").click();
 
     // While the run works: a moving frame on the heading and its working label. A click on the label opens the
-    // ask's chat, where the planned takes show with the step. No card on the page.
+    // ask's chat, where the planned takes show, and the run's one line says what it does. No card on the page.
     await o(".box.frame.working").first().waitFor();
     await expect.poll(() => o(".flabel").getAttribute("data-state")).toBe("working");
     await o(".flabel").click();
-    await o("[data-take-msg] .tmstep").first().waitFor();
+    await o("[data-take-msg]").first().waitFor();
+    await o("[data-now]").waitFor();
     expect(await o(".tcard").count()).toBe(0);
     await sameLayout();
 

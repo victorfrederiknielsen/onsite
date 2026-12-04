@@ -393,8 +393,6 @@ export interface LayerActions {
   resolve(id: string): void;
   chooseComment(id: string): void;
   altKeyName(): string;
-  /** The frames now outline other elements, or their bar opened or closed. */
-  framesChanged(): void;
   /** The layer moved its drawings onto their elements: on a draw, a scroll or a change of the page. */
   positioned?(): void;
 }
@@ -456,7 +454,6 @@ export class PageLayer {
    */
   private readonly ctls = new Map<RunId, HTMLElement>();
   /** What the frames outlined at the last draw, to tell the overlay when that changes. */
-  private framesKey = "";
   /** Each bar and tag that shows, as placed last, and whether it stays put while the window scrolls. */
   private barsPlaced: Array<{ box: Box; still: boolean }> = [];
   /** The elements each run's frame has outlined, so only new ones fade in. */
@@ -630,11 +627,6 @@ export class PageLayer {
       );
       el?.focus({ preventScroll: true });
     }
-    const key = this.frames.map((f) => `${f.run}:${f.els.length}:${f.open}`).join(" ");
-    if (key !== this.framesKey) {
-      this.framesKey = key;
-      this.act.framesChanged();
-    }
   }
 
   /**
@@ -758,20 +750,6 @@ export class PageLayer {
       this.lastAt.delete(run);
       this.ground.delete(run);
     }
-  }
-
-  /**
-   * The frame of the selected ask, or of an ask that works, for the
-   * panel's target check: its main element and its label. Not every
-   * element it outlines: one stamp can mark an element in each card of a
-   * list, and the panel must keep off the place where the person acts.
-   */
-  frameTargets(): Element[] {
-    const s = this.read();
-    const f =
-      this.frames.find((x) => x.run === s.selected) ??
-      this.frames.find((x) => s.frames.some((r) => r.ask === x.run && r.running));
-    return f ? [f.main, f.ctl].filter((x): x is Element => x !== null) : [];
   }
 
   /** The elements of an ask's frame on the page now. */

@@ -3,9 +3,10 @@
 // stays put when the list of asks gives way to the new ask's chat, while a
 // run streams lines into the chat, when the ask's take bar appears under it,
 // when the run ends and its steps fold, and when the person opens the ⋯
-// menu and switches between the chat, Changes and Export. The panel that
-// opens beside the selected ask's frame does so with no glide of the dock
-// across the page. The fake agent runs the ask; nothing leaves this machine.
+// menu and switches between the chat, Changes and Export. The panel opens
+// at the corner where the person put the dock, even over the selected
+// ask's frame, and the dock never moves by itself. The fake agent runs the
+// ask; nothing leaves this machine.
 
 import type { ScriptStep } from "@onsite/agent";
 import type { ThreadState } from "@onsite/core";
@@ -26,7 +27,8 @@ interface Sample {
    * the run ends, the composer gets the refine chip's row and the view gets shorter.
    */
   turn: number | null;
-  steps: number;
+  /** The run's one step line shows: the run works. */
+  now: boolean;
   /** The take bar of the selected ask shows under the header. */
   bar: boolean;
   menu: boolean;
@@ -80,7 +82,7 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
                   10,
               ) / 10
             : null,
-          steps: root.querySelectorAll(".panel .step").length,
+          now: root.querySelector(".panel [data-now]") !== null,
           bar: root.querySelector("[data-takebar]") !== null,
           menu: Boolean(menu && !menu.hidden),
           view: root.querySelector(".panel .vhead h2")?.textContent ?? "",
@@ -166,8 +168,9 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
 
     // The run grew the chat, its steps showed as one line and folded into its activity line, the take bar came
     // under the header, and every view showed.
-    expect(Math.max(...s.map((x) => x.steps))).toBeGreaterThan(0);
-    expect(s.at(-1)!.steps).toBe(0);
+    expect(s.some((x) => x.now)).toBe(true);
+    expect(s.at(-1)!.now).toBe(false);
+    expect(await o("[data-panel] [data-activity]").count()).toBe(1);
     expect(s.some((x) => x.bar)).toBe(true);
     expect(await o("[data-panel] [data-takebar] [data-original]").count()).toBe(1);
     expect(s.some((x) => x.menu)).toBe(true);
@@ -176,15 +179,16 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
     expect(new Set(s.map((x) => x.panel))).toEqual(new Set([s[0]!.panel]));
     expect(new Set(s.map((x) => x.head))).toEqual(new Set([s[0]!.head]));
     // When the run ends and its steps fold, the end of the turn stays at the end of the thread's view.
-    const fold = s.findIndex((x, i) => i > 0 && x.steps === 0 && s[i - 1]!.steps > 0);
+    const fold = s.findIndex((x, i) => i > 0 && !x.now && s[i - 1]!.now);
     expect(fold).toBeGreaterThan(0);
     expect(Math.abs(s[fold]!.turn! - s[fold - 1]!.turn!)).toBeLessThan(2);
     expect(errors).toEqual([]);
   });
 
-  it("opens the panel off the selected ask's frame with no glide of the dock across the page", async () => {
+  it("opens the panel at the person's corner, over the selected ask's frame, and the dock never moves", async () => {
     await o("[data-panel] [data-close]").click();
-    // The person keeps the dock at the top left. The panel there would cover the frame of the heading, the selected ask's.
+    // The person keeps the dock at the top left. The panel there covers the frame of the heading, the selected
+    // ask's. The panel never moves by itself to keep off it: only a drag or ⇧ + arrow keys move it.
     await o("[data-dock]").focus();
     await page.keyboard.press("Shift+ArrowUp");
     await page.keyboard.press("Shift+ArrowLeft");
@@ -197,10 +201,10 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
     await o("[data-panel]").waitFor();
     await sleep(400);
     const s = await stopSampling();
-    const end = s.at(-1)!.dockLeft!;
-    // The panel opened at another anchor, and the dock went there in one frame: it is never seen on the way.
-    expect(end).toBeGreaterThan(1000);
-    expect(s.filter((x) => x.dockLeft !== start && x.dockLeft !== end)).toEqual([]);
+    // The dock stays at the top left on every frame, and the panel opens beside it. The pointer rests on the
+    // dock after the click, and its hover grows it by 6 %: its left edge moves by a pixel or two, no more.
+    expect(s.filter((x) => x.dockLeft === null || Math.abs(x.dockLeft - start) > 2)).toEqual([]);
+    expect((await o("[data-panel]").boundingBox())!.x).toBeLessThan(100);
     expect(errors).toEqual([]);
   });
 });

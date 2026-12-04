@@ -2,8 +2,8 @@
 // of three takes pauses between its steps (FakeAgent gates). At each stage
 // the test measures the frame's label and every control in the chat's take
 // bar with getBoundingClientRect. Until take 1 is ready, the chat shows the
-// planned takes as take messages, with the step under the one being
-// written, and the header shows the run's time. From then on, the label
+// planned takes as take messages and the run's one step line, and the
+// header shows the run's time. From then on, the label
 // and the place of each take control never change. While take 2 is
 // written, take 1 shows and is skipped; then ✓ keeps take 2 and stops the
 // run.
@@ -71,7 +71,7 @@ interface Layout {
   row: Record<string, Rect>;
   /** Each tab's state class, and whether it is pressed; then each take message's state, such as "msg:writing", with "*" when it shows. */
   tags: string[];
-  /** The step under the take message being written, while it shows. */
+  /** The run's one line in the chat, which says what it does now, while it shows. */
   status: string;
 }
 
@@ -86,7 +86,7 @@ const measure = ([host, states]: [string, string[]]): Layout => {
     return [b.x, b.y, b.width, b.height].map((n) => Math.round(n * 10) / 10) as Rect;
   };
   const state = (el: Element) => states.find((c) => el.classList.contains(c));
-  const step = root.querySelector<HTMLElement>("[data-take-msg].writing .tmstep");
+  const step = root.querySelector<HTMLElement>("[data-panel] [data-now]");
   return {
     label: r(root.querySelector(".flabel")!),
     bar: bar ? r(bar) : null,
@@ -218,9 +218,12 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     const working = ["msg:writing", "msg:wait", "msg:wait"];
     const first = await stage("1-read", working, "h1");
     // No take is ready: no take bar. The chat's header holds the ask's title and the run's time; the chat holds
-    // the planned takes, with the step under the one being written.
+    // the planned takes, with no spinner, and the run's one line with its step. The fake agent sends no live
+    // step, so the line shows the newest logged step.
     expect(first.bar).toBeNull();
-    expect(first.status).toBe("Reading Customers.tsx");
+    expect(first.status).toBe("Read Customers.tsx");
+    expect(await o("[data-panel] .spin").count()).toBe(1);
+    expect(await o("[data-panel] [data-now] .spin").count()).toBe(1);
     expect(await o("[data-head-time]").textContent()).toMatch(/^\d+:\d\d$/);
     expect(await o("[data-take-msg='2']").textContent()).toContain("Friendly");
     expect(await o(".flabel").getAttribute("data-state")).toBe("working");
@@ -310,7 +313,7 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     );
     const working = ["msg:writing", "msg:wait", "msg:wait"];
     const first = await stage("1-read", working, "p.lead");
-    expect(first.status).toBe("Reading Customers.tsx");
+    expect(first.status).toBe("Read Customers.tsx");
     app.agent.open(g("read"));
     await atGate(app.agent, g("write-1"));
     same(first, await stage("2-write-1", working, "p.lead"));

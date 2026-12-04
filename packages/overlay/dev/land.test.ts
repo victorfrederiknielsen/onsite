@@ -127,12 +127,12 @@ describe("takes as they land", () => {
       "2 a ring with the amount left Waits its turn",
       "3 a bigger title Waits its turn",
     ]);
-    expect(msg(1)!.querySelector(".spin")).not.toBeNull();
-    expect(msg(1)!.querySelector(".tmstep")?.textContent).toBe("Reading ProjectCard.tsx");
+    // No spinner in a take message: the turn's one step line is the chat's only spinner.
+    expect(msg(1)!.querySelector(".spin")).toBeNull();
     expect(msg(2)!.querySelector(".spin")).toBeNull();
     expect(msg(2)!.classList.contains("wait")).toBe(true);
-    // The steps fold into one line, and the live step line stays.
-    expect($(".sfold")?.textContent).toBe("Read ProjectCard.tsx");
+    expect($$("[data-panel] .spin")).toHaveLength(1);
+    expect($("[data-now]")?.textContent).toMatch(/ProjectCard\.tsx$/);
     // The label is the white working pill with a spinner and the ask's title.
     const label = $("[data-flabel]")!;
     expect(label.dataset.state).toBe("working");
@@ -149,8 +149,9 @@ describe("takes as they land", () => {
     expect(heads()).toEqual(["tib torig", "ttabs", "tgrow", "tsep", "fib skip", "fib keep"]);
     expect($("[data-panel] [data-stop]")).not.toBeNull();
     expect(time()).toMatch(/^0:0\d$/);
-    expect(tag(1).querySelector(".spin")).toBeNull();
-    expect(tag(2).querySelector(".spin")).not.toBeNull();
+    // No spinner on a tab: take 2's tab is orange while it is written.
+    expect(tag(2).querySelector(".spin")).toBeNull();
+    expect(tag(2).classList.contains("writing")).toBe(true);
     // The last write went into take 1, so take 2's tooltip names no step yet.
     expect(tag(2).getAttribute("aria-label")).toBe("Take 2 · a ring with the amount left · being written");
     expect(tag(1).getAttribute("aria-label")).toBe("Take 1 · a budget bar");
@@ -303,22 +304,20 @@ describe("takes as they land", () => {
 describe("what the run does now", () => {
   const label = () => $("[data-flabel]")!;
   const now = () => $("[data-now]")?.textContent ?? null;
-  const step = () => msg(1)?.querySelector(".tmstep")?.textContent ?? "";
+  const step = () => now() ?? "";
 
   it("shows the file that the agent writes, with its size, wherever the step shows, until the write lands", async () => {
     await start(["writing-1"]);
     await until(() => fake.waitsAt("writing-1"));
     const line = "Editing take 1 · ProjectCard.tsx · 3.2 kB";
     await until(() => step() === line);
-    // The planned take, the label and the step line of the chat say it too.
+    // The planned take and the label say it too.
     expect(plans()[0]).toBe("1 a budget bar Being written");
     expect(label().getAttribute("aria-label")).toBe(`ProjectCard, working: ${line}. Open its chat.`);
-    expect(now()).toBe(line);
-    expect($("[data-now]")?.classList.contains("write")).toBe(true);
-    // The write lands: the step is the logged write, and the line of what it does now goes.
+    // The write lands: the step line says the logged write.
     fake.release("writing-1");
-    await until(() => step() === "Writing take 1 · ProjectCard.tsx");
-    expect(now()).toBeNull();
+    await until(() => step() !== line);
+    expect(step()).toContain("ProjectCard.tsx");
   });
 
   it("says that the run waits for Claude when no data came for 30 s, with the time growing, and shows thinking", async () => {
@@ -330,7 +329,6 @@ describe("what the run does now", () => {
     hot.emit("onsite:text", { run, text: "", dataAt: new Date(Date.now() - 45_000).toISOString() });
     await until(() => waiting(step()));
     const first = step();
-    expect(waiting(now() ?? "")).toBe(true);
     expect(label().getAttribute("aria-label")).toContain("ProjectCard, working: Waiting for Claude · 0:4");
     // The time counts up while nothing comes.
     await until(() => step() !== first, 2500);
@@ -338,11 +336,10 @@ describe("what the run does now", () => {
     // Data comes: the model thinks.
     hot.emit("onsite:text", { run, text: "", step: { type: "thinking" }, dataAt: new Date().toISOString() });
     await until(() => step() === "Thinking…");
-    expect(now()).toBe("Thinking…");
     // Under 30 s with no step: the last logged step again.
     hot.emit("onsite:text", { run, text: "", dataAt: new Date(Date.now() - 20_000).toISOString() });
-    await until(() => step() === "Reading ProjectCard.tsx");
-    expect(now()).toBeNull();
+    await until(() => step() !== "Thinking…");
+    expect(step()).toContain("ProjectCard.tsx");
     fake.release("after-read");
   });
 });

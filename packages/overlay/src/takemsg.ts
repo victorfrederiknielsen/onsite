@@ -11,7 +11,7 @@ import type { OptionValue, OptionView, RunId, StepView, TakeView } from "@onsite
 import { h, svg } from "./dom.ts";
 import { type FrameAsk, isReady } from "./frames.ts";
 import { ICONS } from "./icons.ts";
-import { plural, stepText, takeName } from "./words.ts";
+import { plural, takeName } from "./words.ts";
 
 /** A value as a take's options show it: a choice's label, or a range's number with its unit, such as "320 ms". */
 export function optionText(o: OptionView, v: OptionValue): string {
@@ -76,8 +76,6 @@ export interface TakeMsg {
   state: TakeMsgState;
   /** The take's title: its note's title, else its concept, else "". Untrusted text. */
   title: string;
-  /** What the run does now, while it writes this take, such as "Writing Header.tsx · 4 kB". */
-  step: string;
   /** The page shows this take, and it is ready. */
   shown: boolean;
   /** The take has more than one version: the message says which one it is. */
@@ -115,7 +113,6 @@ export function runTakes(
         ...(t ? { take: t } : {}),
         state,
         title: t?.card?.title ?? t?.label ?? tab?.label ?? "",
-        step: state === "writing" ? (tab?.step ?? "") : "",
         // A take shows on the page from its first write; its message says so once it is ready.
         shown: Boolean(t && t.id === f?.shown && state === "ready"),
         versioned: line.length > 1,
@@ -158,8 +155,8 @@ const STATE_WORDS: Record<Exclude<TakeMsgState, "ready">, string> = {
  * says "Showing" and is open: its why line, its points and a slot for its
  * options (the overlay fills it). Another ready take has Show, and its
  * title opens or folds its note; folded, the newest version shows its why
- * line in one line. A planned take says "Being written", with what the run
- * does now under it, or "Waits its turn". The key is the run's and the
+ * line in one line. A planned take says "Being written" or "Waits its
+ * turn", with no spinner: the turn's one step line says what the run does. The key is the run's and the
  * take's number, so a planned take's message fills in where it is.
  */
 export function renderTakeMsg(
@@ -215,15 +212,9 @@ export function renderTakeMsg(
           )
         : m.state === "ready"
           ? null
-          : h(
-              "span",
-              { class: `tmstate ${m.state}`, "data-key": "state" },
-              m.state === "writing" ? h("span", { class: "spin", "aria-hidden": "true" }) : null,
-              STATE_WORDS[m.state],
-            ),
+          : h("span", { class: `tmstate ${m.state}`, "data-key": "state" }, STATE_WORDS[m.state]),
   );
   const body: Array<HTMLElement | null> = [];
-  if (m.state === "writing" && m.step) body.push(h("span", { class: "tmstep mono", "data-key": "step" }, m.step));
   if (ready && !open && why && !m.older)
     body.push(h("span", { class: "tmsum one", "data-key": "sum", title: why }, why));
   if (open) {
@@ -398,21 +389,6 @@ export function optionsBlock(
     sync,
     moved,
   };
-}
-
-/** A tool step that folds into the run's one line: a read, a list or a write. A look stays visible. */
-const folds = (s: StepView) => s.tool !== "page_look";
-
-/**
- * The one line that a working run's tool steps fold into: the first step
- * and how many more, such as "Read CLAUDE.md and 4 more". "" with no tool step.
- */
-export function foldLine(steps: readonly StepView[], manyTakes: boolean): string {
-  const tools = steps.filter(folds);
-  const first = tools[0];
-  if (!first) return "";
-  const text = stepText(first, manyTakes);
-  return tools.length > 1 ? `${text} and ${tools.length - 1} more` : text;
 }
 
 /**

@@ -714,30 +714,6 @@ describe("the dock's place", () => {
     expect(dock().style.transform).toBe("");
     expect(dock().style.transition).toBe("");
   });
-
-  it("opens the panel off the selection at once: the dock fades in there, with no glide across the page", async () => {
-    fakeLayout();
-    mount();
-    await sleep(20);
-    // A selected element under the dock at the bottom right: the panel opens at the bottom centre.
-    const el = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
-    el.getBoundingClientRect = () => new DOMRect(innerWidth - 200, innerHeight - 60, 180, 40);
-    o!.togglePin(el);
-    o!.setOpen(true);
-    expect(o!.anchor).toBe("bottom-center");
-    const panel = $("[data-panel]")!;
-    for (const part of [dock(), panel]) {
-      expect(part.classList.contains("snapping")).toBe(false);
-      expect(part.style.transform).toBe("");
-    }
-    expect(dock().classList.contains("in")).toBe(true);
-    // Once the panel's entrance ends, they glide together again: back to the saved anchor when the selection clears.
-    panel.dispatchEvent(new Event("animationend", { bubbles: true }));
-    dock().dispatchEvent(new Event("animationend", { bubbles: true }));
-    o!.togglePin(el);
-    expect(o!.anchor).toBe("bottom-right");
-    for (const part of [dock(), panel]) expect(part.classList.contains("snapping")).toBe(true);
-  });
 });
 
 describe("the dock's tooltip", () => {
@@ -790,58 +766,20 @@ describe("the dock's tooltip", () => {
   });
 });
 
-describe("the panel keeps off the selection", () => {
-  // The save button sits at the bottom right, under the dock.
-  const target = () => {
+describe("the panel stays at its corner", () => {
+  it("stays at the saved anchor when a selected element is under it, and when it opens", async () => {
+    mount();
+    await sleep(20);
+    // The save button sits at the bottom right, under the dock.
     const el = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
     el.getBoundingClientRect = () => new DOMRect(innerWidth - 200, innerHeight - 60, 180, 40);
-    return el;
-  };
-
-  it("moves away from a selected element, saves nothing, and goes back when the selection clears", async () => {
-    mount();
-    await sleep(20);
-    const el = target();
-    o!.setOpen(true);
     o!.togglePin(el);
-    expect(o!.anchor).toBe("bottom-center");
-    expect(o!.saved).toBe("bottom-right");
-    // Typing goes on while the panel moves.
-    await sleep(0);
-    expect(o!.shadow.activeElement).toBe(o!.textarea);
-    // No move on scroll, even when the target now sits under the new place.
-    el.getBoundingClientRect = () => new DOMRect(innerWidth / 2 - 50, innerHeight - 60, 100, 40);
-    window.dispatchEvent(new Event("scroll"));
-    await sleep(20);
-    expect(o!.anchor).toBe("bottom-center");
-    o!.togglePin(el);
-    expect(o!.pins).toHaveLength(0);
-    expect(o!.anchor).toBe("bottom-right");
-    await sleep(20);
-    expect(fake.prefs.dock).toBeUndefined();
-  });
-
-  it("goes back to the saved anchor when the panel closes", () => {
-    mount();
     o!.setOpen(true);
-    o!.togglePin(target());
-    expect(o!.anchor).toBe("bottom-center");
-    o!.setOpen(false);
     expect(o!.anchor).toBe("bottom-right");
-  });
-
-  it("makes a drag while it keeps off the selection the new saved anchor", async () => {
-    mount();
-    o!.setOpen(true);
-    o!.togglePin(target());
-    expect(o!.anchor).toBe("bottom-center");
-    $("[data-grip]")!.focus();
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", shiftKey: true, bubbles: true }));
-    expect(o!.anchor).toBe("top-center");
-    expect(o!.saved).toBe("top-center");
-    await until(() => fake.prefs.dock === "top-center");
-    o!.setOpen(false);
-    expect(o!.anchor).toBe("top-center");
+    window.dispatchEvent(new Event("resize"));
+    await sleep(250);
+    expect(o!.anchor).toBe("bottom-right");
+    expect($("[data-dock]")!.classList.contains("snapping")).toBe(false);
   });
 });
 
@@ -1646,15 +1584,15 @@ describe("the frame of an ask", () => {
     expect(l.title).toBe("ProjectCard, working: Reading ProjectCard.tsx");
     // The label sits at the outline's top-left outside corner: 4 px out, then the gap.
     expect(l.style.left).toBe("96px");
-    // The take message in the chat shows the step while the run works.
+    // The turn's one step line in the chat shows the step while the run works.
     await select("r7");
-    expect($("[data-take-msg='1'] .tmstep")?.textContent).toBe("Reading ProjectCard.tsx");
+    expect($("[data-now]")?.textContent).toBe("Read ProjectCard.tsx");
     // A new step: the same label, with the new step. Its fade-in does not play again.
     const next = structuredClone(fake.state);
     next.entries[0]!.steps!.push({ tool: "src_read", path: "src/data.ts" });
     next.seq += 5;
     hot.emit("onsite:state", next);
-    await until(() => $("[data-take-msg='1'] .tmstep")?.textContent === "Reading data.ts");
+    await until(() => $("[data-now]")?.textContent === "Read data.ts");
     expect(label("r7")).toBe(l);
     expect($$("[data-flabel]")).toHaveLength(1);
     // The budget leaves the page: the selected ask's label stays at its last place.
@@ -1895,17 +1833,6 @@ describe("the frame of an ask", () => {
     o!.toggleAltView();
     expect(label()).toBe(l);
     expect(l.hidden).toBe(false);
-  });
-
-  it("is a target that the panel keeps off", async () => {
-    mount(done(1));
-    const el = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
-    el.getBoundingClientRect = () => new DOMRect(innerWidth - 200, innerHeight - 60, 180, 40);
-    await select();
-    o!.setOpen(true);
-    await sleep(20);
-    expect(o!.anchor).toBe("bottom-center");
-    expect(o!.saved).toBe("bottom-right");
   });
 
   it("draws a still frame and label under reduced motion", () => {
@@ -2808,8 +2735,9 @@ describe("updates in place", () => {
     mount(s);
     o!.setAsk("r1");
     o!.setOpen(true);
-    await until(() => $(".panel .tmsg .spin") !== null);
-    expect($(".panel .sfold")?.textContent).toBe("Read ProjectCard.tsx");
+    await until(() => $(".panel [data-now] .spin") !== null);
+    // With no live step, the one step line says the newest step.
+    expect($(".panel [data-now]")?.textContent).toBe("Read ProjectCard.tsx");
     o!.toggleSteps("r1");
     await until(() => steps().length === 1);
     const kept = parts();
@@ -2820,7 +2748,7 @@ describe("updates in place", () => {
     next.seq = 5;
     hot.emit("onsite:state", next);
     await until(() => steps().length === 2);
-    expect($(".panel .sfold")?.textContent).toBe("Read ProjectCard.tsx and 1 more");
+    expect($(".panel [data-now]")?.textContent).toBe("Read data.ts");
     expect(parts()).toEqual(kept);
     // A selection in the ask's text holds: its text node stays.
     expect($(".panel .turn .ask")!.firstChild).toBe(text);

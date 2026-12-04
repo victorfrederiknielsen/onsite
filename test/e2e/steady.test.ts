@@ -61,7 +61,7 @@ describe.skipIf(!chrome)("the panel while a run streams (real Chrome, fake agent
           gap: body ? body.scrollHeight - body.scrollTop - body.clientHeight : null,
           top: body ? body.scrollTop : null,
           panel: id(root.querySelector(".panel")),
-          spin: id(root.querySelector(".panel .tmsg .spin")),
+          spin: id(root.querySelector(".panel [data-now] .spin")),
         });
         w.__raf = requestAnimationFrame(tick);
       };
@@ -127,9 +127,13 @@ describe.skipIf(!chrome)("the panel while a run streams (real Chrome, fake agent
     expect(Math.max(...streaming.map((s) => s.top ?? 0))).toBeGreaterThan(100);
     // At the bottom on every frame: Chrome may leave a part of a pixel.
     expect(streaming.filter((s) => s.gap! > 1)).toEqual([]);
-    // One panel and one spinner through the run: nothing is built again.
+    // One panel and one spinner, on the run's step line, through the run: nothing is built again. Once the
+    // line shows, it stays on every frame.
     expect(new Set(streaming.map((s) => s.panel)).size).toBe(1);
     expect(new Set(streaming.map((s) => s.spin).filter(Boolean)).size).toBe(1);
+    const shown = streaming.findIndex((s) => s.spin !== 0);
+    expect(shown).toBeGreaterThanOrEqual(0);
+    expect(streaming.slice(shown).filter((s) => s.spin === 0)).toEqual([]);
 
     // The person scrolls up to read. The run streams on, and their place holds.
     const bottom = await scrollTop();

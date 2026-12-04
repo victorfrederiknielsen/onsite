@@ -373,8 +373,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .system { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--os-muted); }
 .system.error { color: var(--os-del); }
 /* The caret takes no room on its line, so no line wraps for it and none moves when it goes. */
-.caret { display: inline-block; width: 7px; height: 14px; margin: 0 -9px 0 2px; vertical-align: -2px; background: var(--os-accent);
-  animation: os-blink 1s steps(1) infinite; }
+.caret { display: inline-block; width: 7px; height: 14px; margin: 0 -9px 0 2px; vertical-align: -2px; background: var(--os-accent); }
 .spin { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--os-line); border-top-color: var(--os-accent);
   animation: os-rot .7s linear infinite; }
 .in { animation: os-in ${MOTION.step}ms ${EASE}; }
@@ -694,8 +693,6 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .ttab.writing { color: var(--os-mark); cursor: default; }
 .ttab.gone { text-decoration: line-through; opacity: .5; cursor: default; }
 .ttab.stale { opacity: .6; }
-.ttab .spin { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-width: 1.5px; border-color: var(--os-line);
-  border-top-color: var(--os-mark); background: var(--os-panel); }
 .ttab:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
 /* The version: only "v3" and a chevron. */
 .tver { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 4px; border: 0; border-radius: 6px;
@@ -743,8 +740,6 @@ button.tmtitle:focus-visible { outline: 2px solid var(--os-accent); outline-offs
 .tmbtn:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
 .tmstate { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--os-muted); white-space: nowrap; }
 .tmstate.writing { color: var(--os-accent-text); }
-.tmstate .spin { width: 10px; height: 10px; border-width: 1.5px; }
-.tmstep { padding-left: 31px; font: 12px/1.4 ${MONO}; color: var(--os-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tmsum { margin: 0; font-size: 12px; line-height: 1.5; color: var(--os-muted); }
 .tmsum.one { padding-left: 31px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tmpoints { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.55; color: color-mix(in srgb, var(--os-ink) 85%, var(--os-muted)); }
@@ -795,7 +790,6 @@ button.tmtitle:focus-visible { outline: 2px solid var(--os-accent); outline-offs
 @keyframes os-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes os-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes os-swap { from { opacity: 1; } to { opacity: 0; } }
-@keyframes os-blink { 50% { opacity: 0; } }
 @keyframes os-rot { to { transform: rotate(360deg); } }
 @keyframes os-toast { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes os-flash { 0% { background: var(--os-mark-tint); box-shadow: 0 0 0 0 var(--os-mark); }
