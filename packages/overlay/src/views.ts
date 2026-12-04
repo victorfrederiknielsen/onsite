@@ -7,6 +7,7 @@
 import type { AskView, ChangedFile, Entry, RunId, StepView } from "@onsite/core";
 import { MAX_QUEUE, MAX_TAKES } from "@onsite/core";
 import { baseWords } from "./base.ts";
+import { renderDeckHead, renderDeckVersions } from "./deck.ts";
 import { altKey, h, isMac, svg } from "./dom.ts";
 import { showingOf } from "./frames.ts";
 import { ICONS, mark } from "./icons.ts";
@@ -86,7 +87,7 @@ export function renderDock(o: Overlay): HTMLElement[] {
 }
 
 /** The "⋯" button that opens the menu: beside the dock, or in the panel's header as an icon with a tooltip. */
-function renderMenuButton(o: Overlay, cls: "dockmore" | "ib"): HTMLElement {
+export function renderMenuButton(o: Overlay, cls: "dockmore" | "ib"): HTMLElement {
   return h(
     "button",
     {
@@ -176,7 +177,8 @@ export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
   const panel = h(
     "aside",
     { class: `panel scroll${opening ? " opening" : ""}`, "aria-label": "Onsite", "data-panel": "" },
-    renderHead(o, ask),
+    o.docked ? renderDeckHead(o, ask) : renderHead(o, ask),
+    o.docked ? renderDeckVersions(o, ask) : null,
     o.hidden
       ? h(
           "div",
@@ -922,7 +924,7 @@ function renderExport(o: Overlay): HTMLElement {
 // ─── Composer ──────────────────────────────────────────────────────────
 
 /** One icon button of the composer, the panel's header or the take bar. */
-interface IconButton {
+export interface IconButton {
   /** The aria-label, and the tooltip's first line unless `tip` is set. */
   label: string;
   /** The tooltip's first line, when it is not the label. */
@@ -965,7 +967,7 @@ interface IconButton {
  * now is aria-disabled, not disabled: it keeps the focus, and its tooltip
  * can say why.
  */
-function iconButton(b: IconButton): HTMLButtonElement {
+export function iconButton(b: IconButton): HTMLButtonElement {
   return h(
     "button",
     {

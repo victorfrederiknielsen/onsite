@@ -34,6 +34,7 @@ import { type Base, pickBase } from "./base.ts";
 import { type CardView, cardView } from "./card.ts";
 import { type Client, type Connection, connect, type HotLike, httpClient, viteHot } from "./client.ts";
 import { pageContext } from "./context/index.ts";
+import { DECK_TAG, deckCss } from "./deck.ts";
 import {
   anchorFrom,
   type Box,
@@ -72,6 +73,7 @@ import {
   stampedBelow,
 } from "./layer.ts";
 import { Lightbox } from "./lightbox.ts";
+import { findStudio, type StudioLink, studioUrl } from "./link.ts";
 import { LogoMotion, motionFrom, workingFrom } from "./logo.ts";
 import { takeLook } from "./look.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
@@ -102,6 +104,11 @@ export interface MountOptions {
   updateWait?: number;
   /** How long a toast shows, in milliseconds. Default: TOAST_MS. */
   toastMs?: number;
+  /**
+   * The side-by-side page around this page's frame (link.ts). Default: the
+   * one that findStudio() finds. Null for none: a normal page.
+   */
+  studio?: StudioLink | null;
 }
 
 /** How long a toast shows, in milliseconds. */
@@ -244,6 +251,17 @@ export class Overlay {
   readonly layer: PageLayer;
   readonly client: Client;
   private conn: Connection | null = null;
+  /** The side-by-side page around this page's frame, or null on a normal page (link.ts). */
+  readonly studio: StudioLink | null;
+  /**
+   * In the side-by-side page: the host of the panel in the studio's chat
+   * column, its shadow root and its style of reduced motion. The UI layer
+   * (the panel, the menu, the toast, the tooltips) lives there; the page
+   * layer, the quick chat and the question card stay in this page.
+   */
+  private readonly deck: { host: HTMLElement; shadow: ShadowRoot; reduced: HTMLStyleElement } | null = null;
+  /** Removes the listeners on the studio's window while the panel is docked (mountDeck). */
+  private readonly topOff: Array<() => void> = [];
 
   // The server's state.
   thread: ThreadState = EMPTY;
@@ -463,6 +481,19 @@ export class Overlay {
 
   constructor(opts: MountOptions = {}) {
     this.client = opts.client ?? httpClient();
+    this.studio = opts.studio === undefined ? findStudio() : opts.studio;
+    if (this.studio) {
+      // The panel's host goes into the studio's chat column, so it is made by the studio's document.
+      const host = this.studio.column.ownerDocument.createElement(DECK_TAG);
+      host.setAttribute("data-onsite-deck", "");
+      host.style.cssText = "display:block;position:relative;width:100%;height:100%;margin:0;padding:0;border:0;";
+      const shadow = host.attachShadow({ mode: "open" });
+      const reduced = h("style", { "data-reduced": "", media: "not all" }, reducedCss);
+      shadow.append(h("style", null, css + deckCss), reduced);
+      this.deck = { host, shadow, reduced };
+      // The docked panel is always open. The tab's own open state stays for the normal page.
+      this.open = true;
+    }
     this.updateWait = opts.updateWait ?? 1000;
     this.toastMs = opts.toastMs ?? TOAST_MS;
     this.host = document.createElement(HOST_TAG);
@@ -507,7 +538,9 @@ export class Overlay {
       },
       toggleVersions: (open) => {
         this.versionList = open ?? !this.versionList;
-        this.layer.draw();
+        // Docked, the list opens under the chat's header: the panel draws it.
+        if (this.docked) this.render();
+        else this.layer.draw();
       },
       // After the draw that changed them: the panel checks its targets again.
       framesChanged: () => queueMicrotask(() => this.avoid()),
@@ -522,7 +555,7 @@ export class Overlay {
         this.rehover();
       },
     });
-    this.ui = h("div", { class: "ui", "data-layer": "ui" });
+    this.ui = h("div", { class: this.deck ? "ui docked" : "ui", "data-layer": "ui" });
     this.mover = h("div", { class: "mover", "data-mover": "" });
     this.quickBox = h("div", { "data-quickbox": "" });
     this.hint = h("div", { class: "snaphint", hidden: true, "aria-hidden": "true", "data-snaphint": "" });
@@ -558,17 +591,14 @@ export class Overlay {
     this.iconTip = new IconTip(this.ui);
     // The quick chat sits beside its element, so it scrolls with the page too (space.ts).
     const quickSpace = this.layer.space(this.quickBox, () => this.quickEl());
-    this.ui.append(
-      quickSpace,
-      this.mover,
-      this.hint,
-      this.menu.el,
-      this.extras,
-      this.question.el,
-      this.iconTip.el,
-      this.lightbox.el,
-    );
-    this.shadow.append(this.layer.area, this.ui);
+    // Docked, the quick chat and the question card stay with the page: they sit beside its elements.
+    const pageUi = this.deck ? h("div", { class: "ui", "data-layer": "page-ui" }) : this.ui;
+    pageUi.append(quickSpace);
+    this.ui.append(this.mover, this.hint, this.menu.el, this.extras);
+    pageUi.append(this.question.el);
+    this.ui.append(this.iconTip.el, this.lightbox.el);
+    this.shadow.append(this.layer.area, pageUi);
+    this.deck?.shadow.append(this.ui);
     // An entrance plays once: its class goes when it ends, so a later change to the element cannot play it again.
     const settle = (e: Event) => {
       if (e.target instanceof Element) e.target.classList.remove(...ENTRANCE);
@@ -600,6 +630,7 @@ export class Overlay {
       }
     });
     (document.documentElement ?? document.body).append(this.host);
+    this.mountDeck();
 
     const env = {
       doc: document,
@@ -659,6 +690,59 @@ export class Overlay {
     } catch {
       // The defaults stay: auto, and the anchor this tab had.
     }
+  }
+
+  // ─── The side-by-side page ───────────────────────────────────────────
+
+  /** True when the panel is docked in the side-by-side page's chat column. */
+  get docked(): boolean {
+    return this.deck !== null;
+  }
+
+  /** The shadow root that holds the UI layer: the deck's when docked, else the overlay's own. */
+  get uiRoot(): ShadowRoot {
+    return this.deck?.shadow ?? this.shadow;
+  }
+
+  /**
+   * Puts the panel's host in the studio's chat column, and listens to the
+   * studio's window: the keys work with the focus there too, such as in
+   * the panel's text. When this page unloads, such as on a full reload or a
+   * navigation in the frame, unmountDeck takes both away: they belong to
+   * this page. The next page's overlay mounts its own.
+   */
+  private mountDeck() {
+    const deck = this.deck;
+    const studio = this.studio;
+    if (!deck || !studio || deck.host.isConnected) return;
+    studio.column.append(deck.host);
+    studio.docked(deck.host);
+    const top = studio.win;
+    const onTop = <K extends keyof WindowEventMap>(type: K, fn: (e: WindowEventMap[K]) => void, capture = true) => {
+      top.addEventListener(type, fn, capture);
+      this.topOff.push(() => top.removeEventListener(type, fn, capture));
+    };
+    onTop("keydown", (e) => this.onKey(e));
+    onTop("keyup", (e) => this.onKeyUp(e));
+    onTop("pointerdown", (e) => this.onDown(e));
+    onTop("mousedown", (e) => this.onDown(e));
+    onTop("blur", () => this.onBlur(), false);
+    onTop("resize", () => this.place(), false);
+  }
+
+  /** Takes the panel's host out of the studio's chat column, and stops listening to the studio's window. */
+  private unmountDeck() {
+    for (const off of this.topOff.splice(0)) off();
+    if (!this.deck?.host.isConnected) return;
+    this.deck.host.remove();
+    this.studio?.docked(null);
+  }
+
+  /** Opens this page in the side-by-side page; in it, opens the frame's page as the normal page. */
+  sideBySide() {
+    this.menu.close();
+    if (this.studio) this.studio.leave();
+    else location.assign(studioUrl(location));
   }
 
   /** Reads the state again, as on a reconnect. */
@@ -793,10 +877,12 @@ export class Overlay {
   /**
    * The core asks for a look: this tab draws the page and answers, one look
    * at a time. An overlay in a frame, such as the app inside another page,
-   * never answers: the top page is what the person sees.
+   * never answers: the top page is what the person sees. The frame of the
+   * side-by-side page is the exception: it is the app, and the studio
+   * around it does not answer.
    */
   private onLook(e: LookEvent) {
-    if (window.top !== window.self) return;
+    if (window.top !== window.self && !this.studio) return;
     this.looking = this.looking.then(() => this.answerLook(e)).catch(() => undefined);
   }
 
@@ -836,7 +922,8 @@ export class Overlay {
   // ─── Page events ─────────────────────────────────────────────────────
 
   private isOurs(e: Event): boolean {
-    return e.composedPath().includes(this.host);
+    const path = e.composedPath();
+    return path.includes(this.host) || (this.deck !== null && path.includes(this.deck.host));
   }
 
   private listen() {
@@ -854,7 +941,19 @@ export class Overlay {
     on("click", (e) => this.onClick(e));
     on("keydown", (e) => this.onKey(e));
     on("keyup", (e) => this.onKeyUp(e));
-    on("blur", () => this.altUp(), { capture: false });
+    on("blur", () => this.onBlur(), { capture: false });
+    // Docked: the panel leaves the studio's column when this page unloads, and comes back
+    // when the browser shows this page again from its cache.
+    if (this.deck) {
+      on("pagehide", () => this.unmountDeck(), { capture: false });
+      on(
+        "pageshow",
+        (e) => {
+          if (e.persisted) this.mountDeck();
+        },
+        { capture: false },
+      );
+    }
     on("scroll", () => this.onScroll(), { capture: true, passive: true });
     on("resize", () => {
       // The dock and the panel keep their anchor; the target check waits until the resize rests.
@@ -991,7 +1090,8 @@ export class Overlay {
   /** True when the focus is in a text field, of the app or of the overlay. */
   private typing(): boolean {
     const a = this.activeInside();
-    return a instanceof HTMLElement && (a.isContentEditable || a.matches("input, textarea, select"));
+    // No `instanceof`: docked, the field may be in the studio's document.
+    return a !== null && ((a as HTMLElement).isContentEditable === true || a.matches("input, textarea, select"));
   }
 
   /** In Select mode and on an Alt-click, a press on the page goes to the overlay, not the app. */
@@ -1283,8 +1383,10 @@ export class Overlay {
     if (slot && this.textarea.parentNode !== slot) slot.append(this.textarea);
   }
 
+  /** The focused element, inside shadow roots. Docked, it is in the studio while this page has no focus. */
   private activeInside(): Element | null {
-    let a: Element | null = document.activeElement;
+    const top = this.deck && this.studio && !document.hasFocus() ? this.studio.win.document : document;
+    let a: Element | null = top.activeElement;
     while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
     return a;
   }
@@ -1367,8 +1469,8 @@ export class Overlay {
         this.setTab("thread");
         this.textarea.focus();
         return;
-      } else if (this.open && this.isOurs(e)) {
-        // The focus goes to the dock, not to the page, so Enter opens the panel again.
+      } else if (this.open && this.isOurs(e) && !this.deck) {
+        // The focus goes to the dock, not to the page, so Enter opens the panel again. A docked panel stays open.
         this.setOpen(false);
         this.focusDock();
         return;
@@ -1415,6 +1517,19 @@ export class Overlay {
     } else {
       this.lastTapAt = now;
     }
+  }
+
+  /**
+   * The window lost the focus: Alt counts as up. Docked, the focus that
+   * moves between the frame and the studio stays in the studio's tab:
+   * that is no loss.
+   */
+  private onBlur() {
+    const top = this.studio?.win;
+    if (!this.deck || !top) return this.altUp();
+    setTimeout(() => {
+      if (!top.document.hasFocus()) this.altUp();
+    }, 0);
   }
 
   private altDown() {
@@ -1500,7 +1615,11 @@ export class Overlay {
     return this.askId ? this.thread.asks?.find((a) => a.id === this.askId) : undefined;
   }
 
-  /** What the card of an ask's frame shows now (card.ts). */
+  /**
+   * What the card of an ask's frame shows now (card.ts). Docked in the
+   * side-by-side page, the chat's header holds the take's controls: the
+   * card on the page does not repeat them.
+   */
   cardView(f: FrameAsk): CardView {
     return cardView(f, {
       ...(this.picked.has(f.ask) ? { picked: this.picked.get(f.ask)! } : {}),
@@ -1511,6 +1630,7 @@ export class Overlay {
       busy: Boolean(this.busy),
       fold: this.fold,
       list: this.versionList,
+      controls: !this.docked,
     });
   }
 
@@ -1778,8 +1898,10 @@ export class Overlay {
   // ─── Panel actions ───────────────────────────────────────────────────
 
   setOpen(open: boolean) {
+    // The docked panel is always open.
+    if (this.deck && !open) return;
     this.open = open;
-    store.set("open", open ? "1" : null);
+    if (!this.deck) store.set("open", open ? "1" : null);
     if (open) this.setTip(false);
     // The menu opens over the open panel: it closes when the panel opens or closes.
     this.menu.close();
@@ -1821,7 +1943,8 @@ export class Overlay {
 
   /** A press on the dock or on the panel's header: a drag starts once the pointer moves DRAG_MIN pixels. */
   dragStart(e: PointerEvent, from: Drag["from"]) {
-    if (e.button !== 0 || this.drag) return;
+    // The docked panel does not move.
+    if (e.button !== 0 || this.drag || this.deck) return;
     if (from === "head" && (e.target as Element | null)?.closest?.(NOT_A_HANDLE)) return;
     const el = e.currentTarget as HTMLElement;
     this.noClick = false;
@@ -1982,7 +2105,8 @@ export class Overlay {
    * never on scroll, during a drag, or during a snap.
    */
   avoid() {
-    if (!this.open || this.drag) return;
+    // The docked panel sits beside the app, never over it.
+    if (!this.open || this.drag || this.deck) return;
     if (this.snapTimer) {
       this.checkLater = true;
       return;
@@ -1993,7 +2117,7 @@ export class Overlay {
 
   /** The anchor that the target check chooses for the targets as they are now, or the anchor now when it has none. */
   private chooseAnchorNow(): DockAnchor {
-    if (!this.open || this.drag) return this.anchor;
+    if (!this.open || this.drag || this.deck) return this.anchor;
     const v = viewport();
     const rects = this.targets()
       .map((el) => clip(el.getBoundingClientRect(), v))
@@ -2013,20 +2137,22 @@ export class Overlay {
    */
   private panelBox(at: DockAnchor = this.anchor): Box | null {
     const panel = this.ui.querySelector<HTMLElement>(".panel");
-    if (!panel) return null;
+    // The docked panel is not over the page.
+    if (!panel || this.deck) return null;
     const v = viewport();
     return besideRect(at, v, PANEL_W, at === this.anchor ? panel.offsetHeight : panelHeight(at, v));
   }
 
   /** Back to the saved anchor when the panel closes or the targets clear. */
   private goBack() {
-    if (this.anchor === this.saved || this.drag || this.snapTimer) return;
+    if (this.anchor === this.saved || this.drag || this.snapTimer || this.deck) return;
     const targets = this.pins.length > 0 || this.altMenu !== "" || this.layer.frameTargets().length > 0;
     if (!this.open || !targets) this.snapTo(this.saved, "back");
   }
 
   /** Puts the dock, the panel and the tooltip at the anchor. */
   place() {
+    if (this.deck) return this.placeDocked();
     const v = viewport();
     const a = this.anchor;
     this.mover.dataset.row = rowOf(a);
@@ -2072,6 +2198,30 @@ export class Overlay {
         m.style.bottom = "";
         m.style.maxHeight = `${over.height}px`;
       }
+    }
+    this.question.place();
+  }
+
+  /**
+   * Docked: the panel fills the studio's chat column by its styles
+   * (deck.ts). The menu opens over the panel, under the header's ⋯ button,
+   * placed by their boxes in the studio's window.
+   */
+  private placeDocked() {
+    // The toast sits at the bottom of the column, over the composer (deck.ts).
+    this.extras.dataset.toast = "bottom";
+    const panel = this.mover.querySelector<HTMLElement>(".panel");
+    const more = panel?.querySelector<HTMLElement>(".head [data-menu-button]");
+    if (this.menu.open && panel && more) {
+      const box = (r: DOMRect): Box => ({ left: r.left, top: r.top, width: r.width, height: r.height });
+      const over = overPanel(box(panel.getBoundingClientRect()), box(more.getBoundingClientRect()), MENU_W);
+      const m = this.menu.el;
+      m.toggleAttribute("data-over", true);
+      m.style.left = `${over.left}px`;
+      m.style.width = `${over.width}px`;
+      m.style.top = `${over.top}px`;
+      m.style.bottom = "";
+      m.style.maxHeight = `${over.height}px`;
     }
     this.question.place();
   }
@@ -2970,7 +3120,8 @@ export class Overlay {
       altMarks: this.altMarks,
       altMenu: this.altMenu,
       avoid: this.panelBox(this.resizeAnchor ?? this.anchor),
-      dock: dockBox(this.resizeAnchor ?? this.anchor, viewport()),
+      // Docked, the page has no dock to keep off.
+      dock: this.deck ? null : dockBox(this.resizeAnchor ?? this.anchor, viewport()),
       frames,
       selected: frames.some((f) => f.ask === this.askId) ? this.askId : "",
       cardOpen: !this.cardClosed,
@@ -2990,21 +3141,26 @@ export class Overlay {
    * transition. They are drawn when it ends.
    */
   render() {
-    this.host.dataset.scheme = this.panelScheme();
     const reduced = reducedMotion();
-    this.host.dataset.motion = reduced ? "reduce" : "full";
     const media = reduced ? "all" : "not all";
-    if (this.reducedStyle.media !== media) this.reducedStyle.media = media;
+    // Docked, the panel's host in the studio takes the same scheme and motion.
+    const hosts = [{ host: this.host, reduced: this.reducedStyle }, ...(this.deck ? [this.deck] : [])];
+    for (const x of hosts) {
+      x.host.dataset.scheme = this.panelScheme();
+      x.host.dataset.motion = reduced ? "reduce" : "full";
+      if (x.reduced.media !== media) x.reduced.media = media;
+    }
     // The logo moves while a run works, and settles on its corners when the run ends.
     this.logo.update(this.anyRunning(), this.working, reduced);
-    // With the icon hidden, the toast shows at the bottom centre.
-    if (this.hidden && this.pill.shows) this.pill.drop();
+    // With the icon hidden, or with no dock in the side-by-side page, the toast shows at the bottom centre.
+    const noDock = this.hidden || this.deck !== null;
+    if (noDock && this.pill.shows) this.pill.drop();
     if (this.drag || this.snapTimer) this.stale = true;
     else this.renderMover();
     this.renderQuick();
     this.iconTip.refresh();
     this.tickList();
-    const toast = this.hidden ? renderToast(this) : null;
+    const toast = noDock ? renderToast(this) : null;
     morphChildren(this.extras, toast ? [toast] : []);
     if (this.pill.shows) this.setTip(false);
     this.place();
@@ -3063,10 +3219,10 @@ export class Overlay {
       this.threadScroll = view && body ? { top: body.scrollTop, stick } : null;
     // A new panel or another view can put new elements in place of the focused one: the focus goes back to its like.
     // That holds for the textarea, the dock and the header's grip, so Shift and an arrow key can move them again.
-    const active = this.shadow.activeElement;
+    const active = this.uiRoot.activeElement;
     // The composer's icon buttons keep the focus too, so Enter on Takes can step the count again.
     const handles = [".dock", ".dockmore", ".grip", "[data-menu-button]"];
-    const tipKey = active instanceof HTMLElement && this.mover.contains(active) ? active.dataset.tipKey : undefined;
+    const tipKey = active && this.mover.contains(active) ? (active as HTMLElement).dataset?.tipKey : undefined;
     const focused =
       active === this.textarea
         ? "textarea"
@@ -3076,15 +3232,17 @@ export class Overlay {
     // A control of the panel that a render drops, with no like: the focus goes to the textarea.
     const inPanel = Boolean(active && before?.contains(active));
     const { selectionStart, selectionEnd } = this.textarea;
-    const dock = this.hidden ? [] : renderDock(this);
+    // The docked panel has no dock: the studio's frame holds the page, and the column holds the panel.
+    const noDock = this.hidden || this.deck !== null;
+    const dock = noDock ? [] : renderDock(this);
     // The toast's pill lies under the dock. It stays one element while it grows, shows and folds.
-    const pill = this.hidden ? null : this.pill.sync(this.toast ? renderToast(this) : null);
+    const pill = noDock ? null : this.pill.sync(this.toast ? renderToast(this) : null);
     morphChildren(this.mover, [...(pill ? [pill] : []), ...dock, this.open ? renderPanel(this, opening) : this.tipEl]);
     const panel = this.mover.querySelector<HTMLElement>(".panel");
     this.slotText(panel);
     // A new panel gets its place and width first: the scroll and the text's height depend on its width.
     if (panel && panel !== before) this.place();
-    if (this.shadow.activeElement === active) {
+    if (this.uiRoot.activeElement === active) {
       // The focused element stayed.
     } else if (focused === "textarea" && this.textarea.isConnected) {
       this.textarea.focus({ preventScroll: true });
@@ -3248,6 +3406,7 @@ export class Overlay {
     clearTimeout(this.frameTimer);
     clearTimeout(this.listTimer);
     this.stopGlide();
+    this.unmountDeck();
     this.host.remove();
   }
 }

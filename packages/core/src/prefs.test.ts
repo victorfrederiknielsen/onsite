@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DESIGN_BASES, type Prefs } from "./contracts.ts";
+import { DESIGN_BASES, type Prefs, VIEWPORT_MAX, VIEWPORT_MIN, VIEWPORT_PRESETS } from "./contracts.ts";
 import { DOCK_ANCHORS, dockAnchor, MOTION_PREFS, readPrefs, WORKING_LOGOS, writePrefs } from "./prefs.ts";
 
 let dir = "";
@@ -157,6 +157,26 @@ describe("prefs: the settings menu", () => {
     expect(await readPrefs(dir)).toEqual({ scheme: "light" });
   });
 
+  it("saves the side-by-side size as a preset or a custom size, and null gives Fit", async () => {
+    for (const preset of VIEWPORT_PRESETS) {
+      expect(await writePrefs(dir, part({ viewport: { preset } }))).toEqual({ scheme: "auto", viewport: { preset } });
+    }
+    // A preset drops a size sent with it: the preset names the size.
+    expect(await writePrefs(dir, part({ viewport: { preset: "phone", w: 500, h: 500 } }))).toEqual({
+      scheme: "auto",
+      viewport: { preset: "phone" },
+    });
+    expect(await writePrefs(dir, part({ viewport: { w: 860, h: 780 }, scheme: "dark" }))).toEqual({
+      scheme: "dark",
+      viewport: { w: 860, h: 780 },
+    });
+    expect(await readPrefs(dir)).toEqual({ scheme: "dark", viewport: { w: 860, h: 780 } });
+    expect(await writePrefs(dir, part({ viewport: null }))).toEqual({ scheme: "dark" });
+    // A bad size in the file reads as the default; the other fields stay.
+    writeFileSync(file(), JSON.stringify({ scheme: "light", viewport: { w: 10, h: 780 } }));
+    expect(await readPrefs(dir)).toEqual({ scheme: "light" });
+  });
+
   it("merges skill toggles per skill, and null gives one its default", async () => {
     await writePrefs(dir, part({ skills: { "project:a": false } }));
     expect(await writePrefs(dir, part({ skills: { "user:b": true } }))).toEqual({
@@ -198,6 +218,12 @@ describe("prefs: the settings menu", () => {
       { working: 1 },
       { motion: "none" },
       { motion: false },
+      { viewport: "laptop" },
+      { viewport: { preset: "watch" } },
+      { viewport: { w: 860 } },
+      { viewport: { w: VIEWPORT_MIN - 1, h: 780 } },
+      { viewport: { w: 860, h: VIEWPORT_MAX + 1 } },
+      { viewport: { w: 860.5, h: 780 } },
     ];
     for (const b of bad) {
       await expect(writePrefs(dir, part(b)), JSON.stringify(b)).rejects.toMatchObject({ code: "bad_request" });

@@ -516,7 +516,8 @@ export class PageLayer {
   constructor(
     private readonly host: Element,
     private readonly read: () => LayerState,
-    private readonly act: LayerActions,
+    /** What the layer asks the overlay to do. The docked chat's header uses the card's (deck.ts). */
+    readonly act: LayerActions,
   ) {
     this.root = h("div", { class: "page", "data-layer": "page", "aria-live": "off" });
     // A slider that the person drags in the card stays under the pointer: the card

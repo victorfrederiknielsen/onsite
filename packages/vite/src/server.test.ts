@@ -546,6 +546,32 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     expect(await code("/src/Note.tsx")).not.toContain("Note B");
   });
 
+  it("serves the side-by-side page to a navigation, with the overlay script, and keeps the data routes same-origin", async () => {
+    const nav = { "Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document" };
+    const res = await fetch(`${app}/__onsite/studio?path=/projects`, { headers: nav });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^text\/html/);
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+    const html = await res.text();
+    expect(html).toContain('data-onsite-studio=""');
+    expect(html).toContain('<script type="module" src="/__onsite/overlay.js"></script>');
+    // The page holds nothing from the request.
+    expect(html).not.toContain("projects");
+    const same = await fetch(`${app}/__onsite/studio`, { headers: { ...nav, "Sec-Fetch-Site": "same-origin" } });
+    expect(same.status).toBe(200);
+    // Another site, a frame and a POST get no page.
+    expect(
+      (await fetch(`${app}/__onsite/studio`, { headers: { ...nav, "Sec-Fetch-Site": "cross-site" } })).status,
+    ).toBe(403);
+    expect((await fetch(`${app}/__onsite/studio`, { headers: { ...nav, "Sec-Fetch-Dest": "iframe" } })).status).toBe(
+      403,
+    );
+    expect((await fetch(`${app}/__onsite/studio`, { method: "POST", headers: { Origin: app } })).status).toBe(405);
+    // A navigation to a data route stays refused: only the page's own fetch reads the state.
+    expect((await fetch(`${app}/__onsite/state`, { headers: nav })).status).toBe(403);
+  });
+
   it("serves the overlay entry through Vite's own module pipeline in source mode", async () => {
     const res = await fetch(`${app}/__onsite/overlay.js`);
     expect(res.status).toBe(200);

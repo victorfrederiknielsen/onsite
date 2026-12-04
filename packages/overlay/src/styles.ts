@@ -62,7 +62,8 @@ export const LIGHT: typeof DARK = {
   "shadow-md": "0 8px 24px rgba(17,18,20,.16)",
 };
 
-const vars = (t: typeof DARK) =>
+/** A scheme's tokens as CSS custom properties, such as `--os-panel:#17181b;`. */
+export const vars = (t: typeof DARK) =>
   Object.entries(t)
     .map(([k, v]) => `--os-${k}:${v};`)
     .join("");

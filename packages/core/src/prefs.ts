@@ -16,6 +16,10 @@ import {
   type MotionPref,
   type Prefs,
   type SchemePref,
+  VIEWPORT_MAX,
+  VIEWPORT_MIN,
+  VIEWPORT_PRESETS,
+  type ViewportPref,
   type WorkingLogo,
 } from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
@@ -90,6 +94,17 @@ function checkSkills(v: unknown): Checked<Record<string, boolean>> {
   return out;
 }
 
+/** A custom width or height of the side-by-side page's frame. */
+const isSide = (v: unknown): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= VIEWPORT_MIN && v <= VIEWPORT_MAX;
+
+/** The side-by-side page's size: a known preset alone, or a custom width and height. */
+function checkViewport(v: unknown): Checked<ViewportPref> {
+  if (!isObject(v)) return BAD;
+  if (v.preset !== undefined) return oneOf(VIEWPORT_PRESETS, v.preset) ? { preset: v.preset } : BAD;
+  return isSide(v.w) && isSide(v.h) ? { w: v.w, h: v.h } : BAD;
+}
+
 /**
  * The check of each field. It returns the clean value, or BAD. The type
  * names every field of Prefs, so a new field cannot be left out here.
@@ -107,6 +122,7 @@ const FIELDS: { [K in keyof Prefs]-?: (v: unknown) => Checked<NonNullable<Prefs[
     typeof v === "string" && (DESIGN_BASES as readonly string[]).includes(v) ? (v as DesignBase) : BAD,
   working: (v) => (oneOf(WORKING_LOGOS, v) ? v : BAD),
   motion: (v) => (oneOf(MOTION_PREFS, v) ? v : BAD),
+  viewport: checkViewport,
 };
 
 /** What a request may say about a field that fails its check. */
@@ -121,6 +137,7 @@ const WHY: Record<keyof Prefs, string> = {
   designBase: `designBase must be one of ${DESIGN_BASES.join(", ")}, or null for Off`,
   working: `working must be one of ${WORKING_LOGOS.join(", ")}`,
   motion: `motion must be one of ${MOTION_PREFS.join(", ")}`,
+  viewport: `viewport must be { preset } with one of ${VIEWPORT_PRESETS.join(", ")}, or { w, h } with whole numbers from ${VIEWPORT_MIN} to ${VIEWPORT_MAX}`,
 };
 
 const KEYS = Object.keys(FIELDS) as Array<keyof Prefs>;

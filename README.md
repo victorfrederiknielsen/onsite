@@ -214,6 +214,22 @@ Choose **Export** in the Onsite menu. The view builds one Markdown prompt from t
 
 You can drag the Onsite button or the empty part of the panel's header to any corner or the top or bottom middle, and <kbd>⇧ Shift</kbd> + arrow keys move it too.
 
+### Side by side
+
+Side by side puts your app and the chat next to each other: the app in a frame at a size you choose, and the chat in a column on the right. The normal page, with the panel over the app, stays the default.
+
+To open it, choose **Side by side** in the Onsite menu. Onsite opens its own page, `/__onsite/studio?path=<your page>`, on the page you were on. You can also type that address.
+
+- **The path.** The field at the top shows the page in the frame, also after you navigate inside the app. Type another path and press <kbd>Enter</kbd> to load it. The round arrow loads the page again.
+- **The presets.** **Fit** fills the space beside the chat. **1440** is 1440 × 900, **Laptop** is 1280 × 800, **Tablet** is 768 × 1024 and **Phone** is 390 × 844.
+- **A custom size.** Type a width and a height in the two fields, or drag the handles on the frame's right edge, bottom edge or corner. With the focus on a handle, the arrow keys change the size by 10 px, or 50 px with <kbd>⇧ Shift</kbd>.
+- **The zoom.** When the frame is larger than the space, Onsite scales it down and shows the zoom, such as 75%. The app still gets its full size: its layout and media queries see the width you chose.
+- **The size stays.** Onsite keeps the last preset or custom size in `.onsite/prefs.json`.
+
+Everything works as on the normal page. <kbd>⌥</kbd>-click in the frame adds elements to the chat, and the frames, labels and cards draw on the app. In an ask's chat, the chat's header holds the take's controls: **‹ Asks** back to the list, the ask's title, Original, the take tabs when the ask has two takes or more, the version and its list when the take has two versions or more, **Skip** and **Keep**. The card on the app then shows only the take's note, its options and the refine line. The keys work with the focus in the frame or in the chat. When the agent looks at the page, it gets the frame at the size you chose.
+
+To leave, choose **Back to the page** at the top right, or in the Onsite menu. It opens the frame's page as the normal page.
+
 ### Skills and presets
 
 **Skills** are Claude skills: folders with a `SKILL.md`. Onsite finds them in two places:
@@ -345,7 +361,7 @@ A model that you choose in the Onsite menu is saved for your project in `.onsite
 Onsite is for local development.
 
 - It runs only in the Vite dev server, never in a build.
-- It answers only requests from your app's own origin.
+- It answers only requests from your app's own origin. The side-by-side page is the one page that you can also open by its typed address; it holds no data, and no other site or frame can load it.
 - The agent can write only inside the `src` folders you configure, and only through Onsite. It has no shell and no web access.
 - Its tools are Onsite's own: list, read, write and edit source files, leave a note on a take, and look at the page. A look's pictures come from your own tab, over the dev server's own WebSocket and routes. Onsite checks each note (a short title, a why line and two to four points, no code, short file names) and shows it as plain text. An option of a take must point at a value in the take's own files, marked with a comment such as `/* onsite:speed */`. Moving an option rewrites only that value in the take, never your files on disk and never your app's elements. Keep writes the take without the markers.
 - The agent can read the skills that you turn on, but it cannot run their scripts. A skill never widens what the agent may write.
@@ -363,6 +379,7 @@ Your code and page content go to Claude through your own account when you ask fo
 - An ask never builds on a take of a run that is still working or waiting. It starts from your files on disk then.
 - A message in an ask that shows a take refines it, and makes the next version of that take, such as Take 2 v3. A skip drops every version of the take. A keep keeps the version you chose and sets aside the ask's other takes and versions. The export names the version.
 - A row of the list of asks opens the page that the ask was made on only when this browser sent the ask. For an ask from another browser, go to its page yourself.
+- The side-by-side page shows your app in a frame of its own origin. An app that refuses a frame in dev, such as with `X-Frame-Options: DENY` or a `frame-ancestors 'none'` policy, does not show there. In the side-by-side page, <kbd>⌥</kbd>-click adds elements to the chat column: the quick chat does not open.
 - Outlines, labels, cards and the quick chat move with the page as you scroll the window. In a scroll area inside the page, such as a list or a wide table, they stay inside the area and follow its scroll one frame later. The same goes for an app that scrolls in an element and not in the window.
 
 ## Troubleshooting
