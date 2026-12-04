@@ -8,6 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   type AgentAsk,
+  type AgentEvent,
   CALLS_PER_TAKE,
   cleanCard,
   cleanOptions,
@@ -17,6 +18,7 @@ import {
 } from "@onsite/core";
 import { describe, expect, it } from "vitest";
 import { createClaudeAgent, finalReply, maxCalls, maxTurns, type QueryFn } from "./claude.ts";
+import { InputFields, NowDoing } from "./stream.ts";
 import { createTools } from "./tools.ts";
 
 const context: PageContext = {
@@ -121,6 +123,13 @@ async function connect(options: Options): Promise<Client> {
 
 const never = () => new Promise<never>(() => {});
 
+/** An onEvent that keeps the text of each text event. */
+const textsInto =
+  (texts: string[]) =>
+  (e: AgentEvent): void => {
+    if (e.type === "text") texts.push(e.text);
+  };
+
 describe("createClaudeAgent", () => {
   it("streams the reply so far as whole text and reads the usage", async () => {
     const { query, seen } = stubQuery(async function* () {
@@ -144,7 +153,7 @@ describe("createClaudeAgent", () => {
       ask,
       context,
       stubTools(),
-      (e) => texts.push(e.text),
+      textsInto(texts),
       new AbortController().signal,
     );
     expect(texts).toEqual(["I will make", "I will make the row red.", "I will make the row red.\n\nDone."]);
@@ -183,7 +192,7 @@ describe("createClaudeAgent", () => {
       ask,
       context,
       stubTools(),
-      (e) => texts.push(e.text),
+      textsInto(texts),
       new AbortController().signal,
     );
     expect(texts.at(-1)).toBe(turns.join("\n\n"));
@@ -320,22 +329,33 @@ describe("createClaudeAgent", () => {
         aborted = true;
       });
       yield init();
-      yield start("m1");
+      yield ev({
+        type: "message_start",
+        message: {
+          id: "m1",
+          usage: { input_tokens: 10, cache_creation_input_tokens: 5, cache_read_input_tokens: 85, output_tokens: 1 },
+        },
+      });
       yield textStart();
       yield delta("Working on it.");
+      yield ev({ type: "message_delta", delta: {}, usage: { output_tokens: 40 } });
       await never();
     });
     const out = await createClaudeAgent({ query }).run(
       ask,
       context,
       stubTools(),
-      () => setTimeout(() => ac.abort(), 5),
+      (e) => {
+        if (e.type === "text") setTimeout(() => ac.abort(), 5);
+      },
       ac.signal,
     );
     expect(out.stopped).toBe(true);
     expect(out.reply).toBe("Working on it.");
-    expect(out.usage.costUSD).toBe(0);
-    expect(out.usage.turns).toBe(1);
+    // No result from the SDK: the tokens that the stream reported, and no cost.
+    expect(out.usage.costUSD).toBeUndefined();
+    expect(out.usage).toMatchObject({ inputTokens: 100, outputTokens: 40, turns: 1 });
+    expect(out.last).toMatch(/^Last data from Claude: the end of a message, \d+\.\d s before the end\.$/);
     expect(aborted).toBe(true);
     expect(seen.closed).toBe(true);
   });
@@ -634,6 +654,138 @@ describe("createClaudeAgent", () => {
         new AbortController().signal,
       ),
     ).rejects.toThrow("The run took longer than");
+  });
+});
+
+describe("what the run does between two tool calls", () => {
+  const toolUse = (index: number, name: string) =>
+    ev({ type: "content_block_start", index, content_block: { type: "tool_use", id: "t", name, input: {} } });
+  const json = (index: number, partial_json: string) =>
+    ev({ type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json } });
+  const steps = (events: AgentEvent[]) => events.filter((e) => e.type !== "text" && e.type !== "alive");
+
+  it("sends what the model writes: the tool, then the path and the take as soon as they are whole, then the size", async () => {
+    const content = JSON.stringify("x".repeat(3000)).slice(1, -1);
+    const { query } = stubQuery(async function* () {
+      yield init();
+      yield start("m1");
+      yield ev({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } });
+      yield ev({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Hmm" } });
+      yield blockStop(0);
+      yield toolUse(1, "mcp__onsite__src_write");
+      yield json(1, '{"pa');
+      yield json(1, 'th": "src/compo');
+      yield json(1, 'nents/Action\\"Bar.tsx", "take"');
+      yield json(1, ": 2");
+      yield json(1, ', "content": "');
+      for (let i = 0; i < 3; i++) yield json(1, content.slice(i * 1000, (i + 1) * 1000));
+      yield json(1, '"}');
+      yield blockStop(1);
+      yield start("m2");
+      yield toolUse(0, "mcp__onsite__src_read");
+      yield blockStop(0);
+      yield success();
+    });
+    const events: AgentEvent[] = [];
+    await createClaudeAgent({ query }).run(
+      { ...ask, count: 2 },
+      context,
+      stubTools(),
+      (e) => events.push(e),
+      new AbortController().signal,
+    );
+    const path = 'src/components/Action"Bar.tsx';
+    expect(steps(events)).toEqual([
+      { type: "thinking" },
+      { type: "idle" },
+      { type: "writing", tool: "src_write", chars: 0 },
+      { type: "writing", tool: "src_write", path, chars: 49 },
+      // The take is whole once a character after its digits comes.
+      { type: "writing", tool: "src_write", path, take: 2, chars: 66 },
+      // At the end of the input: the whole size. The step holds until the call lands.
+      { type: "writing", tool: "src_write", path, take: 2, chars: 3068 },
+      // The next message clears it. A read is no write: nothing more.
+      { type: "idle" },
+    ]);
+  });
+
+  it("sends the size at most once a second while the input grows", async () => {
+    let now = 0;
+    const sent: AgentEvent[] = [];
+    const doing = new NowDoing(
+      (e) => sent.push(e),
+      1000,
+      () => now,
+    );
+    doing.stream({
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "tool_use", id: "t", name: "src_edit", input: {} },
+    } as never);
+    for (let i = 0; i < 10; i++) {
+      now += 300;
+      doing.stream({
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "input_json_delta", partial_json: "  " },
+      } as never);
+    }
+    // At the start, then after 1.2 s, 2.4 s and 3.0 s... once each second has passed since the last.
+    expect(sent.map((e) => (e.type === "writing" ? e.chars : -1))).toEqual([0, 8, 16]);
+  });
+
+  it("reads the path and the take from JSON in any order and any pieces", () => {
+    const f = new InputFields();
+    for (const c of '{"old": "a \\"path\\": \\"x\\"", "take": 13 ,"path":"src/a\\u0062.ts", "new": "{\\"take\\": 4}"}')
+      f.feed(c);
+    expect(f.path).toBe("src/ab.ts");
+    expect(f.take).toBe(13);
+  });
+
+  it("fails with a clear reason when Claude sends nothing for too long, and says what came last", async () => {
+    const { query, seen } = stubQuery(async function* () {
+      yield init();
+      yield start("m1");
+      yield ev({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } });
+      await never();
+    });
+    const events: AgentEvent[] = [];
+    const run = createClaudeAgent({ query, quietMs: 60, aliveEveryMs: 10 }).run(
+      ask,
+      context,
+      stubTools(),
+      (e) => events.push(e),
+      new AbortController().signal,
+    );
+    await expect(run).rejects.toThrow(
+      /^Claude sent nothing for 1 second, so the run stopped\. Ask again\. Last data from Claude: the start of thinking, 0\.\d s before the end\.$/,
+    );
+    expect(events.filter((e) => e.type === "alive").length).toBeGreaterThanOrEqual(1);
+    expect(seen.closed).toBe(true);
+  });
+
+  it("does not fail while a tool call works longer than the quiet limit", async () => {
+    const slow: Tool = {
+      name: "src_read",
+      description: "",
+      inputSchema: { type: "object", properties: { path: { type: "string" } } },
+      call: () => new Promise((r) => setTimeout(() => r({ text: "ok" }), 150)),
+    };
+    const { query } = stubQuery(async function* (_o, mcp) {
+      yield init(["mcp__onsite__src_read"]);
+      yield start("m1");
+      await (await mcp()).callTool({ name: "src_read", arguments: { path: "src/a.ts" } });
+      yield start("m2");
+      yield success();
+    });
+    const out = await createClaudeAgent({ query, quietMs: 60, aliveEveryMs: 10 }).run(
+      ask,
+      context,
+      [slow],
+      () => {},
+      new AbortController().signal,
+    );
+    expect(out.reply).toBe("done");
   });
 });
 

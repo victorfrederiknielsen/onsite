@@ -6,9 +6,19 @@
 // tabs, and where labels sit; the page layer (layer.ts) finds the
 // elements and draws the frames.
 
-import type { AltMarks, AskState, Marks, RunId, StepView, TakeId, TakeView, ThreadState } from "@onsite/core";
+import type {
+  AltMarks,
+  AskState,
+  LiveReply,
+  Marks,
+  RunId,
+  StepView,
+  TakeId,
+  TakeView,
+  ThreadState,
+} from "@onsite/core";
 import type { Box, Viewport } from "./dock.ts";
-import { baseName } from "./words.ts";
+import { baseName, liveStepText } from "./words.ts";
 
 /**
  * The state of a take's tab in the card. wait: the agent has not
@@ -106,7 +116,11 @@ export function asksOf(t: ThreadState): ThreadState["asks"] {
  * The asks that show a frame, oldest first: an ask with a run that works
  * or waits in the queue, or with an open take.
  */
-export function frameAsks(t: ThreadState, picks: ReadonlyMap<TakeId, TakeId> = new Map()): FrameAsk[] {
+export function frameAsks(
+  t: ThreadState,
+  picks: ReadonlyMap<TakeId, TakeId> = new Map(),
+  now = Date.now(),
+): FrameAsk[] {
   const out: FrameAsk[] = [];
   for (const a of asksOf(t)) {
     const running = a.runs.find((r) => t.running.includes(r)) ?? "";
@@ -118,8 +132,9 @@ export function frameAsks(t: ThreadState, picks: ReadonlyMap<TakeId, TakeId> = n
     if (!running && !queued && takes.length === 0) continue;
     const persons = a.runs.flatMap((r) => t.entries.filter((e) => e.id === r && e.who === "person"));
     const selected = [...new Set(persons.flatMap((e) => (e.selection ?? []).map((s) => s.src).filter(Boolean)))];
-    const tabs = askTabs(a, t, picks);
+    const tabs = askTabs(a, t, picks, now);
     const runEntry = persons.find((e) => e.id === running);
+    const live = t.live?.find((l) => l.run === running);
     out.push({
       ask: a.id,
       title: a.title,
@@ -132,7 +147,7 @@ export function frameAsks(t: ThreadState, picks: ReadonlyMap<TakeId, TakeId> = n
       tabs,
       shown: a.shown && takes.some((x) => x.id === a.shown) ? a.shown : "",
       selected,
-      step: running ? stepTag(runEntry?.steps, tabs.length > 1) : "",
+      step: running ? stepTag(runEntry?.steps, tabs.length > 1, live, now) : "",
       seq: a.seq,
     });
   }
@@ -171,6 +186,7 @@ export function askTabs(
   a: Pick<FrameAsk, "runs"> & { shown: TakeId | "" },
   t: ThreadState,
   picks: ReadonlyMap<TakeId, TakeId> = new Map(),
+  now = Date.now(),
 ): TakeTab[] {
   const all = t.takes.filter((x) => a.runs.includes(x.of));
   const mine = (x: TakeView) => all.includes(x);
@@ -217,8 +233,11 @@ export function askTabs(
   }
   if (running) {
     const e = t.entries.find((x) => x.id === running && x.who === "person");
+    const live = t.live?.find((l) => l.run === running);
+    // A write that streams now names the take it goes into, before it lands.
+    const streams = live?.step?.type === "writing" ? live.step.take : undefined;
     const mineNow = tabs.filter((x) => expect.get(x.no) === running);
-    const last = e?.steps?.findLast((s) => s.take !== undefined)?.take;
+    const last = streams ?? e?.steps?.findLast((s) => s.take !== undefined)?.take;
     const writes = (x: TakeTab | undefined) =>
       x !== undefined && (x.state === "wait" || x.state === "writing" || x.busy === true);
     const lastTab = mineNow.find((x) => x.no === last);
@@ -226,8 +245,8 @@ export function askTabs(
     if (at) {
       if (at.state === "wait") at.state = "writing";
       // A write into another take, such as the last write of the take just noted, is not this tab's step.
-      const into = e?.steps?.at(-1)?.take;
-      if (into === undefined || into === at.no) at.step = stepTag(e?.steps, tabs.length > 1);
+      const into = streams ?? e?.steps?.at(-1)?.take;
+      if (into === undefined || into === at.no) at.step = stepTag(e?.steps, tabs.length > 1, live, now);
     }
   }
   return tabs;
@@ -250,8 +269,15 @@ export function chosenTab(f: Pick<FrameAsk, "tabs" | "shown" | "takes">, picked?
   );
 }
 
-/** The current step of a run as a short tag: "Reading ProjectCard.tsx", "Writing take 2 · styles.css". */
-export function stepTag(steps: StepView[] | undefined, manyTakes: boolean): string {
+/**
+ * The current step of a run as a short tag: what the run does now
+ * (liveStepText), such as "Writing ActionBar.tsx · 12 kB" or "Waiting for
+ * Claude · 0:45"; else its last logged step: "Reading ProjectCard.tsx",
+ * "Writing take 2 · styles.css".
+ */
+export function stepTag(steps: StepView[] | undefined, manyTakes: boolean, live?: LiveReply, now = Date.now()): string {
+  const doing = liveStepText(live, manyTakes, now);
+  if (doing) return doing;
   const s = steps?.at(-1);
   if (!s) return "Working…";
   if (s.tool === "page_look") return "Looking at the page";

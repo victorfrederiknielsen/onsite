@@ -63,6 +63,12 @@ function until(core: OnsiteCore, pred: (s: ThreadState) => boolean, ms = 5000): 
   });
 }
 
+/** Waits until the check is true, polling. */
+async function waitFor(check: () => boolean, ms = 5000): Promise<void> {
+  for (let t = 0; t < ms && !check(); t += 5) await new Promise((r) => setTimeout(r, 5));
+  if (!check()) throw new Error("timed out");
+}
+
 /** Waits until no run works, and returns the state after the run's last events. */
 async function idle(core: OnsiteCore): Promise<ThreadState> {
   await until(core, (s) => s.running.length === 0);
@@ -142,7 +148,83 @@ describe("a run", () => {
       CoreEvent,
       { type: "state" }
     >;
-    expect(during.state.live).toEqual([{ run, text: "I will make the title big." }]);
+    expect(during.state.live).toEqual([{ run, text: "I will make the title big.", dataAt: expect.any(String) }]);
+  });
+
+  it("shows what the agent writes now until the call lands, and clears it at the end", async () => {
+    const dir = app();
+    const agent = new FakeAgent({
+      steps: [
+        { event: { type: "thinking" } },
+        { gate: "thinking" },
+        { event: { type: "writing", tool: "src_write", chars: 40 } },
+        { event: { type: "writing", tool: "src_write", path: "src/components/Note.tsx", chars: 12_000 } },
+        { gate: "writing" },
+        { tool: "src_write", input: { path: "src/components/Note.tsx", content: "export const Note = () => null;\n" } },
+        { gate: "landed" },
+        { event: { type: "writing", tool: "src_edit", path: "src/App.tsx", chars: 300 } },
+        { gate: "stop" },
+      ],
+      usage: { inputTokens: 900, outputTokens: 120, turns: 2 },
+      last: "Last data from Claude: the input of a src_edit call, 1.0 s before the end.",
+    });
+    const { core, events } = await open(dir, agent);
+    const { run } = await core.ask({ message: "Add a note", context: pageContext() });
+    const live = () => core.state().live?.find((l) => l.run === run);
+    await waitFor(() => agent.waitsAt("thinking"));
+    expect(live()?.step).toEqual({ type: "thinking" });
+    agent.open("thinking");
+    await waitFor(() => agent.waitsAt("writing"));
+    // A run of one take writes take 1. The text events carry the step too.
+    expect(live()?.step).toEqual({
+      type: "writing",
+      tool: "src_write",
+      path: "src/components/Note.tsx",
+      take: 1,
+      chars: 12_000,
+    });
+    expect(Date.parse(live()?.dataAt ?? "")).toBeGreaterThan(0);
+    await waitFor(() => events.some((e) => e.type === "text" && e.step?.type === "writing" && e.step.chars === 12_000));
+    agent.open("writing");
+    await waitFor(() => agent.waitsAt("landed"));
+    // The call landed: the log shows the write, and the live step is gone.
+    expect(live()?.step).toBeUndefined();
+    expect(core.state().entries[0]!.steps!.at(-1)).toMatchObject({
+      tool: "src_write",
+      path: "src/components/Note.tsx",
+    });
+    agent.open("landed");
+    await waitFor(() => agent.waitsAt("stop"));
+    expect(live()?.step).toMatchObject({ tool: "src_edit", path: "src/App.tsx" });
+    // The person stops the run: the step ends with it, the reply says what came last, and the cost is unknown.
+    await core.stop(run);
+    const s = await idle(core);
+    expect(s.live).toBeUndefined();
+    const reply = s.entries.find((e) => e.id === run && e.who === "agent")!;
+    expect(reply.stopped).toBe(true);
+    expect(reply.text).toContain("Last data from Claude: the input of a src_edit call");
+    expect(reply.costUSD).toBeUndefined();
+  });
+
+  it("reads the cost of a stopped run in an older log as unknown, and keeps a real one", async () => {
+    const dir = app();
+    const at = "2026-01-01T00:00:00.000Z";
+    const ctx = pageContext();
+    const lines = [
+      { seq: 1, at, type: "asked", payload: { id: "r1", kind: "ask", message: "a", count: 1, context: ctx } },
+      {
+        seq: 2,
+        at,
+        type: "took",
+        payload: { id: "r1", reply: "", takeIds: [], stopped: true, usage: { costUSD: 0, turns: 1 } },
+      },
+      { seq: 3, at, type: "asked", payload: { id: "r2", kind: "ask", message: "b", count: 1, context: ctx } },
+      { seq: 4, at, type: "took", payload: { id: "r2", reply: "Done.", takeIds: [], usage: { costUSD: 0.04 } } },
+    ];
+    writeApp(dir, ".onsite/log.jsonl", `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+    const { core } = await open(dir, new FakeAgent({ steps: [] }));
+    const replies = core.state().entries.filter((e) => e.who === "agent");
+    expect(replies.map((e) => e.costUSD)).toEqual([undefined, 0.04]);
   });
 
   it("refuses bad asks", async () => {

@@ -1,4 +1,4 @@
-import type { PageContext, Tool } from "@onsite/core";
+import type { AgentEvent, PageContext, Tool } from "@onsite/core";
 import { describe, expect, it } from "vitest";
 import { FakeAgent } from "./fake.ts";
 
@@ -17,11 +17,20 @@ const echo: Tool = {
 
 describe("FakeAgent", () => {
   it("replays tool calls and text in order", async () => {
-    const agent = new FakeAgent({ steps: [{ text: "Hi" }, { tool: "src_read", input: { path: "src/a.tsx" } }] });
-    const texts: string[] = [];
-    const out = await agent.run(ask, context, [echo], (e) => texts.push(e.text), new AbortController().signal);
+    const agent = new FakeAgent({
+      steps: [
+        { text: "Hi" },
+        { event: { type: "writing", tool: "src_write", path: "src/a.tsx", chars: 10 } },
+        { tool: "src_read", input: { path: "src/a.tsx" } },
+      ],
+    });
+    const events: AgentEvent[] = [];
+    const out = await agent.run(ask, context, [echo], (e) => events.push(e), new AbortController().signal);
     expect(out.reply).toBe("Hi");
-    expect(texts).toEqual(["Hi"]);
+    expect(events).toEqual([
+      { type: "text", text: "Hi" },
+      { type: "writing", tool: "src_write", path: "src/a.tsx", chars: 10 },
+    ]);
     expect(agent.calls[0]?.results[0]?.result.text).toBe('{"path":"src/a.tsx"}');
   });
   it("stops when the signal aborts", async () => {

@@ -19,6 +19,7 @@ import type {
   ErrorBody,
   ExportRequest,
   ExportResponse,
+  LiveStep,
   LookRequest,
   NoteCard,
   OptionRequest,
@@ -820,11 +821,21 @@ export class FakeOnsite {
     let text = "";
     // The take names so far, as the core reads them from the reply.
     let labels: string[] = [];
+    // What the run does now (LiveReply.step), and when data last came.
+    let step: LiveStep | undefined;
+    const dataAt = () => this.now();
     const say = (t: string) => {
       text += t;
-      const live = { run, text, ...(labels.length ? { labels } : {}) };
+      const at = dataAt();
+      const live = { run, text, ...(labels.length ? { labels } : {}), ...(step ? { step } : {}), dataAt: at };
       this.state.live = [...(this.state.live ?? []).filter((l) => l.run !== run), live];
-      this.send("onsite:text", { run, text });
+      this.send("onsite:text", { run, text, ...(step ? { step } : {}), dataAt: at });
+    };
+    // The agent streams the input of a write before the write lands: the step line says what it writes.
+    const streams = (n: number, path: string, chars: number) => {
+      const no = this.place(takeIds[n - 1]!, run, n).no;
+      step = { type: "writing", tool: "src_edit", path, take: no, chars };
+      say("");
     };
     const name = () => {
       labels = FAKE_LABELS.slice(0, count);
@@ -843,6 +854,9 @@ export class FakeOnsite {
         if (n === 1) this.setShown(id);
       }
       this.touch(run);
+      // The write landed: the log shows it, and the live step is gone, as in the core.
+      step = undefined;
+      for (const l of this.state.live ?? []) if (l.run === run) delete l.step;
       const f = take.files.find((x) => x.path === path);
       if (f) f.added += to - from + 1;
       else take.files.push({ path, status: "changed", added: to - from + 1, removed: 1 });
@@ -881,6 +895,8 @@ export class FakeOnsite {
         this.push();
       },
       () => say("a bar that fills as the budget is used, "),
+      () => streams(1, "src/components/ProjectCard.tsx", 3200),
+      "writing-1",
       () => write(1, "src/components/ProjectCard.tsx", 21, 27, PAGE_STAMPS.budget),
       () => say("and the amount left next to it."),
       () => write(1, "src/styles.css", 186, 203, PAGE_STAMPS.card),
@@ -920,7 +936,8 @@ export class FakeOnsite {
 
   /**
    * Holds the scripted runs at a gate: "after-read" after the
-   * first read, "after-1" once take 1 is noted, "after-2" once take 2 is
+   * first read, "writing-1" while the agent streams the input of take 1's
+   * first write, "after-1" once take 1 is noted, "after-2" once take 2 is
    * noted. A run that reaches it waits until release.
    */
   hold(gate: string) {

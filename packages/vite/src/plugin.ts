@@ -431,8 +431,10 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
   const onEvent = (e: CoreEvent) => {
     try {
       if (e.type === "state") server?.ws.send("onsite:state", e.state);
-      else if (e.type === "text") server?.ws.send("onsite:text", { run: e.run, text: e.text });
-      else if (e.type === "wrote") onWrote(e);
+      else if (e.type === "text") {
+        const { type: _, ...text } = e;
+        server?.ws.send("onsite:text", text);
+      } else if (e.type === "wrote") onWrote(e);
       else if (e.type === "shown") onShown(e);
       else if (e.type === "writing") onWriting(e);
       else if (e.type === "written") onWritten(e);

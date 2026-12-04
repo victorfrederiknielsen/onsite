@@ -18,9 +18,11 @@ import { renderReply } from "./text.ts";
 import {
   baseName,
   changeLine,
+  clock,
   dirName,
   doneMeta,
   KIND_TITLE,
+  liveStepText,
   plural,
   queuedTag,
   shotName,
@@ -329,9 +331,7 @@ const commentNo = (o: Overlay, id: string) => o.thread.comments.findIndex((c) =>
 
 /** "0:42", "12:05": the time since an ISO time, in minutes and seconds. */
 export function elapsed(from: string, now = Date.now()): string {
-  const s = Math.max(0, Math.floor((now - Date.parse(from)) / 1000));
-  if (!Number.isFinite(s)) return "";
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  return clock(now - Date.parse(from));
 }
 
 /**
@@ -476,8 +476,24 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
         );
       }),
     );
-  // While the run works: one line per step. After it: "N steps", folded under the reply.
-  if (running && steps.length) turn.append(stepList(true));
+  // While the run works: one line per step, and what it does now. After it: "N steps", folded under the reply.
+  if (running) {
+    const live = o.thread.live?.find((l) => l.run === ask.id);
+    const doing = liveStepText(live, many);
+    const list = steps.length || doing ? stepList(true) : null;
+    if (list && doing) {
+      const write = live?.step?.type === "writing" && !doing.startsWith("Waiting");
+      list.append(
+        h(
+          "li",
+          { class: `step now${write ? " write" : ""}`, "data-key": "now", "data-now": "" },
+          write ? svg(ICONS.write) : h("span", { class: "spin", "aria-hidden": "true" }),
+          h("span", null, doing),
+        ),
+      );
+    }
+    if (list) turn.append(list);
+  }
 
   const text = running ? (o.live.get(ask.id) ?? "") : (reply?.text ?? "");
   // The live reply has the final reply's shape, so the end of the run moves no line,

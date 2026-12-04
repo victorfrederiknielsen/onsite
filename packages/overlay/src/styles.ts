@@ -336,6 +336,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .step > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step.write { color: var(--os-ink); }
 .step svg { flex: 0 0 auto; }
+/* What the run does now: it writes a file, thinks, or waits for Claude */
+.step.now > .spin { width: 10px; height: 10px; border-width: 1.5px; flex: 0 0 auto; margin: 0 2px; }
 /* A look at the page: its line, then a row of small thumbnails under it (lightbox.ts opens one) */
 .step.look { flex-wrap: wrap; row-gap: 6px; }
 .step.look > span { flex: 1 1 0; }

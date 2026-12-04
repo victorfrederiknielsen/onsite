@@ -37,6 +37,7 @@ import {
 import { z } from "zod";
 import { buildPrompt, buildSystemPrompt } from "./prompt.ts";
 import { explainSpawnError, processSpawner, type Spawner } from "./spawner.ts";
+import { LastData, NowDoing, type StreamEvent, StreamTokens } from "./stream.ts";
 
 /** The name of the in-process MCP server. The model sees each tool as `mcp__onsite__<name>`. */
 export const SERVER_NAME = "onsite";
@@ -46,6 +47,12 @@ export const maxCalls = (count: number) => Math.max(1, count) * CALLS_PER_TAKE;
 
 /** The most turns a run of `count` takes takes. maxCalls is the limit that holds first; this one ends a run that keeps going after it. */
 export const maxTurns = (count: number) => maxCalls(count) + 5;
+
+/** The longest a run waits for data from Claude, while no tool call works, before it fails. */
+export const QUIET_LIMIT_MS = 3 * 60_000;
+
+/** How often the agent tells the core that the run is alive ("alive" events), at most. */
+export const ALIVE_EVERY_MS = 5000;
 
 /** The SDK's `query`, or a stand-in for tests. */
 export type QueryFn = (params: {
@@ -62,6 +69,13 @@ export interface ClaudeAgentOptions {
   timeoutMs?: number;
   /** For tests: a stand-in for the SDK's `query`. */
   query?: QueryFn;
+  /**
+   * The longest a run waits for data from Claude, while no tool call
+   * works, in milliseconds. Then the run fails. Default: QUIET_LIMIT_MS.
+   */
+  quietMs?: number;
+  /** For tests: how often an "alive" event goes out, at most, in milliseconds. Default: ALIVE_EVERY_MS. */
+  aliveEveryMs?: number;
   /**
    * Starts each run's Claude Code process. Default: the helper of this
    * process (spawner.ts), which the agent starts when it is made. Null
@@ -98,8 +112,16 @@ async function runQuery(
 ): Promise<AgentResult> {
   const started = Date.now();
   const reply = new Reply();
-  const elapsed = (): Usage => ({ costUSD: 0, turns: reply.turns, durationMs: Date.now() - started });
-  if (signal.aborted) return { reply: "", usage: elapsed(), stopped: true };
+  const tokens = new StreamTokens();
+  const doing = new NowDoing(onEvent);
+  const last = new LastData();
+  // Without the SDK's result there is no cost: only the tokens that the stream reported.
+  const elapsed = (): Usage => ({
+    ...(tokens.seen ? { inputTokens: tokens.input, outputTokens: tokens.output } : {}),
+    turns: reply.turns,
+    durationMs: Date.now() - started,
+  });
+  if (signal.aborted) return { reply: "", usage: elapsed(), stopped: true, last: last.line() };
 
   // One controller ends the query on Stop and on the timeout.
   const ac = new AbortController();
@@ -116,17 +138,42 @@ async function runQuery(
     ac.signal.addEventListener("abort", () => resolve(STOPPED), { once: true });
   });
 
+  // The stall check: the run fails when no data comes for quietMs while no
+  // tool call works. Meanwhile it tells the core, at most every
+  // aliveEveryMs, that the run is alive.
+  const quietMs = opts.quietMs ?? QUIET_LIMIT_MS;
+  const aliveMs = Math.max(1, Math.min(opts.aliveEveryMs ?? ALIVE_EVERY_MS, quietMs));
+  let stalled = false;
+  let aliveSent = 0;
+  let watch: NodeJS.Timeout | undefined;
+  const check = () => {
+    const alive = last.alive();
+    const quiet = Date.now() - alive;
+    if (quiet >= quietMs) {
+      stalled = true;
+      ac.abort();
+      return;
+    }
+    if (alive > aliveSent) {
+      aliveSent = alive;
+      onEvent({ type: "alive" });
+    }
+    watch = setTimeout(check, Math.max(1, Math.min(aliveMs, quietMs - quiet)));
+  };
+
   // Exactly the tools of this run: the SDK allows them, and the init check refuses any other.
   const allowed = tools.map((t) => sdkToolName(t.name));
   const look = tools.some((t) => t.name === "page_look");
-  const options = sdkOptions(opts, ask, serveTools(tools, ac.signal, maxCalls(ask.count)), allowed, ac, look);
+  const served = serveTools(tools, ac.signal, maxCalls(ask.count), last);
+  const options = sdkOptions(opts, ask, served, allowed, ac, look);
   const q = (opts.query ?? (sdkQuery as QueryFn))({ prompt: firstMessage(ask, context), options });
   const it = q[Symbol.asyncIterator]();
 
   let result: SDKResultMessage | undefined;
   let failure: Error | undefined;
   let accountError: string | undefined;
-  let last = "";
+  let lastText = "";
+  check();
   try {
     for (;;) {
       const next = it.next();
@@ -134,6 +181,7 @@ async function runQuery(
       const m = await Promise.race([next, ended]);
       if (m === STOPPED || m.done) break;
       const msg = m.value;
+      last.message(msg);
       if (msg.type === "system" && msg.subtype === "init") {
         const extra = [
           ...msg.tools.filter((t) => !allowed.includes(t)),
@@ -145,6 +193,8 @@ async function runQuery(
         }
       } else if (msg.type === "stream_event" && msg.parent_tool_use_id === null) {
         reply.stream(msg.event);
+        tokens.stream(msg.event);
+        doing.stream(msg.event);
       } else if (msg.type === "assistant" && msg.parent_tool_use_id === null) {
         if (msg.error) accountError = msg.error;
         reply.assistant(msg.message);
@@ -153,8 +203,8 @@ async function runQuery(
         break;
       }
       const text = reply.text();
-      if (text !== last) {
-        last = text;
+      if (text !== lastText) {
+        lastText = text;
         onEvent({ type: "text", text });
       }
     }
@@ -162,6 +212,7 @@ async function runQuery(
     failure = e instanceof Error ? e : new Error(String(e));
   } finally {
     clearTimeout(timer);
+    clearTimeout(watch);
     signal.removeEventListener("abort", stop);
     if (!result || failure) ac.abort();
     void it.return?.()?.catch(() => {});
@@ -170,17 +221,24 @@ async function runQuery(
 
   // The live text showed every turn. The stored reply is the final answer only.
   const text = reply.final(ask.count, result?.subtype === "success" ? result.result : "");
-  if (signal.aborted) return { reply: text, usage: result ? usageOf(result) : elapsed(), stopped: true };
-  if (timedOut) throw new Error(`The run took longer than ${duration(limitMs)}.`);
-  if (failure) throw failure;
-  if (!result) throw new Error("The agent session ended without a result.");
+  // One plain line on the last data, to debug a stop or a failure.
+  const lastLine = last.line();
+  if (signal.aborted) {
+    return { reply: text, usage: result ? usageOf(result) : elapsed(), stopped: true, last: lastLine };
+  }
+  if (timedOut) throw new Error(`The run took longer than ${duration(limitMs)}. ${lastLine}`);
+  if (stalled) {
+    throw new Error(`Claude sent nothing for ${duration(quietMs)}, so the run stopped. Ask again. ${lastLine}`);
+  }
+  if (failure) throw withLine(failure, lastLine);
+  if (!result) throw new Error(`The agent session ended without a result. ${lastLine}`);
   if (result.subtype === "error_max_turns") {
     const note = `The run reached its limit of ${maxTurns(ask.count)} turns, so the takes may be unfinished.`;
     return { reply: text ? `${text}\n\n${note}` : note, usage: usageOf(result) };
   }
   if (result.subtype !== "success" || result.is_error) {
     const detail = result.subtype === "success" ? result.result : result.errors.join("; ") || result.subtype;
-    throw new Error(failureText(accountError, detail));
+    throw new Error(`${failureText(accountError, detail)} ${lastLine}`);
   }
   return { reply: text, usage: usageOf(result) };
 }
@@ -258,11 +316,19 @@ function sdkOptions(
   };
 }
 
+/** The error with one more sentence at the end of its message. */
+function withLine(e: Error, line: string): Error {
+  const message = e.message.trim();
+  e.message = `${message}${/[.!?]$/.test(message) ? "" : "."} ${line}`;
+  return e;
+}
+
 /**
  * Wraps Onsite's tools as SDK tools. Calls run one at a time, so writes
  * never race. After `most` calls, or after Stop, a call answers an error.
+ * `last` knows while a call works, so the stall check waits for it.
  */
-function serveTools(tools: Tool[], signal: AbortSignal, most: number): SdkMcpToolDefinition[] {
+function serveTools(tools: Tool[], signal: AbortSignal, most: number, last: LastData): SdkMcpToolDefinition[] {
   let calls = 0;
   let queue: Promise<unknown> = Promise.resolve();
   const one = async (t: Tool, args: unknown) => {
@@ -283,9 +349,10 @@ function serveTools(tools: Tool[], signal: AbortSignal, most: number): SdkMcpToo
     // The SDK takes a Zod schema; Onsite's tools carry JSON Schema.
     inputSchema: z.fromJSONSchema(t.inputSchema as Parameters<typeof z.fromJSONSchema>[0]) as never,
     handler: (args: unknown) => {
+      last.toolStart();
       const run = queue.then(() => one(t, args));
       queue = run;
-      return run;
+      return run.finally(() => last.toolEnd());
     },
   }));
 }
@@ -328,7 +395,6 @@ function failureText(accountError: string | undefined, detail: string): string {
   }
 }
 
-type StreamEvent = Extract<SDKMessage, { type: "stream_event" }>["event"];
 type Message = Extract<SDKMessage, { type: "assistant" }>["message"];
 
 /** Joins text blocks into paragraphs and leaves out empty ones. */

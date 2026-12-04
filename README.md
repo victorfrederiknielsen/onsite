@@ -111,6 +111,15 @@ While a run works, the four corners of the Onsite logo move round its square. Ch
 
 When the run ends, the corners finish their move and stop in place.
 
+The run's **step** says what the agent does now. It shows in the list of asks, in the ask's chat, on the card and on the take's tab, and the label reads it to a screen reader:
+
+- A step the agent finished, such as "Reading ProjectCard.tsx".
+- "Writing ActionBar.tsx · 12 kB" or "Editing ActionBar.tsx · 3 kB" while Claude writes a file. A large file can take minutes, and the size grows while Claude writes. Before Claude names the file, the step says "Writing a file · 2 kB". With more than one take, it names the take: "Writing take 2 · ActionBar.tsx · 12 kB".
+- "Thinking…" while Claude thinks.
+- "Waiting for Claude · 0:45" when no data came from Claude for 30 seconds. The time counts up. When nothing comes for 3 minutes, the run fails with "Claude sent nothing for 3 minutes, so the run stopped. Ask again." The takes keep what was written.
+
+The line under a finished run shows its cost, such as "Take 1 · 3 files · 9.4 s · $0.07". A run that you stop ends before Claude reports a cost, so it shows none. The reply of a stopped run, and the reason of a failed run, end with a line on the last data from Claude and how long before the end it came. It helps to find out why a run hung.
+
 **Settings** > **Motion** sets how much Onsite moves. **System** (the default) follows the reduced motion setting of your computer. **Full** always moves. **Reduced** turns off the slides and glides of Onsite. With reduced motion, the logo's dot pulses and its corners stay still.
 
 Both settings are saved for your project in `.onsite/prefs.json`, with the scheme and the place of the Onsite button.
@@ -154,7 +163,7 @@ The card is the one place for a take's controls. Its header holds, from left to 
 - **The version**, such as "v3" with a small arrow, when the take has two or more versions. It opens a list of the take's versions, newest first: each with its number, its title, and the message that made it, or "The first take". A check marks the one the card stands for. Pick one to show it.
 - **✕ Skip** and **✓ Keep**, after a thin divider. They act on the take that the ask shows, once it is ready. Until then, they are dim. While the agent works, ✓ keeps that take and stops the rest of the run; ✕ skips only that take, and the run goes on. A skip drops every version of the take. The agent cannot write into a take that you skipped.
 
-Under the header, the card shows the agent's step while a run of the ask works, such as "Reading ProjectCard.tsx", and then the take's note:
+Under the header, the card shows the agent's step while a run of the ask works, such as "Reading ProjectCard.tsx" or "Writing ProjectCard.tsx · 12 kB" (see [While the agent works](#while-the-agent-works)), and then the take's note:
 
 - **The title** of the idea. Click it to fold the description and the points away, or back. The tab remembers the fold.
 - A muted line on why it helps, and two to four points on what changed. Components show by their short names, such as `ProjectCard`.
@@ -195,6 +204,7 @@ Click a pin to read the comment. Choose **Add to the ask** to send it with your 
 The agent gets the page as text: an outline, the visible text, and the HTML and props of the elements you selected. It also gets pictures of the page, so it can check its change and fix what it sees.
 
 - **When it looks.** Once when a run starts, and again each time the agent asks for a look, such as after a take is ready. A look is one tool call of the run. It never switches which take shows: the agent is told which take the page shows.
+- **It waits for the page.** Before it draws, a look waits until your app's page stops changing for 400 ms, or 3 seconds at most. So a page that just reloaded shows its content, not its loading skeleton.
 - **What a look holds.** The window as you see it, at your window size, with Onsite's own panel, labels and cards left out. The elements you selected are outlined in orange and numbered on the picture, never on the page. A close-up at 2× of each selected element follows, up to three. The pictures are JPEG, at most 1600 px wide.
 - **Where the pictures come from.** Your own tab draws them, so they show your login, your data and the page's state. A hidden tab does not draw. When no tab answers in 15 seconds, the agent is told so, and the run goes on without a picture.
 - **Where they are saved.** In `.onsite/looks/`, never in your source folders. The thread shows each look as small thumbnails among the run's steps. Click one to see it full size; <kbd>←</kbd> and <kbd>→</kbd> move between the pictures of that look, and <kbd>Esc</kbd> closes it.
@@ -391,6 +401,8 @@ Your code and page content go to Claude through your own account when you ask fo
 ```ts
 plugins: [onsite(), react(), ...(process.env.ONSITE ? [] : [checker({ typescript: true })])],
 ```
+
+**The step says "Waiting for Claude".** No data came from Claude for 30 seconds or more. Claude's service can be slow or busy. Wait, or choose **Stop** and ask again. After 3 minutes with no data, Onsite stops the run itself. The last line of the reply or the failure says what came last from Claude.
 
 **The Onsite button does not show.** Onsite runs in `vite dev` only. Check that `onsite()` comes before your React plugin, and that the page is served by Vite from an `index.html`.
 

@@ -319,7 +319,12 @@ export type AskKind = "ask" | "takes";
 export type ChangeKind = "keep" | "skip" | "undo";
 
 export interface Usage {
-  costUSD: number;
+  /**
+   * The cost that the Agent SDK reported. Absent when it gave none, such
+   * as for a run that stopped before the SDK's result. An older log holds
+   * 0 for a stopped run: read that as unknown too.
+   */
+  costUSD?: number;
   inputTokens?: number;
   outputTokens?: number;
   turns?: number;
@@ -640,10 +645,37 @@ export interface AskView {
   seq: number;
 }
 
+/**
+ * What a working run does now, between two logged steps. In memory only.
+ * - "writing": the model streams the input of a src_write or src_edit
+ *   call. The call is logged when it lands.
+ * - "thinking": the model streams a thinking block.
+ */
+export type LiveStep =
+  | {
+      type: "writing";
+      tool: "src_write" | "src_edit";
+      /** The file, once the input names it. */
+      path?: string;
+      /** The take, by its number within its ask (TakeView.no), once the input names it. */
+      take?: number;
+      /** The characters of the call's input so far. */
+      chars: number;
+    }
+  | { type: "thinking" };
+
 /** The reply so far of one working run. */
 export interface LiveReply {
   run: RunId;
   text: string;
+  /** What the run does now. Absent when it does nothing that the log does not show. */
+  step?: LiveStep;
+  /**
+   * When the agent last sent an event (AgentEvent): data came from the
+   * model, or a tool call works (ISO 8601). Absent until the first event.
+   * The overlay says that the run waits for Claude when it is old.
+   */
+  dataAt?: string;
   /**
    * The concept of each take from the reply's "Take N: …" lines so far, by
    * the run's take number from 1, "" for a take with no line yet; the bar
@@ -1074,10 +1106,13 @@ export interface FlashEvent {
   marks: Marks;
 }
 
-/** The reply so far of the running run. */
+/** The reply so far of the running run, with what it does now (LiveReply). */
 export interface TextEvent {
   run: RunId;
   text: string;
+  /** Absent: the run does nothing now that the log does not show. */
+  step?: LiveStep;
+  dataAt?: string;
 }
 
 /**
@@ -1239,20 +1274,45 @@ export interface AgentAsk {
   look?: AgentLook;
 }
 
-export type AgentEvent = { type: "text"; text: string };
+/**
+ * What the agent tells the core while it runs.
+ * - "text": the reply so far, the whole text.
+ * - "writing": the model streams the input of a src_write or src_edit
+ *   call. `take` is the call's take input (1 to the ask's count), once the
+ *   input names it. It holds until the call lands, or until "idle" or
+ *   "thinking".
+ * - "thinking": the model streams a thinking block.
+ * - "idle": the run does nothing now that the log does not show.
+ * - "alive": the run got data from the model, or a tool call works. It
+ *   comes at most every few seconds.
+ */
+export type AgentEvent =
+  | { type: "text"; text: string }
+  | { type: "writing"; tool: "src_write" | "src_edit"; path?: string; take?: number; chars: number }
+  | { type: "thinking" }
+  | { type: "idle" }
+  | { type: "alive" };
 
 export interface AgentResult {
   reply: string;
   usage: Usage;
   /** True when the signal stopped the run. The takes keep what was written. */
   stopped?: boolean;
+  /**
+   * For a run that stopped: one plain line on the last data from the
+   * model and how long before the end it came, such as "Last data from
+   * Claude: thinking, 4 min 10 s before the end." The core adds it to the
+   * reply, or to the reason of a run that ran out of time.
+   */
+  last?: string;
 }
 
 /**
  * The agent. The real one calls the Claude Agent SDK with in-process tools;
  * the fake replays scripted tool calls. They are interchangeable.
  *
- * - `onEvent` gets the reply so far as it grows (`text`, the whole text, not a delta).
+ * - `onEvent` gets the reply so far as it grows (`text`, the whole text,
+ *   not a delta), and what the run does now (AgentEvent).
  * - When `signal` aborts, `run` resolves soon with `stopped: true`.
  * - It rejects only on a real failure (no login, a model error).
  */
@@ -1272,7 +1332,8 @@ export interface Agent {
 export type CoreEvent =
   /** After every logged event. */
   | { type: "state"; state: ThreadState }
-  | { type: "text"; run: RunId; text: string }
+  /** The reply so far, with what the run does now (LiveReply). */
+  | { type: "text"; run: RunId; text: string; step?: LiveStep; dataAt?: string }
   /**
    * A write landed in a take (logged). The plugin re-serves it when it is
    * the shown take. `by: "person"`: the person moved an option, so
