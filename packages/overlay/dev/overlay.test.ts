@@ -2045,6 +2045,101 @@ describe("the quick chat", () => {
       expect(o!.textarea.value).toBe("Make this bold");
       expect(o!.pins).toHaveLength(2);
     });
+
+    /** Leaves only the rows with these names, as a filter on a list keyed by id does: the rows that stay keep their elements. */
+    const keepOnly = (...names: string[]) => {
+      for (const li of [...document.querySelectorAll("li")]) if (!names.includes(li.textContent ?? "")) li.remove();
+    };
+
+    it("comes back after a filter that narrows the list to its row, then takes it away, then clears (D3-1)", () => {
+      mount();
+      list("Okafor", "Harbor", "Fjord", "Lumen");
+      altClick(row("Okafor"));
+      altClick(row("Fjord"));
+      // Typed letter by letter: the list narrows, the selected rows stay, then go.
+      keepOnly("Okafor", "Fjord");
+      o!.layer.position();
+      keepOnly("Fjord");
+      o!.layer.position();
+      expect(o!.pins.map((el) => el.isConnected)).toEqual([false, true]);
+      keepOnly();
+      o!.layer.position();
+      // The filter clears: both are back, each on its own row.
+      list("Okafor", "Harbor", "Fjord", "Lumen");
+      o!.layer.position();
+      expect(o!.pins).toEqual([row("Okafor"), row("Fjord")]);
+      expect(pinned()).toHaveLength(2);
+      // A second Alt-click on a row leaves it out: it adds no second selection.
+      altClick(row("Okafor"));
+      expect(o!.pins).toEqual([row("Fjord")]);
+    });
+
+    it("does not take the one other row of a list that a filter made that short (D3-3)", () => {
+      mount();
+      list("Okafor", "Harbor", "Fjord", "Lumen");
+      altClick(row("Fjord"));
+      keepOnly("Fjord");
+      o!.layer.position();
+      list("Harbor");
+      o!.layer.position();
+      expect(o!.pins[0]!.isConnected).toBe(false);
+      list("Okafor", "Harbor", "Fjord", "Lumen");
+      o!.layer.position();
+      expect(o!.pins).toEqual([row("Fjord")]);
+    });
+
+    it("leaves an element that shows another item, as in a list keyed by index, until its own item is back (D3-2)", () => {
+      mount();
+      list("Okafor", "Harbor", "Fjord", "Lumen");
+      const second = document.querySelectorAll("li")[1]!;
+      altClick(second);
+      const words = (...names: string[]) =>
+        document.querySelectorAll("li").forEach((li, i) => {
+          li.textContent = names[i]!;
+        });
+      // The next page: React keeps the elements and changes their words.
+      words("Quarry", "Tide", "Brightside", "Copperleaf");
+      o!.layer.position();
+      expect(o!.pins[0]!.isConnected).toBe(false);
+      expect($("[data-quick]")!.style.visibility).toBe("hidden");
+      // An Alt-click on the element that shows Tide now is a new selection.
+      altClick(second);
+      expect(o!.pins).toHaveLength(2);
+      altClick(second);
+      expect(o!.pins).toHaveLength(1);
+      // Back on the first page: the selection is back on its element.
+      words("Okafor", "Harbor", "Fjord", "Lumen");
+      o!.layer.position();
+      expect(o!.pins).toEqual([second]);
+      expect($("[data-quick]")!.style.visibility).toBe("");
+    });
+
+    it("keeps its element when only digits change in every row, such as a clock", () => {
+      mount();
+      list("Okafor 3s", "Harbor 3s", "Fjord 3s");
+      const harbor = row("Harbor 3s");
+      altClick(harbor);
+      document.querySelectorAll("li").forEach((li) => {
+        li.textContent = (li.textContent ?? "").replace("3s", "14s");
+      });
+      o!.layer.position();
+      expect(o!.pins).toEqual([harbor]);
+    });
+
+    it("takes a gone selection back on an Alt-click on its own row, not a second selection", () => {
+      mount();
+      list("Okafor", "Harbor", "Fjord", "Lumen");
+      altClick(row("Fjord"));
+      keepOnly();
+      o!.layer.position();
+      // The list came back with one more row: the selection stays gone.
+      list("Quarry", "Okafor", "Harbor", "Fjord", "Lumen");
+      o!.layer.position();
+      expect(o!.pins[0]!.isConnected).toBe(false);
+      altClick(row("Fjord"));
+      expect(o!.pins).toEqual([row("Fjord")]);
+      expect(pinned()).toHaveLength(1);
+    });
   });
 
   it("opens beside the element on an Alt-click with the panel closed, not the panel", async () => {
