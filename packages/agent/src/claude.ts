@@ -191,6 +191,8 @@ async function runQuery(
           failure = new Error(`The agent session offered tools that Onsite does not allow: ${extra.join(", ")}.`);
           break;
         }
+      } else if (msg.type === "system" && (msg.subtype === "thinking_tokens" || msg.subtype === "api_retry")) {
+        doing.system(msg as unknown as { subtype: string } & Record<string, unknown>);
       } else if (msg.type === "stream_event" && msg.parent_tool_use_id === null) {
         reply.stream(msg.event);
         tokens.stream(msg.event);
@@ -308,6 +310,9 @@ function sdkOptions(
     agents: {},
     hooks: {},
     includePartialMessages: true,
+    // Thinking streams as a summary. With the thinking left out, a long think sends nothing but pings,
+    // and the run shows its last step for minutes, as if it hung.
+    thinking: { type: "adaptive", display: "summarized" },
     persistSession: false,
     // The prompt holds text the developer did not type: no @file expansion, no slash commands.
     verbatimPrompts: true,

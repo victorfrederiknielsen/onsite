@@ -210,6 +210,32 @@ export class NowDoing {
     });
   }
 
+  /**
+   * Notes a system message of Claude Code. "thinking_tokens" comes while
+   * the model thinks with its thinking left out of the stream, which then
+   * carries only pings: it gives a running estimate of the thinking
+   * tokens, sent on at most every WRITING_EVERY_MS. "api_retry" says that a
+   * call to the API failed and Claude Code tries again.
+   */
+  system(m: { subtype: string } & Record<string, unknown>): void {
+    if (m.subtype === "thinking_tokens" && typeof m.estimated_tokens === "number") {
+      if (this.writing) return;
+      const fresh = this.state !== "thinking";
+      if (!fresh && this.now() - this.tokensAt < this.every) return;
+      this.state = "thinking";
+      this.tokensAt = this.now();
+      this.emit({ type: "thinking", tokens: Math.round(m.estimated_tokens) });
+    } else if (m.subtype === "api_retry" && typeof m.attempt === "number" && typeof m.max_retries === "number") {
+      this.writing = undefined;
+      this.thinking = undefined;
+      this.state = "idle";
+      const status = typeof m.error_status === "number" ? m.error_status : undefined;
+      this.emit({ type: "retrying", attempt: m.attempt, max: m.max_retries, ...(status ? { status } : {}) });
+    }
+  }
+
+  private tokensAt = 0;
+
   private idle(): void {
     if (this.state === "idle") return;
     this.state = "idle";

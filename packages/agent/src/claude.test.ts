@@ -266,6 +266,8 @@ describe("createClaudeAgent", () => {
     expect(o.persistSession).toBe(false);
     expect(o.verbatimPrompts).toBe(true);
     expect(o.maxTurns).toBe(maxTurns(1));
+    // Thinking streams as a summary, so a long think shows as "Thinking…" and not as a hang.
+    expect(o.thinking).toEqual({ type: "adaptive", display: "summarized" });
     expect(o.model).toBe("claude-x");
     expect(o.cwd).toBe("/app");
     expect(typeof o.systemPrompt).toBe("string");
@@ -732,6 +734,29 @@ describe("what the run does between two tool calls", () => {
     }
     // At the start, then after 1.2 s, 2.4 s and 3.0 s... once each second has passed since the last.
     expect(sent.map((e) => (e.type === "writing" ? e.chars : -1))).toEqual([0, 8, 16]);
+  });
+
+  it("shows a hidden think by its token estimate, at most once a second, and an API retry", () => {
+    let now = 0;
+    const sent: AgentEvent[] = [];
+    const doing = new NowDoing(
+      (e) => sent.push(e),
+      1000,
+      () => now,
+    );
+    for (const tokens of [120, 300, 900]) {
+      doing.system({ subtype: "thinking_tokens", estimated_tokens: tokens, estimated_tokens_delta: 1 });
+      now += 400;
+    }
+    now += 400;
+    doing.system({ subtype: "thinking_tokens", estimated_tokens: 2400, estimated_tokens_delta: 1 });
+    doing.system({ subtype: "api_retry", attempt: 2, max_retries: 10, retry_delay_ms: 1000, error_status: 529 });
+    doing.system({ subtype: "status", status: "requesting" });
+    expect(sent).toEqual([
+      { type: "thinking", tokens: 120 },
+      { type: "thinking", tokens: 2400 },
+      { type: "retrying", attempt: 2, max: 10, status: 529 },
+    ]);
   });
 
   it("reads the path and the take from JSON in any order and any pieces", () => {
