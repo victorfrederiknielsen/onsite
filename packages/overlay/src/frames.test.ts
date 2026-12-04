@@ -1,4 +1,4 @@
-import type { AskView, Entry, TakeView, ThreadState } from "@onsite/core";
+import type { AskView, Entry, LiveReply, LiveStep, StepView, TakeView, ThreadState } from "@onsite/core";
 import { describe, expect, it } from "vitest";
 import {
   CARD_GAP,
@@ -26,7 +26,7 @@ import {
   showingOf,
   stepTag,
 } from "./frames.ts";
-import { coverNote, tagTip, takeRef } from "./words.ts";
+import { coverNote, doneMeta, tagTip, takeRef } from "./words.ts";
 
 const at = "2026-11-28T10:00:00Z";
 const ask = (id: string, src: string[] = []): Entry => ({
@@ -133,6 +133,42 @@ describe("which asks show a frame", () => {
     expect(stepTag([{ tool: "src_edit", path: "src/styles.css", take: 2 }], false)).toBe("Writing styles.css");
     expect(stepTag([{ tool: "src_write", path: "src/styles.css", take: 2 }], true)).toBe("Writing take 2 · styles.css");
     expect(stepTag([{ tool: "page_look", path: "" }], false)).toBe("Looking at the page");
+  });
+
+  it("names what the run does now over the last logged step", () => {
+    const read: StepView[] = [{ tool: "src_read", path: "src/CLAUDE.md" }];
+    const at = Date.parse("2026-01-01T00:10:00.000Z");
+    const live = (p: Partial<LiveReply>): LiveReply => ({ run: "r1", text: "", ...p });
+    const writing = (p: Partial<Extract<LiveStep, { type: "writing" }>>): LiveStep => ({
+      type: "writing",
+      tool: "src_write",
+      chars: 0,
+      ...p,
+    });
+    expect(stepTag(read, false, live({ step: writing({}) }), at)).toBe("Writing a file");
+    expect(stepTag(read, false, live({ step: writing({ chars: 2100 }) }), at)).toBe("Writing a file · 2.1 kB");
+    expect(stepTag(read, false, live({ step: writing({ path: "src/ActionBar.tsx", chars: 12_400 }) }), at)).toBe(
+      "Writing ActionBar.tsx · 12 kB",
+    );
+    expect(
+      stepTag(read, true, live({ step: writing({ tool: "src_edit", path: "src/a.tsx", take: 2, chars: 300 }) }), at),
+    ).toBe("Editing take 2 · a.tsx · 0.3 kB");
+    expect(stepTag(read, false, live({ step: { type: "thinking" } }), at)).toBe("Thinking…");
+    // No data for 30 s or more: the run waits for Claude, whatever the last step was.
+    const quiet = (s: number) => new Date(at - s * 1000).toISOString();
+    expect(stepTag(read, false, live({ dataAt: quiet(29), step: { type: "thinking" } }), at)).toBe("Thinking…");
+    expect(stepTag(read, false, live({ dataAt: quiet(45), step: { type: "thinking" } }), at)).toBe(
+      "Waiting for Claude · 0:45",
+    );
+    expect(stepTag(read, false, live({ dataAt: quiet(375) }), at)).toBe("Waiting for Claude · 6:15");
+    expect(stepTag(read, false, live({ dataAt: quiet(10) }), at)).toBe("Reading CLAUDE.md");
+  });
+
+  it("shows the cost of a run when it is known, and none when it is not", () => {
+    const asked: Entry = { ...ask("r1"), at: "2026-01-01T00:00:00.000Z" };
+    const reply: Entry = { id: "r1", at: "2026-01-01T00:00:09.400Z", who: "agent", text: "Done.", takes: [] };
+    expect(doneMeta({ ...reply, costUSD: 0.07 }, asked, [])).toBe("No take · 9.4 s · $0.07");
+    expect(doneMeta(reply, asked, [])).toBe("No take · 9.4 s");
   });
 });
 

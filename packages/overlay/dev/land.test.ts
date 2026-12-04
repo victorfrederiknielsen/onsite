@@ -249,3 +249,51 @@ describe("takes as they land", () => {
     fake.release("after-1");
   });
 });
+
+describe("what the run does now", () => {
+  const label = () => $("[data-flabel]")!;
+  const now = () => $("[data-now]")?.textContent ?? null;
+
+  it("shows the file that the agent writes, with its size, wherever the step shows, until the write lands", async () => {
+    await start(["writing-1"]);
+    o!.setOpen(true);
+    await until(() => fake.waitsAt("writing-1"));
+    const line = "Editing take 1 · ProjectCard.tsx · 3.2 kB";
+    await until(() => $(".tcard .tstep")?.textContent === line);
+    // The tab of the take, the label and the ask's chat say it too.
+    expect(tag(1).getAttribute("aria-label")).toBe(line);
+    expect(label().getAttribute("aria-label")).toBe(`ProjectCard, working: ${line}. Open its card.`);
+    expect(now()).toBe(line);
+    expect($("[data-now]")?.classList.contains("write")).toBe(true);
+    // The write lands: the step is the logged write, and the line of what it does now goes.
+    fake.release("writing-1");
+    await until(() => $(".tcard .tstep")?.textContent === "Writing take 1 · ProjectCard.tsx");
+    expect(now()).toBeNull();
+  });
+
+  it("says that the run waits for Claude when no data came for 30 s, with the time growing, and shows thinking", async () => {
+    await start(["after-read"]);
+    o!.setOpen(true);
+    await until(() => fake.waitsAt("after-read"));
+    await until(() => o!.thread.seq === fake.state.seq && !o!.busy);
+    const run = o!.thread.running[0]!;
+    const waiting = (s: string) => /^Waiting for Claude · 0:4\d$/.test(s);
+    hot.emit("onsite:text", { run, text: "", dataAt: new Date(Date.now() - 45_000).toISOString() });
+    await until(() => waiting($(".tcard .tstep")?.textContent ?? ""));
+    const first = $(".tcard .tstep")!.textContent;
+    expect(waiting(now() ?? "")).toBe(true);
+    expect(label().getAttribute("aria-label")).toContain("ProjectCard, working: Waiting for Claude · 0:4");
+    // The time counts up while nothing comes.
+    await until(() => $(".tcard .tstep")?.textContent !== first, 2500);
+    expect(waiting($(".tcard .tstep")!.textContent ?? "")).toBe(true);
+    // Data comes: the model thinks.
+    hot.emit("onsite:text", { run, text: "", step: { type: "thinking" }, dataAt: new Date().toISOString() });
+    await until(() => $(".tcard .tstep")?.textContent === "Thinking…");
+    expect(now()).toBe("Thinking…");
+    // Under 30 s with no step: the last logged step again.
+    hot.emit("onsite:text", { run, text: "", dataAt: new Date(Date.now() - 20_000).toISOString() });
+    await until(() => $(".tcard .tstep")?.textContent === "Reading ProjectCard.tsx");
+    expect(now()).toBeNull();
+    fake.release("after-read");
+  });
+});

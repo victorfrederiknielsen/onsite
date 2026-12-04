@@ -1,7 +1,7 @@
 // The overlay's copy: how it names takes, stamps, steps and runs. Plain
 // functions, so tests can check the words.
 
-import type { Entry, FileKind, Stamp, StepView, TakeView } from "@onsite/core";
+import type { Entry, FileKind, LiveReply, Stamp, StepView, TakeView } from "@onsite/core";
 
 /** "1 file", "2 files". */
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -86,7 +86,8 @@ export function tagTip(
   const name = takeName(no);
   const label = opts.label ? ` · ${opts.label}` : "";
   if (state === "writing" && opts.step) {
-    return opts.step.startsWith(`Writing take ${no} `) ? opts.step : `${name} · ${opts.step}`;
+    const named = opts.step.startsWith(`Writing take ${no} `) || opts.step.startsWith(`Editing take ${no} `);
+    return named ? opts.step : `${name} · ${opts.step}`;
   }
   if (state === "gone") return `${name} · ${opts.why ?? "stopped"}`;
   if (state === "wait") return `${name}${label} · waits its turn`;
@@ -176,6 +177,42 @@ export function stepText(s: StepView, manyTakes: boolean): string {
   }
   const take = manyTakes && s.take ? ` · ${takeName(s.take)}` : "";
   return `${baseName(s.path)}${lines}${take}`;
+}
+
+/** After this long with no data from Claude, the step line says that the run waits for Claude. */
+export const QUIET_SHOW_MS = 30_000;
+
+/** A time as a clock: "0:45", "4:15". */
+export function clock(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (!Number.isFinite(s)) return "";
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** The size of a call's input: "0.4 kB", "2.1 kB", "12 kB". */
+export function size(chars: number): string {
+  const kb = chars / 1000;
+  return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} kB`;
+}
+
+/**
+ * What a working run does now that the log does not show yet, or "":
+ * "Waiting for Claude · 0:45" when no data came for QUIET_SHOW_MS;
+ * "Writing ActionBar.tsx · 12 kB", "Editing ActionBar.tsx · 3 kB" or
+ * "Writing a file · 2 kB" while the model writes a file tool's input;
+ * "Thinking…". With more than one take, a write names its take:
+ * "Writing take 2 · ActionBar.tsx · 12 kB".
+ */
+export function liveStepText(live: LiveReply | undefined, manyTakes: boolean, now = Date.now()): string {
+  const at = Date.parse(live?.dataAt ?? "");
+  if (Number.isFinite(at) && now - at >= QUIET_SHOW_MS) return `Waiting for Claude · ${clock(now - at)}`;
+  const s = live?.step;
+  if (s?.type === "thinking") return "Thinking…";
+  if (s?.type !== "writing") return "";
+  const verb = s.tool === "src_edit" ? "Editing" : "Writing";
+  const file = s.path ? baseName(s.path) : "a file";
+  const what = manyTakes && s.take ? `${verb} take ${s.take} · ${file}` : `${verb} ${file}`;
+  return s.chars > 0 ? `${what} · ${size(s.chars)}` : what;
 }
 
 /** A look's step line: "Looked at the page", or why it has no picture. */

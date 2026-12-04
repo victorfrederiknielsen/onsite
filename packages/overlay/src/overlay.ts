@@ -15,6 +15,7 @@ import type {
   DockAnchor,
   ExportResponse,
   FlashEvent,
+  LiveReply,
   LookEvent,
   LookShot,
   Marks,
@@ -28,6 +29,7 @@ import type {
   TakeView,
   ThreadState,
   WorkingLogo,
+  WsEvents,
 } from "@onsite/core";
 import { DEFAULT_RUNS_AT_ONCE, MAX_QUEUE, MAX_RUNNING, MAX_TAKES, SRC_ATTR } from "@onsite/core";
 import { type Base, pickBase } from "./base.ts";
@@ -87,7 +89,16 @@ import { askTitleFor } from "./title.ts";
 import { IconTip } from "./tooltip.ts";
 import { liveReply, NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
 import { watchWheel } from "./wheel.ts";
-import { changeLine, coverNote, plural, queuedTag, staleQuestion, staleToast, takeName } from "./words.ts";
+import {
+  changeLine,
+  coverNote,
+  liveStepText,
+  plural,
+  queuedTag,
+  staleQuestion,
+  staleToast,
+  takeName,
+} from "./words.ts";
 
 /** The tag of the overlay's host element. */
 export const HOST_TAG = "onsite-overlay";
@@ -409,6 +420,9 @@ export class Overlay {
   private stateSeenAsk = false;
   /** Draws the panel again each second while the list of asks shows a run's time. */
   private listTimer = 0;
+  /** What the working runs do now, as the step lines say it: they draw again when it changes. */
+  private nowKey = "";
+  private nowTimer = 0;
   private wasOpen = false;
   /** The panel's view at the last render: "" when the panel was closed. */
   private viewWas: Tab | "" = "";
@@ -656,7 +670,9 @@ export class Overlay {
       text: (e) => {
         if (!this.thread.running.includes(e.run)) return;
         this.live.set(e.run, e.text);
+        this.putNow(e);
         this.renderLive(e.run);
+        this.checkNow();
       },
       flash: (e) => this.onFlash(e),
       afterUpdate: () => this.afterUpdate(),
@@ -797,6 +813,7 @@ export class Overlay {
     if (takesChanged || s.running.join(" ") !== before.running.join(" ") || writes(s) !== writes(before))
       this.loadFrameMarksSoon();
     this.render();
+    this.checkNow(false);
     this.loadChangesSoon();
     if (this.open && this.tab === "export") this.loadExportSoon();
   }
@@ -3178,6 +3195,56 @@ export class Overlay {
     this.goBack();
   }
 
+  /** Puts what a run does now, from a text event, on the state's live reply of the run. */
+  private putNow(e: WsEvents["onsite:text"]) {
+    const had = this.thread.live?.find((l) => l.run === e.run);
+    const next: LiveReply = { run: e.run, text: e.text };
+    if (had?.labels) next.labels = had.labels;
+    if (e.step) next.step = e.step;
+    if (e.dataAt) next.dataAt = e.dataAt;
+    const live = had
+      ? (this.thread.live ?? []).map((l) => (l === had ? next : l))
+      : [...(this.thread.live ?? []), next];
+    this.thread = { ...this.thread, live };
+  }
+
+  /** The step lines of what the working runs do now (liveStepText). */
+  private nowLines(): string {
+    const now = Date.now();
+    return this.thread.running
+      .map((r) =>
+        liveStepText(
+          this.thread.live?.find((l) => l.run === r),
+          true,
+          now,
+        ),
+      )
+      .join("\n");
+  }
+
+  /**
+   * Draws again when what a working run does now reads differently, such
+   * as a new size, or "Waiting for Claude" with its time. While a run
+   * works, it checks each second, so that time counts up.
+   */
+  private checkNow(draw = true) {
+    const key = this.nowLines();
+    if (key !== this.nowKey) {
+      this.nowKey = key;
+      if (draw) this.render();
+    }
+    if (this.thread.running.length === 0) {
+      clearTimeout(this.nowTimer);
+      this.nowTimer = 0;
+      return;
+    }
+    if (this.nowTimer) return;
+    this.nowTimer = window.setTimeout(() => {
+      this.nowTimer = 0;
+      this.checkNow();
+    }, 1000);
+  }
+
   /**
    * While the panel shows the list of asks and a run works, the list draws
    * again each second, so the time of each working ask counts up.
@@ -3412,6 +3479,7 @@ export class Overlay {
     clearTimeout(this.snapTimer);
     clearTimeout(this.frameTimer);
     clearTimeout(this.listTimer);
+    clearTimeout(this.nowTimer);
     this.stopGlide();
     this.unmountDeck();
     this.host.remove();

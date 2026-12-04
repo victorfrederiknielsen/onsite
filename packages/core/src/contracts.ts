@@ -671,9 +671,9 @@ export interface LiveReply {
   /** What the run does now. Absent when it does nothing that the log does not show. */
   step?: LiveStep;
   /**
-   * When the run last got data from the model, or a tool call of the run
-   * ended (ISO 8601). Absent until the agent reports it; the fake agent
-   * never does.
+   * When the agent last sent an event (AgentEvent): data came from the
+   * model, or a tool call works (ISO 8601). Absent until the first event.
+   * The overlay says that the run waits for Claude when it is old.
    */
   dataAt?: string;
   /**
