@@ -29,6 +29,8 @@ export const deckCss = `
   box-shadow: none; }
 .ui.docked .panel.opening { animation: none; }
 .ui.docked [data-hiddenbar] { display: none; }
+/* The toast shows in the column, over the composer, not over the app. */
+.ui.docked [data-toast] > .toast { position: absolute; bottom: 76px; max-width: calc(100% - 24px); }
 .dhead { cursor: default; touch-action: auto; gap: 4px; padding: 8px 6px 8px 12px; min-height: 52px; }
 .dhead .dtitle { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 13px; font-weight: 600; color: var(--os-ink); }

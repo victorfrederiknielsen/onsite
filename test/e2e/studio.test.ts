@@ -196,6 +196,20 @@ describe.skipIf(!chrome)("the side-by-side page (real Chrome, fake agent)", () =
     expect(app.agent.calls.at(-1)!.ask.look?.text).toContain("800 × 500 CSS px");
   });
 
+  it("keeps the take from the chat's header, and says so in the column", async () => {
+    await deck("[data-deck-head] [data-frame-keep]").click();
+    await expect.poll(() => readFileSync(join(app.root, FILE), "utf8")).toContain("<h1>Add a customer</h1>");
+    const toast = deck("[data-toast] .toast");
+    await toast.waitFor();
+    expect(await toast.textContent()).toContain("Kept");
+    const box = (await toast.boundingBox())!;
+    const column = (await s("[data-column]").boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(column.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(column.x + column.width);
+    // No open take: the header holds no take controls.
+    await expect.poll(() => deck("[data-deck-head] [data-takebar]").count()).toBe(0);
+  });
+
   it("opens the frame's page as the normal page with Back to the page, and comes back with Side by side", async () => {
     await s("[data-back]").click();
     await page.waitForURL((u) => !u.pathname.startsWith("/__onsite/"));

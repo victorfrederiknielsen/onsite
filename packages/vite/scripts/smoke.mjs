@@ -6,7 +6,8 @@
 // - the page loads the overlay script,
 // - the overlay script is served,
 // - the app's JSX carries the source stamps,
-// - a route under /__onsite/ answers.
+// - a route under /__onsite/ answers,
+// - the side-by-side page loads the overlay script, which can draw it.
 // It needs no model. It installs from the npm cache only, and uses the
 // network only for a package that the cache misses. Run it before a publish.
 
@@ -115,6 +116,12 @@ try {
   check("the JSX carries source stamps", main.status === 200 && main.text.includes("data-onsite-src"));
   const state = await get("/__onsite/state", { Origin: base, "Sec-Fetch-Site": "same-origin" });
   check("a route answers", state.status === 200 && Array.isArray(JSON.parse(state.text).entries));
+  const studio = await get("/__onsite/studio?path=/", { "Sec-Fetch-Site": "none", "Sec-Fetch-Dest": "document" });
+  check(
+    "the side-by-side page loads the overlay script",
+    studio.status === 200 && studio.text.includes("data-onsite-studio") && studio.text.includes("/__onsite/overlay.js"),
+  );
+  check("the overlay script draws the side-by-side page", overlay.text.includes("onsite-studio"));
   for (const c of checks) console.log(`ok  ${c}`);
   console.log(`The packed plugin works in a fresh app: ${path.basename(tarball)}`);
 } catch (e) {

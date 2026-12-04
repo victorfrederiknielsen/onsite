@@ -1973,6 +1973,8 @@ export class Overlay {
    * placed by their boxes in the studio's window.
    */
   private placeDocked() {
+    // The toast sits at the bottom of the column, over the composer (deck.ts).
+    this.extras.dataset.toast = "bottom";
     const panel = this.mover.querySelector<HTMLElement>(".panel");
     const more = panel?.querySelector<HTMLElement>(".head [data-menu-button]");
     if (this.menu.open && panel && more) {
