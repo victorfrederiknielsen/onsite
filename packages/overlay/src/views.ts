@@ -4,7 +4,7 @@
 // canvas ("Prototype") and the mock "Quiet panel". Text from the
 // server goes in as text, never as HTML.
 
-import type { ChangedFile, Entry, StepView } from "@onsite/core";
+import type { ChangedFile, Entry, RunId, StepView } from "@onsite/core";
 import { MAX_QUEUE, MAX_TAKES } from "@onsite/core";
 import { baseWords } from "./base.ts";
 import { altKey, h, isMac, svg } from "./dom.ts";
@@ -46,7 +46,7 @@ import {
  * shows beside it on hover or focus.
  */
 export function renderDock(o: Overlay): HTMLElement[] {
-  const running = Boolean(o.thread.running);
+  const running = o.anyRunning();
   const waiting = o.openTakes().length;
   const queued = o.thread.queue?.length ?? 0;
   const state = running
@@ -318,7 +318,7 @@ function renderThread(o: Overlay): HTMLElement {
 }
 
 function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: Entry | undefined): HTMLElement {
-  const running = o.thread.running === ask.id;
+  const running = o.thread.running.includes(ask.id);
   const many = ask.kind === "takes" || (reply?.takes?.length ?? 0) > 1;
   const steps = ask.steps ?? [];
   // No chip for the selected elements: the frame on the page shows them. A comment has no frame.
@@ -348,10 +348,10 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
   // While the run works: one line per step. After it: "N steps", folded under the reply.
   if (running && steps.length) turn.append(stepList(true));
 
-  const text = running ? (o.live?.run === ask.id ? o.live.text : "") : (reply?.text ?? "");
+  const text = running ? (o.live.get(ask.id) ?? "") : (reply?.text ?? "");
   // The live reply has the final reply's shape, so the end of the run moves no line,
   // and the reply stays one element: a selection in it holds.
-  if (running) turn.append(h("div", { class: "reply", "data-live": "", "aria-live": "off" }, liveReply(text)));
+  if (running) turn.append(h("div", { class: "reply", "data-live": ask.id, "aria-live": "off" }, liveReply(text)));
   else if (text) turn.append(h("div", { class: "reply" }, renderReply(text)));
 
   const status = h("div", { class: "status", role: running ? "status" : null });
@@ -376,7 +376,7 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
     );
   } else if (running) {
     const writes = steps.filter((s) => s.take);
-    const no = writes.at(-1)?.take ?? nextTakeNo(o);
+    const no = writes.at(-1)?.take ?? nextTakeNo(o, ask.id);
     status.append(h("span", { class: "spin", "aria-hidden": "true" }), h("span", null, `Working on ${takeName(no)}`));
   } else if (failed) {
     status.classList.add("error");
@@ -460,9 +460,8 @@ export function liveReply(text: string): Node[] {
   return blocks;
 }
 
-/** The number of the take that the running run writes now: each run numbers its takes from 1. */
-function nextTakeNo(o: Overlay): number {
-  const run = o.thread.running;
+/** The number of the take that a working run writes now: each run numbers its takes from 1. */
+function nextTakeNo(o: Overlay, run: RunId): number {
   const mine = o.thread.takes.filter((t) => t.of === run);
   return mine.length ? Math.max(...mine.map((t) => t.no)) : 1;
 }
@@ -835,7 +834,7 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
   const showing = showingOf(o.thread);
   const original = showsOriginal(takes, showing);
   // The run that works still writes its takes: its tags carry the frame bar's states.
-  const working = run === o.thread.running;
+  const working = o.thread.running.includes(run);
   const reply = o.thread.entries.find((e) => e.id === run && e.who === "agent");
   const tags: TakeTag[] = ask ? takeTags(ask, o.thread, working, Boolean(reply?.stopped)) : [];
   const ready = anyReady({ tags });
@@ -1117,7 +1116,8 @@ const shownCount = new WeakMap<Overlay, number>();
 function renderComposer(o: Overlay): HTMLElement {
   // The take that the ask builds on: the one that serves the selection, else the take shown last.
   const base = o.basePick();
-  const running = Boolean(o.thread.running);
+  // The next ask waits in the queue: every run at once works.
+  const waits = o.wouldQueue();
   const asks = o.thread.entries.filter((e) => e.who === "person").map((e) => e.id);
   const baseLabel = base ? nameIn(o, base.take.id) : "";
   const onBase = (queued: boolean) => (base ? baseWords(base, baseLabel, asks, queued) : "");
@@ -1170,22 +1170,27 @@ function renderComposer(o: Overlay): HTMLElement {
   });
 
   const sendKeys = mac ? ["⌘", "↵"] : ["Ctrl", "↵"];
-  // A run works: Stop ends it, and a new ask waits its turn in the queue.
-  // A comment starts no run, so Pin as comment works as usual.
-  // Send, Queue and Stop are three nodes. Stop names its run: when a queued
-  // ask starts, its Stop is a new node, and the focus does not stay on it.
-  const stop = running
+  // A run works: Stop ends the newest run. When every run at once works, a
+  // new ask waits its turn in the queue. A comment starts no run, so Pin
+  // as comment works as usual. Send, Queue and Stop are three nodes. Stop
+  // names its run: when a queued ask starts, its Stop is a new node, and
+  // the focus does not stay on it.
+  const newest = o.thread.running.at(-1);
+  const stop = newest
     ? iconButton({
         label: "Stop",
-        more: "The takes keep what the agent wrote.",
+        more:
+          o.thread.running.length > 1
+            ? "Stops the newest run. The takes keep what the agent wrote."
+            : "The takes keep what the agent wrote.",
         icon: ICONS.stop,
         cls: "stop",
         hook: "data-stop",
-        key: `stop-${o.thread.running}`,
-        click: () => void o.stop(),
+        key: `stop-${newest}`,
+        click: () => void o.stop(newest),
       })
     : null;
-  const send = running
+  const send = waits
     ? iconButton({
         label: "Queue",
         more: o.queueFull()

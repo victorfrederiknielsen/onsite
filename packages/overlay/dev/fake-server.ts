@@ -39,8 +39,10 @@ import type {
 } from "@onsite/core";
 import {
   BUILTIN_PRESETS,
+  DEFAULT_RUNS_AT_ONCE,
   type InfoResponse,
   MAX_QUEUE,
+  MAX_RUNNING,
   MAX_TAKES,
   type Preset,
   type PresetRequest,
@@ -188,7 +190,7 @@ export const FAKE_PRESET: Preset = {
 export const FAKE_PLUGIN_MODEL = "claude-sonnet-5-5";
 
 export function emptyState(): ThreadState {
-  return { entries: [], takes: [], comments: [], shown: "", showing: [], running: "", seq: 0 };
+  return { entries: [], takes: [], comments: [], asks: [], shown: "", showing: [], running: [], seq: 0 };
 }
 
 type Handler<K extends RouteKey> = (req: Routes[K]["req"]) => Routes[K]["res"] | Promise<Routes[K]["res"]>;
@@ -239,15 +241,16 @@ export class FakeOnsite {
   /** The project's presets. The built-in presets come first in GET presets. */
   presets: Preset[] = [{ ...FAKE_PRESET }];
   private ids = 0;
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  /** The timer of each scripted run that works. */
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private changes: Array<{ id: string; kind: "keep" | "skip"; take: string; prev: TakeView["state"][] }> = [];
   /** The take count of each ask that waits. */
   private readonly counts = new Map<string, number>();
   /** The take that each run shows, in the order of the switches, as the core's fold holds it. */
   private readonly shownByRun = new Map<string, string>();
-  /** The gates that hold a scripted run, and the run that waits at one. */
+  /** The gates that hold a scripted run, and the runs that wait at one. */
   private readonly held = new Set<string>();
-  private waiting: { gate: string; go: () => void } | null = null;
+  private waiting: Array<{ run: string; gate: string; go: () => void }> = [];
 
   constructor(
     private readonly send: <E extends WsEventName>(event: E, data: WsEvents[E]) => void,
@@ -289,7 +292,10 @@ export class FakeOnsite {
     this.sync();
   }
 
-  /** Puts shown, showing and covered in the state from shownByRun, as the core's fold does. */
+  /**
+   * Puts shown, showing, covered and the asks in the state from
+   * shownByRun, as the core's fold does. Each run of the fake is its own ask.
+   */
   private sync() {
     const open = (id: string) => this.open(id);
     const runs = this.state.entries.filter((e) => e.who === "person").map((e) => e.id);
@@ -299,6 +305,28 @@ export class FakeOnsite {
     });
     this.state.showing = showing;
     this.state.shown = [...this.shownByRun.values()].reverse().find(open) ?? "";
+    this.state.asks = this.state.entries
+      .filter((e) => e.who === "person")
+      .map((e) => {
+        const takes = this.state.takes.filter((t) => t.of === e.id);
+        const state = this.state.running.includes(e.id)
+          ? ("working" as const)
+          : this.state.queue?.includes(e.id)
+            ? ("waiting" as const)
+            : takes.length > 0 && takes.every((t) => t.state !== "open")
+              ? ("done" as const)
+              : ("ready" as const);
+        const shown = this.shownByRun.get(e.id);
+        const title = e.selection?.[0]?.comp ?? e.text.split(/\s+/).slice(0, 3).join(" ");
+        return {
+          id: e.id,
+          title: title || "Ask",
+          runs: [e.id],
+          shown: shown && open(shown) ? shown : "",
+          state,
+          seq: this.state.seq,
+        };
+      });
     const files = (id: string) => this.state.takes.find((t) => t.id === id)?.files.map((f) => f.path) ?? [];
     for (const t of this.state.takes) {
       delete t.covered;
@@ -326,8 +354,8 @@ export class FakeOnsite {
     "GET state": () => structuredClone(this.state),
     "POST ask": (req: AskRequest) => {
       this.asks.push({ message: req.message, count: req.count, base: req.base });
-      // While a run works, the ask waits its turn, as in the core.
-      const queued = Boolean(this.state.running) || (this.state.queue?.length ?? 0) > 0;
+      // While every run at once works, the ask waits its turn, as in the core.
+      const queued = this.state.running.length >= this.runsAtOnce() || (this.state.queue?.length ?? 0) > 0;
       if (queued && (this.state.queue?.length ?? 0) >= MAX_QUEUE)
         throw refuse(409, "busy", `${MAX_QUEUE} asks wait already.`);
       const run = this.id("r");
@@ -348,7 +376,7 @@ export class FakeOnsite {
         this.push();
         return { run, queued: this.state.queue.length };
       }
-      this.state.running = run;
+      this.state.running = [...this.state.running, run];
       this.push();
       this.script(run, count);
       return { run };
@@ -362,7 +390,7 @@ export class FakeOnsite {
       return {};
     },
     "POST stop": (req) => {
-      if (this.state.running !== req.run) throw refuse(409, "not_running", "This run is not working.");
+      if (!this.state.running.includes(req.run)) throw refuse(409, "not_running", "This run is not working.");
       this.finish(req.run, true);
       return {};
     },
@@ -528,6 +556,8 @@ export class FakeOnsite {
     "GET prefs": () => this.prefs,
     "POST prefs": (p: Prefs) => {
       this.prefs = mergePrefs(this.prefs, p);
+      // More runs at once may start the asks that wait.
+      if (this.state.queue?.length && this.state.running.length < this.runsAtOnce()) this.startNext();
       return this.prefs;
     },
     "GET info": (): InfoResponse => ({
@@ -603,7 +633,13 @@ export class FakeOnsite {
 
   /** True when a take is ready, by the core's rule (takeReady): noted, or its run no longer works. */
   private ready(t: TakeView) {
-    return t.of !== this.state.running || t.note !== undefined;
+    return !this.state.running.includes(t.of) || t.note !== undefined;
+  }
+
+  /** The runs that work at once, from the prefs, as in the core. */
+  private runsAtOnce(): number {
+    const n = this.prefs.runsAtOnce;
+    return typeof n === "number" && n >= 1 && n <= MAX_RUNNING ? n : DEFAULT_RUNS_AT_ONCE;
   }
 
   private open(take: string) {
@@ -622,7 +658,7 @@ export class FakeOnsite {
   private change(kind: "keep" | "skip", takeId: string): ChangeResponse {
     const take = this.state.takes.find((t) => t.id === takeId && t.state === "open");
     if (!take) throw refuse(409, "not_open", "That take is not open.");
-    const working = this.state.running === take.of;
+    const working = this.state.running.includes(take.of);
     if (working && !this.ready(take)) {
       throw refuse(409, "busy", "The agent still writes this take; wait until it is done, or stop the run.");
     }
@@ -667,7 +703,8 @@ export class FakeOnsite {
     let labels: string[] = [];
     const say = (t: string) => {
       text += t;
-      this.state.live = { run, text, ...(labels.length ? { labels } : {}) };
+      const live = { run, text, ...(labels.length ? { labels } : {}) };
+      this.state.live = [...(this.state.live ?? []).filter((l) => l.run !== run), live];
       this.send("onsite:text", { run, text });
     };
     const name = () => {
@@ -681,7 +718,7 @@ export class FakeOnsite {
       // The core refuses a write into a take that the person skipped.
       if (take && take.state !== "open") return;
       if (!take) {
-        take = { id, no: n, of: run, state: "open", files: [] };
+        take = { id, no: n, of: run, version: 1, line: id, state: "open", files: [] };
         this.state.takes.push(take);
         // Take 1 shows for its run; the other runs keep what they show.
         if (n === 1) this.setShown(id);
@@ -737,16 +774,19 @@ export class FakeOnsite {
       () => this.finish(run, false),
     ];
     const next = (i: number) => {
-      this.timer = setTimeout(() => {
-        if (this.state.running !== run) return;
-        const step = plan[i];
-        if (typeof step === "string" && this.held.has(step)) {
-          this.waiting = { gate: step, go: () => next(i + 1) };
-          return;
-        }
-        if (typeof step === "function") step();
-        if (i + 1 < plan.length) next(i + 1);
-      }, this.pace);
+      this.timers.set(
+        run,
+        setTimeout(() => {
+          if (!this.state.running.includes(run)) return;
+          const step = plan[i];
+          if (typeof step === "string" && this.held.has(step)) {
+            this.waiting.push({ run, gate: step, go: () => next(i + 1) });
+            return;
+          }
+          if (typeof step === "function") step();
+          if (i + 1 < plan.length) next(i + 1);
+        }, this.pace),
+      );
     };
     next(0);
   }
@@ -760,24 +800,23 @@ export class FakeOnsite {
     this.held.add(gate);
   }
 
-  /** Lets the runs pass a gate again; a run that waits there goes on. */
+  /** Lets the runs pass a gate again; each run that waits there goes on. */
   release(gate: string) {
     this.held.delete(gate);
-    const w = this.waiting;
-    if (w?.gate !== gate) return;
-    this.waiting = null;
-    w.go();
+    const go = this.waiting.filter((w) => w.gate === gate);
+    this.waiting = this.waiting.filter((w) => w.gate !== gate);
+    for (const w of go) w.go();
   }
 
   /** True while a scripted run waits at this gate. */
   waitsAt(gate: string): boolean {
-    return this.waiting?.gate === gate;
+    return this.waiting.some((w) => w.gate === gate);
   }
 
   private finish(run: string, stopped: boolean) {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-    this.waiting = null;
+    clearTimeout(this.timers.get(run));
+    this.timers.delete(run);
+    this.waiting = this.waiting.filter((w) => w.run !== run);
     const made = this.state.takes.filter((t) => t.of === run);
     if (stopped) for (const t of made) t.stopped = true;
     if (made.length > 1) {
@@ -785,7 +824,7 @@ export class FakeOnsite {
         t.label = FAKE_LABELS[i];
       });
     }
-    let text = this.state.live?.run === run ? this.state.live.text : "";
+    let text = this.state.live?.find((l) => l.run === run)?.text ?? "";
     if (stopped && !text) {
       text = made.length === 0 ? "Stopped before any change." : "Stopped. The take keeps what was written.";
     }
@@ -801,23 +840,30 @@ export class FakeOnsite {
     if (made.length === 1 && made[0]) reply.files = made[0].files;
     if (stopped) reply.stopped = true;
     this.state.entries.push(reply);
-    this.state.running = "";
-    delete this.state.live;
-    // The next ask that waits starts.
-    const next = this.state.queue?.[0];
-    if (next) {
-      this.state.queue = this.state.queue!.slice(1);
+    this.state.running = this.state.running.filter((r) => r !== run);
+    const live = (this.state.live ?? []).filter((l) => l.run !== run);
+    if (live.length) this.state.live = live;
+    else delete this.state.live;
+    this.startNext();
+  }
+
+  /** Starts the asks that wait while runs are free, first in, first out, as in the core. */
+  private startNext() {
+    const started: string[] = [];
+    while (this.state.queue?.length && this.state.running.length < this.runsAtOnce()) {
+      const next = this.state.queue[0]!;
+      this.state.queue = this.state.queue.slice(1);
       if (!this.state.queue.length) delete this.state.queue;
-      this.state.running = next;
-      this.push();
-      this.script(next, this.counts.get(next) ?? 1);
-      return;
+      this.state.running = [...this.state.running, next];
+      started.push(next);
     }
     this.push();
+    for (const run of started) this.script(run, this.counts.get(run) ?? 1);
   }
 
   close() {
-    if (this.timer) clearTimeout(this.timer);
+    for (const t of this.timers.values()) clearTimeout(t);
+    this.timers.clear();
   }
 
   /**

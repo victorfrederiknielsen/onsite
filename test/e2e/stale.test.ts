@@ -48,7 +48,7 @@ describe.skipIf(!chrome)("a stale take (real Chrome, fake agent)", () => {
     });
     await route(page, "POST", "ask", { message: "Make the heading clearer", context });
     await h1("Add a customer");
-    await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+    await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
     const take = (await state()).shown;
     expect(take).not.toBe("");
     // A marker on window: it survives, because nothing reloads the page.

@@ -89,7 +89,7 @@ describe.skipIf(!chrome)("selections and frames on lists (real Chrome)", () => {
 
   const o = (sel: string): Locator => page.locator(`${HOST} ${sel}`);
   const state = () => route<ThreadState>(page, "GET", "state");
-  const idle = () => expect.poll(async () => (await state()).running, { timeout: 15_000 }).toBe("");
+  const idle = () => expect.poll(async () => (await state()).running.length, { timeout: 15_000 }).toBe(0);
   /** Skips every open take, so the next test starts with no frame. */
   const skipAll = async () => {
     for (const t of (await state()).takes.filter((x) => x.state === "open"))

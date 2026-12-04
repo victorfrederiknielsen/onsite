@@ -124,7 +124,7 @@ describe.skipIf(!chrome)("page space that holds nothing, and parts held at the e
   async function ask(text: string) {
     const replies = async () => {
       const s = await route<ThreadState>(page, "GET", "state");
-      return s.running ? -1 : s.entries.filter((e) => e.who === "agent").length;
+      return s.running.length ? -1 : s.entries.filter((e) => e.who === "agent").length;
     };
     const before = await replies();
     await o("[data-quick] textarea").waitFor();

@@ -160,7 +160,7 @@ describe.each(VERSIONS)("looks through the plugin in a real Vite $name dev serve
       const late = await post("look", { id: e.id, page: image(1, 1) });
       expect(late.status).toBe(404);
     }
-    await until("the run", () => core.state().running === "");
+    await until("the run", () => core.state().running.length === 0);
     expect(agent.calls.at(-1)!.ask.look!.images).toHaveLength(2);
     expect(agent.calls.at(-1)!.results[0]!.result.images).toHaveLength(2);
 

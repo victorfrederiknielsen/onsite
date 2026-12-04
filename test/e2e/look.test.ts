@@ -22,8 +22,8 @@ describe.skipIf(!chrome)("a look at the page (real Chrome, fake agent)", () => {
   const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
   const state = () => route<ThreadState>(page, "GET", "state");
   const idle = async () => {
-    for (let i = 0; i < 400 && (await state()).running; i++) await sleep(50);
-    expect((await state()).running).toBeFalsy();
+    for (let i = 0; i < 400 && (await state()).running.length > 0; i++) await sleep(50);
+    expect((await state()).running).toEqual([]);
   };
   const dataUrl = (b: Buffer, type: string) => `data:${type};base64,${b.toString("base64")}`;
 

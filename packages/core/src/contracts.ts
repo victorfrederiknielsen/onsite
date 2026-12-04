@@ -29,8 +29,14 @@ export const OVERLAY_PATH = "/__onsite/overlay.js";
 
 /** The most takes one run makes. */
 export const MAX_TAKES = 3;
-/** The most asks that wait in the queue while a run works. */
+/** The most asks that wait in the queue while runs work. */
 export const MAX_QUEUE = 3;
+/** The most runs that work at once. Prefs.runsAtOnce picks 1 to this; the default is 2. */
+export const MAX_RUNNING = 3;
+/** The runs that work at once when the prefs do not say. */
+export const DEFAULT_RUNS_AT_ONCE = 2;
+/** The longest title of an ask, in characters. */
+export const ASK_TITLE_MAX = 32;
 /** The largest source file the tools read or write, in bytes. */
 export const MAX_FILE = 256 * 1024;
 /** The tool calls a run may make for each take it asks for: a run of n takes makes at most n × this many. */
@@ -231,7 +237,7 @@ export interface Write extends LineRange {
 /** A take: a set of file overlays. Nothing of it is on disk until the person keeps it. */
 export interface Take {
   id: TakeId;
-  /** The take's number within its run, from 1. */
+  /** The take's number within its run, from 1. TakeView.no is its number within its ask. */
   n: number;
   /** The take it started from, when the ask refined a shown take. Its files are in this take too. */
   base?: TakeId;
@@ -317,7 +323,22 @@ export interface LogPayloads {
     message: string;
     /** 1 to MAX_TAKES. */
     count: number;
-    /** The take that the new takes start from: an ask sent while a take shows refines it. */
+    /**
+     * The ask that this run continues: the id of the ask's first run.
+     * Absent: the run starts a new ask, whose id is the run's id. Every
+     * run of an older log is its own ask.
+     */
+    ask?: RunId;
+    /**
+     * The ask's short name, such as "Budget": plain untrusted text of at
+     * most ASK_TITLE_MAX characters. Only the first run of an ask has it.
+     * Absent in an older log: the fold derives it as the core does.
+     */
+    title?: string;
+    /**
+     * The take that the new takes start from: an ask sent while a take shows refines it.
+     * When it is a take of this run's own ask, the run makes the next version of it.
+     */
     base?: TakeId;
     context: PageContext;
     /** Comments sent with the ask. */
@@ -391,8 +412,10 @@ export interface LogPayloads {
     takeId?: TakeId;
     /**
      * The other open takes that a keep sets aside: the other takes of the
-     * kept take's run, and of the runs whose takes it refined. In older
-     * versions, a keep set aside every other open take.
+     * kept take's ask (every line and version), and of the asks whose
+     * takes it refined. In older versions, a keep set aside every other
+     * open take. A skip has none: it skips the take's whole line, and the
+     * fold finds the line.
      */
     aside?: TakeId[];
     /** The change that an undo undoes. */
@@ -405,13 +428,15 @@ export interface LogPayloads {
     note?: string;
   };
   /**
-   * A switch of what the app shows. Each run shows one of its takes, or
+   * A switch of what the app shows. Each ask shows one of its takes, or
    * the original.
    *
-   * - With `run`: that run shows `take`; "" is the original for that run
-   *   only. The other runs keep what they show.
+   * - With `run`: the ask with this id shows `take`; "" is the original for
+   *   that ask only. The other asks keep what they show. The field keeps
+   *   its old name: in an older log every run is its own ask, so the run's
+   *   id is the ask's id.
    * - Without `run` (the older shape): the app shows `take` and the
-   *   original for every other run; "" is the original for every run.
+   *   original for every other ask; "" is the original for every ask.
    */
   shown: { take: TakeId | ""; run?: RunId };
   /** A comment pinned on an element. A comment does not start a run. */
@@ -468,7 +493,7 @@ export interface StepView {
   tool: "src_list" | "src_read" | "src_write" | "src_edit" | "page_look";
   /** The file; "" for a look. */
   path: string;
-  /** The run's number of the take a write went into, from 1. */
+  /** The number of the take a write went into, within its ask, from 1 (TakeView.no). */
   take?: number;
   from?: number;
   to?: number;
@@ -496,9 +521,9 @@ export interface Entry {
   undoes?: ChangeId;
   /** A later undo undid this change. */
   undone?: boolean;
-  /** The numbers of the takes that a run made, from 1 in each run. */
+  /** The numbers of the takes that a run made, within its ask (TakeView.no). */
   takes?: number[];
-  /** The number, within its run, of the take that a keep or a skip acted on. */
+  /** The number, within its ask, of the take that a keep or a skip acted on. */
   take?: number;
   /** A run's reads and writes, on the person's entry. */
   steps?: StepView[];
@@ -517,10 +542,18 @@ export interface Entry {
 /** One take as the overlay shows it. */
 export interface TakeView {
   id: TakeId;
-  /** Each run numbers its takes from 1: the run's frame and bar say 1, 2, 3. */
+  /**
+   * The take's number within its ask, from 1. A first run numbers its
+   * takes 1, 2, 3; a later run that starts new takes numbers them after
+   * the ask's last take. Every version of a take has its number.
+   */
   no: number;
   /** The run that made it. */
   of: RunId;
+  /** The version of the take, from 1. A refine in the take's ask makes the next version. */
+  version: number;
+  /** The id of version 1 of this take: every version of one take has the same line. */
+  line: TakeId;
   /** The take's concept, from a takes reply ("Take 2: a progress ring"). */
   label?: string;
   /**
@@ -541,8 +574,8 @@ export interface TakeView {
    */
   stale?: string[];
   /**
-   * The files of a shown take that a newer run's shown take also holds
-   *. The app serves the newer take's version of such a file; `by`
+   * The files of a shown take that a newer ask's shown take also holds.
+   * The app serves the newer take's version of such a file; `by`
    * names that take. Absent when the take does not show, or no file of it
    * is covered.
    */
@@ -566,9 +599,46 @@ export interface CommentView {
   file: string;
   line: number;
   take: TakeId | "";
-  /** The number of that take within its run. */
+  /** The number of that take within its ask. */
   takeNo?: number;
   resolved: boolean;
+}
+
+/**
+ * The state of an ask:
+ * - "working": a run of the ask works.
+ * - "waiting": a run of the ask waits in the queue, and none works.
+ * - "done": the ask has takes, and none is open: kept, skipped or set aside.
+ * - "ready": anything else. The ask waits for the person.
+ */
+export type AskState = "working" | "waiting" | "ready" | "done";
+
+/** One ask as the overlay shows it: a chat of its first run and every later run in it. */
+export interface AskView {
+  /** The id of the ask's first run. */
+  id: RunId;
+  /** The ask's short name. Untrusted text: show it as text only. */
+  title: string;
+  /** The ask's runs, in log order. */
+  runs: RunId[];
+  /** The open take that the ask shows, or "" for the original. */
+  shown: TakeId | "";
+  state: AskState;
+  /** The seq of the ask's newest event, so the overlay can mark news that the person has not seen. */
+  seq: number;
+}
+
+/** The reply so far of one working run. */
+export interface LiveReply {
+  run: RunId;
+  text: string;
+  /**
+   * The concept of each take from the reply's "Take N: …" lines so far, by
+   * the run's take number from 1, "" for a take with no line yet; the bar
+   * names its tags with them before the run ends. Absent when the reply
+   * has no such line.
+   */
+  labels?: string[];
 }
 
 /** The folded thread: everything the overlay draws, without file contents. */
@@ -576,34 +646,34 @@ export interface ThreadState {
   entries: Entry[];
   takes: TakeView[];
   comments: CommentView[];
+  /** Every ask, in the order the asks started. */
+  asks: AskView[];
   /**
    * The open take that the person or a run showed last, or "" when every
-   * run shows the original. A new ask refines it by default when no shown
+   * ask shows the original. A new ask refines it by default when no shown
    * take holds a selected element's file.
    */
   shown: TakeId | "";
   /**
-   * Every take that the app shows: at most one per run, in run order
-   *. When two of them hold one file, the newer run's version shows.
-   * Empty when every run shows the original.
+   * Every take that the app shows: at most one per ask, in ask order.
+   * When two of them hold one file, the newer ask's version shows.
+   * Empty when every ask shows the original.
    */
   showing: TakeId[];
-  /** The run that works now, or "". */
-  running: RunId | "";
+  /** The runs that work now, in log order. Empty when none works. */
+  running: RunId[];
   /**
-   * The asks that wait for the running run, first in, first out. Each
-   * starts when the run before it ends. Absent when none waits. In memory:
-   * a restart fails the asks that waited.
+   * The asks that wait for a free run, first in, first out, except that a
+   * run of an ask that works waits until that run ends. Absent when none
+   * waits. In memory: a restart fails the asks that waited.
    */
   queue?: RunId[];
   /**
-   * The running run's reply so far. In memory only, so a reload during a
-   * run picks it up. `labels` holds the concept of each take from the
-   * reply's "Take N: …" lines so far, by take number from 1, "" for a take
-   * with no line yet; the bar names its tags with them before the run ends
-   *. Absent when the reply has no such line.
+   * The reply so far of each working run, in the order of `running`. In
+   * memory only, so a reload during a run picks it up. Absent when no run
+   * works.
    */
-  live?: { run: RunId; text: string; labels?: string[] };
+  live?: LiveReply[];
   /** The seq of the log's last event. */
   seq: number;
 }
@@ -622,12 +692,27 @@ export interface AskRequest {
    * Start from this take. Default: the shown take that serves the
    * files of `context.selection`, the newest when they show takes of more
    * than one ask; when no shown take holds those files, the take shown
-   * last. An ask that waits in the queue builds only on a take of a
-   * finished run; else it starts from the files on disk.
+   * last. A run builds only on a take of a run that has ended; else it
+   * starts from the files on disk. Ignored when `ask` is set and that ask
+   * shows a take.
    */
   base?: TakeId;
   context: PageContext;
   comments?: CommentId[];
+  /**
+   * Continue this ask (the id of its first run). When the ask shows a
+   * take, the run refines it: it makes one take, the next version of that
+   * take. When the ask shows the original, the run makes new takes,
+   * numbered after the ask's last take. When a run of the ask works, the
+   * run waits in the queue. Absent: the run starts a new ask.
+   */
+  ask?: RunId;
+  /**
+   * The new ask's short name, at most ASK_TITLE_MAX characters. Default:
+   * the first selected element's component name or tag, else the first
+   * three words of the message. Ignored with `ask`: an ask keeps its title.
+   */
+  title?: string;
 }
 export interface AskResponse {
   run: RunId;
@@ -645,12 +730,12 @@ export interface CancelRequest {
 }
 
 /**
- * Shows a take for its run (the other runs keep what they show), or the
- * original: for one run when `run` is set, else for every run.
+ * Shows a take for its ask (the other asks keep what they show), or the
+ * original: for one ask when `run` is set, else for every ask.
  */
 export interface ShowRequest {
   take: TakeId | "";
-  /** With take "": the run that shows the original. Ignored with a take. */
+  /** With take "": the ask that shows the original, by its id or the id of any of its runs. Ignored with a take. */
   run?: RunId;
 }
 export interface ShowResponse {
@@ -779,6 +864,8 @@ export interface Prefs {
   model?: string;
   /** Takes per ask by default, 1 to MAX_TAKES. Default 1. */
   takes?: number;
+  /** The runs that work at once, 1 to MAX_RUNNING. Default DEFAULT_RUNS_AT_ONCE. More asks wait in the queue. */
+  runsAtOnce?: number;
   /**
    * Skills turned on or off, by `SkillInfo.id`. A skill not listed has its
    * default: project skills on, user skills off.
@@ -1073,8 +1160,14 @@ export interface AgentAsk {
   run: RunId;
   message: string;
   count: number;
-  /** The number of the base take within its own run, when the ask refines a take. */
+  /** The number of the base take within its own ask, when the ask refines a take. */
   baseNo?: number;
+  /**
+   * The version that the run's one take gets, when the run refines a take
+   * of its own ask: the take is the next version of take `baseNo` of this
+   * ask. Absent when the run starts new takes.
+   */
+  version?: number;
   /** The base take's note, when it has one. Agent text: fence it in the prompt. */
   baseNote?: string;
   /** The comments sent with the ask. */
@@ -1168,7 +1261,7 @@ export type CoreEvent =
    * any file: the plugin then stops serving the kept take without an HMR
    * round, so the files that land on disk arrive as a normal update with
    * nothing new in view. `reason: "stale"` means that a file of a shown
-   * take changed on disk, so its run shows the original.
+   * take changed on disk, so its ask shows the original.
    */
   | {
       type: "shown";
@@ -1204,16 +1297,19 @@ export interface OnsiteCore {
   state(): ThreadState;
   /**
    * Starts a run and answers at once; the run streams through events. When
-   * a run works, the ask waits in the queue and starts when the runs before
-   * it end. Throws "busy" when MAX_QUEUE asks wait already.
+   * Prefs.runsAtOnce runs work, or a run of the same ask works, the ask
+   * waits in the queue and starts when a run ends. Throws "busy" when
+   * MAX_QUEUE asks wait already.
    */
   ask(req: AskRequest): Promise<AskResponse>;
+  /** Stops one working run. The other runs go on. */
   stop(run: RunId): Promise<void>;
   /** Cancels an ask that waits in the queue. Throws "not_queued" when it does not wait. */
   cancel(run: RunId): Promise<void>;
   /**
-   * Shows a take for its run; the other runs keep what they show. Take ""
-   * shows the original: for `run` only when it is set, else for every run.
+   * Shows a take for its ask; the other asks keep what they show. Take ""
+   * shows the original: for the ask of `run` only when it is set, else for
+   * every ask.
    */
   show(take: TakeId | "", run?: RunId): Promise<void>;
   keep(take: TakeId): Promise<ChangeResponse>;
@@ -1236,9 +1332,9 @@ export interface OnsiteCore {
   take(id: TakeId): Take | undefined;
   /**
    * The files that the shown takes overlay: root-relative path → contents.
-   * The takes go in run order, so a newer run's version of a file wins. A
+   * The takes go in ask order, so a newer ask's version of a file wins. A
    * file that the winning take deletes is not in the map: the disk serves
-   * it. Empty when every run shows the original.
+   * it. Empty when every ask shows the original.
    */
   shownFiles(): ReadonlyMap<string, string>;
   changes(): Promise<ChangesView>;

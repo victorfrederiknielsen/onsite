@@ -29,8 +29,8 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
     expect(app.agent.waitsAt(name)).toBe(true);
   };
   const idle = async () => {
-    for (let i = 0; i < 300 && (await state()).running; i++) await sleep(50);
-    expect((await state()).running).toBeFalsy();
+    for (let i = 0; i < 300 && (await state()).running.length; i++) await sleep(50);
+    expect((await state()).running.length).toBeFalsy();
   };
   const ask = async (text: string, steps: ScriptStep[]) => {
     app.script({ steps });

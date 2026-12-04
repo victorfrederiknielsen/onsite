@@ -50,6 +50,8 @@ const take = (run: string, n: number, no: number, state: TakeView["state"] = "op
   id: `${run}-${n}`,
   no,
   of: run,
+  version: 1,
+  line: `${run}-${n}`,
   state,
   files: [],
 });
@@ -57,9 +59,10 @@ const thread = (p: Partial<ThreadState>): ThreadState => ({
   entries: [],
   takes: [],
   comments: [],
+  asks: [],
   shown: "",
   showing: [],
-  running: "",
+  running: [],
   seq: 1,
   ...p,
 });
@@ -69,7 +72,7 @@ describe("which runs show a frame", () => {
     const t = thread({
       entries: [ask("r1", ["a.tsx:1:1"]), ask("r2"), ask("r3"), ask("r4")],
       takes: [take("r1", 1, 1), take("r2", 1, 2, "kept"), take("r3", 1, 3, "skipped"), take("r3", 2, 4, "aside")],
-      running: "r4",
+      running: ["r4"],
     });
     const f = frameRuns(t);
     expect(f.map((x) => [x.run, x.running])).toEqual([
@@ -82,7 +85,7 @@ describe("which runs show a frame", () => {
   it("frames the asks that wait in the queue, with their place", () => {
     const t = thread({
       entries: [ask("r1"), ask("r2", ["b.tsx:2:1"]), ask("r3")],
-      running: "r1",
+      running: ["r1"],
       queue: ["r2", "r3"],
     });
     expect(frameRuns(t).map((x) => [x.run, x.running, x.queued])).toEqual([
@@ -111,7 +114,7 @@ describe("the tags of a run's takes", () => {
   const one = (p: Partial<ThreadState>) => frameRuns(thread(p))[0]!;
 
   it("has one tag per take that the ask asked for, before any take has a write", () => {
-    const f = one({ entries: [takes3({ steps: [{ tool: "src_read", path: "src/a.tsx" }] })], running: "r1" });
+    const f = one({ entries: [takes3({ steps: [{ tool: "src_read", path: "src/a.tsx" }] })], running: ["r1"] });
     expect(f.tags.map((t) => t.no)).toEqual([1, 2, 3]);
     // The agent reads: take 1 is the one it works on next.
     expect(states(f)).toEqual(["writing", "wait", "wait"]);
@@ -120,16 +123,16 @@ describe("the tags of a run's takes", () => {
 
   it("goes through the stages: writing, ready at the note, and the next take written", () => {
     const steps = [write(1)];
-    let f = one({ entries: [takes3({ steps })], takes: [take("r1", 1, 1)], running: "r1" });
+    let f = one({ entries: [takes3({ steps })], takes: [take("r1", 1, 1)], running: ["r1"] });
     expect(states(f)).toEqual(["writing", "wait", "wait"]);
-    f = one({ entries: [takes3({ steps })], takes: [noted(take("r1", 1, 1))], running: "r1" });
+    f = one({ entries: [takes3({ steps })], takes: [noted(take("r1", 1, 1))], running: ["r1"] });
     // Take 1 is ready: the spinner moves on to take 2 before its first write.
     expect(states(f)).toEqual(["ready", "writing", "wait"]);
     expect(readyTakes(f).map((t) => t.no)).toEqual([1]);
     f = one({
       entries: [takes3({ steps: [write(1), write(2)] })],
       takes: [noted(take("r1", 1, 1)), take("r1", 2, 2)],
-      running: "r1",
+      running: ["r1"],
     });
     expect(states(f)).toEqual(["ready", "writing", "wait"]);
   });
@@ -138,7 +141,7 @@ describe("the tags of a run's takes", () => {
     const f = one({
       entries: [takes3({ steps: [write(1), write(2)] })],
       takes: [noted(take("r1", 1, 1, "skipped")), take("r1", 2, 2)],
-      running: "r1",
+      running: ["r1"],
     });
     expect(states(f)).toEqual(["gone", "writing", "wait"]);
     expect(f.tags[0]?.why).toBe("skipped");
@@ -155,7 +158,7 @@ describe("the tags of a run's takes", () => {
 
   it("names the tags from the reply so far, and counts the takes of an older log", () => {
     const live = { run: "r1", text: "Take 1: A bar\nTake 3: A number\n", labels: ["A bar", "", "A number"] };
-    const f = one({ entries: [takes3()], running: "r1", live });
+    const f = one({ entries: [takes3()], running: ["r1"], live: [live] });
     expect(f.tags.map((t) => t.label)).toEqual(["A bar", undefined, "A number"]);
     // No count on the ask: its takes give the number of tags.
     const old = one({ entries: [ask("r1")], takes: [take("r1", 1, 1), take("r1", 2, 2)] });
@@ -173,15 +176,15 @@ describe("the tags of a run's takes", () => {
     const f = one({
       entries: [takes3({ steps: [write(1), write(2)] })],
       takes: [noted(take("r1", 1, 1)), take("r1", 2, 2)],
-      running: "r1",
+      running: ["r1"],
     });
     expect(f.tags[1]?.step).toBe("Writing take 2 · a.tsx");
   });
 
   it("acts on the shown take only once it is ready", () => {
-    const writing = one({ entries: [takes3({ steps: [write(1)] })], takes: [take("r1", 1, 1)], running: "r1" });
+    const writing = one({ entries: [takes3({ steps: [write(1)] })], takes: [take("r1", 1, 1)], running: ["r1"] });
     expect(actTake(writing, ["r1-1"])).toBeUndefined();
-    const ready = one({ entries: [takes3({ steps: [write(1)] })], takes: [noted(take("r1", 1, 1))], running: "r1" });
+    const ready = one({ entries: [takes3({ steps: [write(1)] })], takes: [noted(take("r1", 1, 1))], running: ["r1"] });
     expect(actTake(ready, ["r1-1"])?.id).toBe("r1-1");
     expect(actTake(ready, [])).toBeUndefined();
   });
@@ -555,7 +558,7 @@ describe("the card of a take's note", () => {
     expect(cardTake({ ...f, queued: 1 }, ["r1-2"], new Map())).toBeUndefined();
     // A take of a run that works shows its card once the agent noted it.
     const working = frameRuns(
-      thread({ entries: [ask("r1")], takes: [take("r1", 1, 1)], running: "r1", showing: ["r1-1"] }),
+      thread({ entries: [ask("r1")], takes: [take("r1", 1, 1)], running: ["r1"], showing: ["r1-1"] }),
     )[0]!;
     expect(cardTake(working, ["r1-1"], new Map())).toBeUndefined();
   });

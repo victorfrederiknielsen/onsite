@@ -68,6 +68,8 @@ const checks: Partial<Record<RouteKey, (o: Record<string, unknown>) => void>> = 
     if (!isObj(o.context)) throw bad("context must be an object.");
     if (o.count !== undefined && typeof o.count !== "number") throw bad("count must be a number.");
     str(o, "base", true);
+    str(o, "ask", true);
+    str(o, "title", true);
   },
   "POST stop": (o) => str(o, "run"),
   "POST cancel": (o) => str(o, "run"),

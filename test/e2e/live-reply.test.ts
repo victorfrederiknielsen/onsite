@@ -29,8 +29,8 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
     expect(app.agent.waitsAt(name)).toBe(true);
   };
   const idle = async () => {
-    for (let i = 0; i < 300 && (await state()).running; i++) await sleep(50);
-    expect((await state()).running).toBeFalsy();
+    for (let i = 0; i < 300 && (await state()).running.length; i++) await sleep(50);
+    expect((await state()).running.length).toBeFalsy();
   };
   /** Sends an ask from the panel's composer, as ⌘↵ does. */
   const send = async (text: string) => {

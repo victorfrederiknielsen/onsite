@@ -30,7 +30,7 @@ describe.skipIf(!chrome)("frames and the selection come back (real Chrome)", () 
     await o("[data-quick] textarea").fill(text);
   };
   const state = () => route<ThreadState>(page, "GET", "state");
-  const idle = () => expect.poll(async () => (await state()).running, { timeout: 15_000 }).toBe("");
+  const idle = () => expect.poll(async () => (await state()).running.length, { timeout: 15_000 }).toBe(0);
   /** The frames and bars that show now: a drawing of the page layer that hides has `hidden`. */
   const shown = () =>
     page.evaluate((h) => {
@@ -154,7 +154,7 @@ describe.skipIf(!chrome)("frames and the selection come back (real Chrome)", () 
     });
     // An ask with no selection, which will put a div in place of each card.
     await route(page, "POST", "ask", { message: "Cards as divs", context });
-    await expect.poll(async () => (await state()).running).not.toBe("");
+    await expect.poll(async () => (await state()).running.length).not.toBe(0);
     // The person selects the second card and types while the run works.
     const k = (await page.locator(".kpi").nth(1).boundingBox())!;
     await page.keyboard.down("Alt");

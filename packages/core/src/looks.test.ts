@@ -78,7 +78,7 @@ function until(core: OnsiteCore, pred: (s: ThreadState) => boolean, ms = 5000): 
   });
 }
 
-const idle = (core: OnsiteCore) => until(core, (s) => s.running === "");
+const idle = (core: OnsiteCore) => until(core, (s) => s.running.length === 0);
 
 function logOf(dir: string): LogEvent[] {
   return Log.open(path.join(dir, ".onsite", "log.jsonl"), () => new Date()).events;
@@ -308,6 +308,44 @@ describe("a look", () => {
     await idle(core);
     expect(await bad).toMatchObject({ code: "bad_request" });
     expect(agent.calls[0]!.ask.look!.images).toHaveLength(2);
+  });
+
+  it("serves two runs at once: each look carries its run and its stamps, and both may wait together", async () => {
+    const dir = app();
+    const agent = new FakeAgent({ steps: [{ tool: "page_look", input: {} }] });
+    const waiting: LookAsk[] = [];
+    // Answers only once two looks wait, the newer one first.
+    const { core, looks } = await open(dir, agent, {}, (c, e) => {
+      waiting.push(e);
+      if (waiting.length < 2) return;
+      for (const w of waiting.splice(0).reverse()) answerAll(c, w);
+    });
+    const one = await core.ask({ message: "One", context: pageContext() });
+    const two = await core.ask({
+      message: "Two",
+      context: pageContext({ selection: [{ src: "src/components/Note.tsx:2:3" }] }),
+    });
+    expect(two.queued).toBeUndefined();
+    const s = await idle(core);
+    expect(looks).toHaveLength(4);
+    expect(new Set(looks.map((l) => l.id)).size).toBe(4);
+    expect(looks.filter((l) => l.run === one.run).map((l) => l.stamps)).toEqual([
+      ["src/App.tsx:1:27"],
+      ["src/App.tsx:1:27"],
+    ]);
+    expect(looks.filter((l) => l.run === two.run).map((l) => l.stamps)).toEqual([
+      ["src/components/Note.tsx:2:3"],
+      ["src/components/Note.tsx:2:3"],
+    ]);
+    for (const run of [one.run, two.run]) {
+      const call = agent.calls.find((c) => c.ask.run === run)!;
+      expect(call.ask.look!.images).toHaveLength(2);
+      expect(call.results[0]!.result.images).toHaveLength(2);
+      const steps = s.entries.find((e) => e.id === run && e.who === "person")!.steps!;
+      expect(steps.map((x) => x.tool)).toEqual(["page_look", "page_look"]);
+      // Each look's step sits on its own run, with its own pictures.
+      for (const st of steps) expect(looks.find((l) => l.id === st.look)!.run).toBe(run);
+    }
   });
 
   it("ends with a stop while it waits", async () => {

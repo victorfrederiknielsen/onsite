@@ -148,14 +148,14 @@ export function notDrawnText(parts: readonly NotDrawn[]): string {
   return `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 }
 
-/** What the page showed during a look: "take 2 of this ask", or "the original". */
-export type Showing = { take: number } | { original: true };
+/** What the page showed during a look: "take 2 of this ask" (with its version), or "the original". */
+export type Showing = { take: number; version?: number } | { original: true };
 
 /** One sentence on which take the page shows. A look never switches it. */
 export function showingText(showing: Showing): string {
-  return "take" in showing
-    ? `The page shows take ${showing.take} of this ask.`
-    : "The page shows the original code: none of this ask's takes.";
+  if (!("take" in showing)) return "The page shows the original code: none of this ask's takes.";
+  const version = showing.version && showing.version > 1 ? `, version ${showing.version},` : "";
+  return `The page shows take ${showing.take}${version} of this ask.`;
 }
 
 /**

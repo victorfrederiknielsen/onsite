@@ -119,12 +119,15 @@ Your own components, such as `<Card>`, get no stamp: the elements inside them ca
 
 ### Ask again while the agent works
 
-Ask while a run works, and the new ask waits in a queue: the Send button turns into **Queue** (a list with a plus). When three asks wait, Queue is off, and its tooltip says why. Up to three asks wait, first in, first out. Each one starts when the run before it ends. It builds on the take of the elements you selected (see [Compare, keep or skip](#compare-keep-or-skip)), if that take's run had finished; else it starts from the files on disk. That take stays open until the ask starts: keep or skip it after.
+Two runs work at the same time by default. Ask while one run works, and the new ask starts at once, beside it. To change the number, choose 1, 2 or 3 in the Onsite menu, under **Settings** > **Runs at once**. The setting is saved for your project in `.onsite/prefs.json`.
+
+Ask while every run works, and the new ask waits in a queue: the Send button turns into **Queue** (a list with a plus). When three asks wait, Queue is off, and its tooltip says why. Up to three asks wait, first in, first out. Each one starts when a run ends. A new ask builds on the take of the elements you selected (see [Compare, keep or skip](#compare-keep-or-skip)) if that take's run has ended; else it starts from the files on disk. When the ask waits, that take stays open until the ask starts: keep or skip it after.
 
 - A waiting element shows a faint dashed frame and its place, such as "Queued · next". Choose × on the frame, or **Cancel** in the chat, to cancel it.
-- While a run works, you can still switch, keep and skip the takes of other asks. A keep waits only for a file that the working run has read or written.
-- You can keep or skip a ready take of the run that works: a keep stops that run first, and the next ask in the queue starts after the keep.
-- **Stop** ends only the run that works. The next ask then starts.
+- While runs work, you can still switch, keep and skip the takes of other asks. A keep waits only for a file that a working run has read or written.
+- Two runs may change the same file. Each one writes its own take, as two asks do.
+- You can keep or skip a ready take of a run that works: a keep stops that run first, and the next ask in the queue starts after the keep.
+- **Stop** ends the newest run that works. The other runs go on, and the next ask in the queue starts.
 
 ### Look at each take as it lands
 
@@ -150,7 +153,7 @@ The agent leaves a note on each take. It shows as a card outside the frame, next
 - **The card** has a title for the idea, a muted line on why it helps, and two to four points on what changed. It names components by their short names, such as `ProjectCard`.
 - **Options.** When your ask has a feel to tune, such as motion, speed, size, spacing or strength, the agent adds up to four options. A choice shows as small buttons, a range as a slider with its value. Move one, and Onsite writes that value into the take's own file: the page updates by hot reload, with no agent call. A moved option shows its value in orange. Most takes have no options.
 - **Keep** writes the take with the values you chose. The export names each option and its value.
-- **Refine** from the line at the bottom. It shows a chip for each option you moved. Type what else to change, or only send the chips: the ask reads "Refine take 2. Speed: 320 ms." and then your words. It builds on that take, shows in the chat like any ask, and waits in the queue while a run works.
+- **Refine** from the line at the bottom. It shows a chip for each option you moved. Type what else to change, or only send the chips: the ask reads "Refine take 2. Speed: 320 ms." and then your words. It builds on that take, shows in the chat like any ask, and waits in the queue while every run works.
 - **Close** the card with ✕ in its corner, or press Escape in it. It stays closed for every bar, also after a reload in this tab, until you open a card again with the note icon on the bar.
 - While **[O]** shows your code on disk, the card stays, but its options are off.
 - The card sits right of the frame and its bar, else left of them, below them or above them. It keeps clear of the bars, the frames of your other asks, the chat and the Onsite button. The quick chat does not move it. When only a narrow strip is left beside the frame, such as over a sidebar, the card narrows into it. It stays where it opened while there is room there, so an option that widens the element, [O] or the chat that opens does not move it. When nothing has room, it sits where it covers the least, off the chat and the bars, never over a bar's Keep and Skip while another place exists, and never over its own frame while another place exists. A tall card scrolls inside.
@@ -344,11 +347,12 @@ Your code and page content go to Claude through your own account when you ask fo
 ## Limits
 
 - While a take shows, a hand edit to one of its files makes the take stale: its ask shows the original, with your edit. Ask again to redo the take on the new code. To show the stale take anyway, choose it: a small card says that it was made on older code, and **Show anyway** shows it. **Cancel**, <kbd>Esc</kbd> or a click outside the card keeps the original.
-- One agent run works at a time. Asks you send meanwhile wait in a queue of up to three, and start in order.
+- Two agent runs work at a time by default, and at most three (**Settings** > **Runs at once**). Asks you send while every run works wait in a queue of up to three, and start in order. More runs at once use more of your Claude account's usage at the same time.
 - A run may take 30 minutes and 200 tool calls for each take it asks for: 90 minutes and 600 calls for three takes. Then it ends with what it made so far. **Stop** ends it sooner.
 - Each ask shows one take. When two asks change the same file, only the newer ask's version of that file shows. Onsite does not merge them.
 - An ask builds on one take, not on every shown take. When you select elements of two asks, the new take carries the newer ask's change, not the older ask's. If it changes a file of the older ask, the page shows the new take's version of that file, without the older ask's change. To start a new ask from your files on disk, choose **Show the original everywhere** in the Onsite menu first.
-- An ask that waits in the queue never builds on a take of a run that is still working or waiting. It starts from your files on disk then.
+- An ask never builds on a take of a run that is still working or waiting. It starts from your files on disk then.
+- The server groups the runs of one ask: a later message in an ask that shows a take refines it, and makes the next version of that take, such as Take 2 v3. A skip drops every version of the take. A keep keeps the version you chose and sets aside the ask's other takes and versions. The export names the version. The chat does not send messages to an earlier ask yet: each message from the chat starts a new ask.
 - Outlines, bars, cards and the quick chat move with the page as you scroll the window. In a scroll area inside the page, such as a list or a wide table, they stay inside the area and follow its scroll one frame later. The same goes for an app that scrolls in an element and not in the window.
 
 ## Troubleshooting

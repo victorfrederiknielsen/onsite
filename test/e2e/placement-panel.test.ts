@@ -99,7 +99,9 @@ describe.skipIf(!chrome)("placement with the panel open (real Chrome, fake agent
     await tap(o("[data-quick] [data-send]"));
   };
   const idle = () =>
-    expect.poll(async () => (await route<ThreadState>(page, "GET", "state")).running, { timeout: 10_000 }).toBe("");
+    expect
+      .poll(async () => (await route<ThreadState>(page, "GET", "state")).running.length, { timeout: 10_000 })
+      .toBe(0);
 
   beforeAll(async () => {
     browser = await launch();

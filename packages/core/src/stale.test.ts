@@ -52,7 +52,7 @@ function until(core: OnsiteCore, pred: (s: ThreadState) => boolean, ms = 5000): 
   });
 }
 
-const idle = (core: OnsiteCore) => until(core, (s) => s.running === "");
+const idle = (core: OnsiteCore) => until(core, (s) => s.running.length === 0);
 
 /** The shown events, as short strings. */
 const shownTrail = (events: CoreEvent[]) =>

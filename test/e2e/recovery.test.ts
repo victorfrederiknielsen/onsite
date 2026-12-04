@@ -110,7 +110,7 @@ describe.skipIf(!chrome)("crash recovery (real Chrome, a dev server in its own p
     await o("textarea").fill("Make the heading clearer");
     await o("[data-send]").click();
     await h1("Add a customer");
-    expect((await state()).running).not.toBe("");
+    expect((await state()).running.length).not.toBe(0);
 
     await kill();
     await start();
@@ -119,7 +119,7 @@ describe.skipIf(!chrome)("crash recovery (real Chrome, a dev server in its own p
     await page.locator(HOST).waitFor({ state: "attached", timeout: 15_000 });
     await h1("Add a customer");
     const s = await state();
-    expect(s.running).toBe("");
+    expect(s.running.length).toBe(0);
     expect(s.takes.map((t) => [t.no, t.state])).toEqual([[1, "open"]]);
     expect(s.shown).toBe(s.takes[0]?.id);
     expect(s.entries.some((e) => e.text === STOPPED_REASON)).toBe(true);

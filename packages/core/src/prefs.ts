@@ -11,6 +11,7 @@ import {
   DESIGN_BASES,
   type DesignBase,
   type DockAnchor,
+  MAX_RUNNING,
   MAX_TAKES,
   type MotionPref,
   type Prefs,
@@ -100,6 +101,7 @@ const FIELDS: { [K in keyof Prefs]-?: (v: unknown) => Checked<NonNullable<Prefs[
   hidden: (v) => (typeof v === "boolean" ? v : BAD),
   model: checkModel,
   takes: (v) => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_TAKES ? v : BAD),
+  runsAtOnce: (v) => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_RUNNING ? v : BAD),
   skills: checkSkills,
   designBase: (v) =>
     typeof v === "string" && (DESIGN_BASES as readonly string[]).includes(v) ? (v as DesignBase) : BAD,
@@ -114,6 +116,7 @@ const WHY: Record<keyof Prefs, string> = {
   hidden: "hidden must be true or false",
   model: `model must be a model name of at most ${MAX_MODEL} characters, or "" for the default`,
   takes: `takes must be a whole number from 1 to ${MAX_TAKES}`,
+  runsAtOnce: `runsAtOnce must be a whole number from 1 to ${MAX_RUNNING}`,
   skills: "skills must map skill IDs to true or false",
   designBase: `designBase must be one of ${DESIGN_BASES.join(", ")}, or null for Off`,
   working: `working must be one of ${WORKING_LOGOS.join(", ")}`,

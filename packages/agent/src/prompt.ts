@@ -194,7 +194,9 @@ export function buildPrompt(ask: AgentAsk, context: PageContext): string {
     const note = ask.baseCard ? cardText(ask.baseCard) : ask.baseNote;
     const idea = note ? `\nIts note, from the agent that made it:\n${fence("note", ask.run, note)}` : "";
     parts.push(
-      `The page shows take ${ask.baseNo} of an earlier ask. Your ${many ? "takes start" : "take starts"} from it: src_read shows its version of each file that it changed.${idea}`,
+      ask.version !== undefined
+        ? `The page shows take ${ask.baseNo} of this ask. The developer refines it: your take is version ${ask.version} of take ${ask.baseNo}. It starts from the version that shows: src_read shows its version of each file that it changed. Keep what the developer did not ask to change.${idea}`
+        : `The page shows take ${ask.baseNo} of an earlier ask. Your ${many ? "takes start" : "take starts"} from it: src_read shows its version of each file that it changed.${idea}`,
     );
     if (ask.baseOptions?.length) parts.push(optionsText(ask.run, ask.baseOptions));
   }

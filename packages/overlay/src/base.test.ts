@@ -10,6 +10,8 @@ const at = (file: string) => `${file}:4:7`;
 const take = (id: string, files: string[], state: TakeView["state"] = "open"): TakeView => ({
   id,
   no: Number(id.split("-")[1]),
+  version: 1,
+  line: id,
   of: id.split("-")[0]!,
   state,
   files: files.map((path) => ({ path, status: "changed", added: 1, removed: 1 })),
@@ -22,7 +24,7 @@ const two = (over: Partial<S> = {}): S => ({
   takes: [take("r1-1", [CARD]), take("r1-2", [CARD, CSS]), take("r2-1", [CHART])],
   showing: ["r1-2", "r2-1"],
   shown: "r2-1",
-  running: "",
+  running: [],
   ...over,
 });
 
@@ -58,7 +60,7 @@ describe("the take that a new ask builds on", () => {
 
   describe("for an ask that waits in the queue", () => {
     // r2 works; r3 waits.
-    const queued = (over: Partial<S> = {}) => two({ running: "r2", queue: ["r3"], ...over });
+    const queued = (over: Partial<S> = {}) => two({ running: ["r2"], queue: ["r3"], ...over });
 
     it("is a finished run's take that serves the selection", () => {
       expect(pickBase(queued(), [at(CARD)])).toMatchObject({ take: { id: "r1-2" }, asks: 1 });
