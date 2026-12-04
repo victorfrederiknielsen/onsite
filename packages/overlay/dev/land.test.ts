@@ -134,7 +134,7 @@ describe("takes as they land", () => {
     expect($$("[data-panel] .spin")).toHaveLength(1);
     // The line says "Working…" for its first while, then the logged read (steady.ts).
     await until(() => /ProjectCard\.tsx$/.test($("[data-now]")?.textContent ?? ""));
-    // The label is the white working pill with a spinner and the ask's title.
+    // The label is the white working tab with a spinner and the ask's title.
     const label = $("[data-flabel]")!;
     expect(label.dataset.state).toBe("working");
     expect(label.querySelector(".spin")).not.toBeNull();

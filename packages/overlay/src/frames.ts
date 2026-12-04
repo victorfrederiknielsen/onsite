@@ -357,29 +357,40 @@ export function addMarks(into: Marks, from: Partial<Marks>) {
 /** The space between the viewport's edge and a label that keeps off it, and between placed boxes, in pixels. */
 export const BAR_GAP = 8;
 
-/** The space between a frame's outline and its label, in pixels. */
-export const FRAME_LABEL_GAP = 3;
+/** The space between a frame's outline and its element, in pixels: the outline is the element's box grown by it. */
+export const FRAME_PAD = 4;
+
+/** The width of a frame's line, in pixels. The line is drawn inside the outline's box. */
+export const FRAME_LINE = 1.5;
+
+/** Where a frame's label sits, and on which side of the outline's top edge. */
+export interface LabelSpot {
+  left: number;
+  top: number;
+  /** "above": a tab on the outline's top edge. "inside": just inside the outline's top-left corner. */
+  side: "above" | "inside";
+}
 
 /**
- * Where a frame's label sits: at the outline's top-left outside corner,
- * lined up with its left edge. Over an element too tall for the window, or
- * one whose top scrolled away, it stops at the window's top edge. Else, when
- * there is no room above, below the outline; when there is none there
- * either, just inside its top-left corner. It stays inside the viewport.
+ * Where a frame's label sits. `el` is the outline's box (the element's box
+ * grown by FRAME_PAD), not the element's, so the label meets the line
+ * exactly. The label is a tab on the outline: its left edge on the
+ * outline's outer left edge, its bottom on the outline's top edge, with no
+ * gap, so the frame and the label read as one shape.
+ *
+ * When there is no room above, because the outline's top is at or above
+ * the window's top or the label would leave the window, it goes just
+ * inside the outline's top-left corner, flush with the line's inner edges.
+ * Over an element whose top scrolled away, it stops at the window's top
+ * edge, as a sticky header does, and leaves with the outline's bottom
+ * edge. It never leaves the window at the left or the right.
  */
-export function labelSpot(el: Box, size: { w: number; h: number }, v: Viewport): { left: number; top: number } {
-  const g = BAR_GAP;
-  const left = Math.max(g, Math.min(el.left, v.w - size.w - g));
-  const above = el.top - FRAME_LABEL_GAP - size.h;
-  if (above >= g) return { left, top: above };
-  // An element too tall for the window, or one whose top scrolled away: the label stops at the window's top
-  // edge, over the element, as a sticky header does, and leaves with the element's bottom edge. So it slides
-  // on from the spot above, and never jumps inside the element.
-  const tall = el.height + size.h + g * 3 > v.h;
-  if (tall || el.top < 0) return { left, top: Math.min(g, el.top + el.height - g - size.h) };
-  const below = el.top + el.height + FRAME_LABEL_GAP;
-  if (below + size.h <= v.h - g && el.height + size.h < v.h / 2) return { left, top: below };
-  return { left, top: Math.max(g, Math.min(el.top + FRAME_LABEL_GAP, v.h - size.h - g)) };
+export function labelSpot(el: Box, size: { w: number; h: number }, v: Viewport): LabelSpot {
+  const across = (x: number) => Math.max(0, Math.min(x, v.w - size.w));
+  const above = el.top - size.h;
+  if (el.top > 0 && above >= 0) return { left: across(el.left), top: above, side: "above" };
+  const top = Math.min(Math.max(el.top + FRAME_LINE, 0), el.top + el.height - FRAME_LINE - size.h);
+  return { left: across(el.left + FRAME_LINE), top, side: "inside" };
 }
 
 /**

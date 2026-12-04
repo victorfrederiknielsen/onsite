@@ -4,6 +4,7 @@
 // schemes. The panel takes the overlay's scheme (auto, or pinned in
 // Settings); the page layer always takes the page's scheme.
 
+import { FRAME_LINE } from "./frames.ts";
 import { SCROLL_AREAS } from "./wheel.ts";
 
 /** Graphite, dark: the overlay on a dark page. */
@@ -617,19 +618,20 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .cpin.on { background: var(--os-mark); border-color: var(--os-mark); color: var(--os-on-mark); }
 .popover { position: fixed; width: 260px; padding: 12px; border-radius: 10px; background: var(--os-panel); border: 1px solid var(--os-line);
   box-shadow: var(--os-shadow); pointer-events: auto; display: flex; flex-direction: column; gap: 8px; animation: os-pop 140ms ${EASE}; }
-/* The frame of a run (frames.ts): a moving dashed border while it works, a still outline after it */
-.frame { border-radius: 4px; }
+/* The frame of a run (frames.ts): a moving dashed border while it works, a still outline after it. The line is
+   FRAME_LINE wide, inside the box. The top-left corner is square: the label's tab sits on it. */
+.frame { border-radius: 0 4px 4px 4px; }
 .frame.fresh { animation: os-fade ${MOTION.alt}ms ${EASE}; }
 .frame.working {
   background:
-    linear-gradient(90deg, var(--os-mark) 60%, transparent 0) 0 0 / 10px 1.5px repeat-x,
-    linear-gradient(90deg, var(--os-mark) 60%, transparent 0) 0 100% / 10px 1.5px repeat-x,
-    linear-gradient(0deg, var(--os-mark) 60%, transparent 0) 0 0 / 1.5px 10px repeat-y,
-    linear-gradient(0deg, var(--os-mark) 60%, transparent 0) 100% 0 / 1.5px 10px repeat-y;
+    linear-gradient(90deg, var(--os-mark) 60%, transparent 0) 0 0 / 10px ${FRAME_LINE}px repeat-x,
+    linear-gradient(90deg, var(--os-mark) 60%, transparent 0) 0 100% / 10px ${FRAME_LINE}px repeat-x,
+    linear-gradient(0deg, var(--os-mark) 60%, transparent 0) 0 0 / ${FRAME_LINE}px 10px repeat-y,
+    linear-gradient(0deg, var(--os-mark) 60%, transparent 0) 100% 0 / ${FRAME_LINE}px 10px repeat-y;
   animation: os-ants ${MOTION.ants}ms linear infinite; }
-.frame.done { box-shadow: inset 0 0 0 1.5px var(--os-mark); }
+.frame.done { box-shadow: inset 0 0 0 ${FRAME_LINE}px var(--os-mark); }
 /* An ask that waits in the queue: a still, faint dashed border, and a tag with × to cancel. */
-.frame.queued { border: 1.5px dashed color-mix(in srgb, var(--os-mark) 55%, transparent); }
+.frame.queued { border: ${FRAME_LINE}px dashed color-mix(in srgb, var(--os-mark) 55%, transparent); }
 /* The frame's edges take a click: it selects the ask. The inside of the frame stays the app's. */
 .fedge { position: absolute; pointer-events: auto; cursor: pointer; }
 .fedge.top { left: 0; right: 0; top: 0; height: 4px; }
@@ -640,14 +642,17 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .framepulse { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--os-mark), 0 0 14px 2px var(--os-mark-tint);
   animation: os-framepulse ${MOTION.flash}ms ${EASE} forwards; }
 @keyframes os-framepulse { from { opacity: 1; } to { opacity: 0; } }
-/* The label of an ask's frame: the title in a pill of the mark colour at the frame's top-left corner. While a run works,
-   a white pill with a line border and a spinner; while its run waits, a dashed border. A white dot says there is news. */
-.flabel { position: fixed; display: inline-flex; align-items: center; gap: 5px; height: 20px; max-width: 260px; padding: 0 8px; border-radius: 10px;
-  border: 1px solid var(--os-mark); background: var(--os-mark); color: #fff; font: 600 11px/1 ${SANS}; white-space: nowrap; cursor: pointer;
-  pointer-events: auto; box-shadow: var(--os-shadow-sm); animation: os-in ${MOTION.alt}ms ${EASE}; }
+/* The label of an ask's frame: a tab of the mark colour on the outline's top-left corner, so the frame and the label
+   read as one shape (frames.ts, labelSpot). Above the line, its top corners are round; inside the outline's corner,
+   when there is no room above, only its bottom-right corner. While a run works, a white tab with a border of the mark
+   colour and a spinner; while its run waits, a dashed border. A white dot says there is news. */
+.flabel { position: fixed; display: inline-flex; align-items: center; gap: 5px; height: 20px; max-width: 260px; padding: 0 8px;
+  border-radius: 6px 6px 0 0; border: ${FRAME_LINE}px solid var(--os-mark); background: var(--os-mark); color: #fff; font: 600 11px/1 ${SANS};
+  white-space: nowrap; cursor: pointer; pointer-events: auto; animation: os-fade ${MOTION.alt}ms ${EASE}; }
+.flabel[data-side="inside"] { border-radius: 0 0 6px 0; }
 .flabel .fltext { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.flabel[data-state="working"], .flabel[data-state="queued"] { background: #fff; color: #17181a; border-color: var(--os-line); }
-.flabel[data-state="queued"] { border-style: dashed; }
+.flabel[data-state="working"], .flabel[data-state="queued"] { background: #fff; color: #17181a; }
+.flabel[data-state="queued"] { border-style: dashed; border-color: color-mix(in srgb, var(--os-mark) 55%, transparent); }
 .flabel .spin { width: 9px; height: 9px; border-width: 1.5px; flex: 0 0 auto; }
 .flabel .fnews { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
 .flabel[data-state="working"] .fnews, .flabel[data-state="queued"] .fnews { background: var(--os-mark); }

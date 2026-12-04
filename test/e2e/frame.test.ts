@@ -113,11 +113,15 @@ describe.skipIf(!chrome)("the frame of an ask (real Chrome, fake agent)", () => 
     expect(await seg("Take 1").getAttribute("aria-pressed")).toBe("true");
     // Only the selected heading is framed: the elements the take changed inside it are not outlined.
     expect(await o(".box.frame").count()).toBe(1);
-    // The label sits at the frame's top-left outside corner.
+    // The label is a tab on the frame's top-left corner: its left edge on the outline's left edge, its bottom on
+    // the outline's top edge, with no gap and no overlap.
     const frame = (await o(".box.frame").boundingBox())!;
     const label = (await o(".flabel").boundingBox())!;
-    expect(Math.abs(label.x - frame.x)).toBeLessThan(1);
-    expect(label.y + label.height).toBeLessThanOrEqual(frame.y);
+    expect(Math.abs(label.x - frame.x)).toBeLessThan(0.5);
+    expect(Math.abs(label.y + label.height - frame.y)).toBeLessThan(0.5);
+    expect(await o(".flabel").getAttribute("data-side")).toBe("above");
+    const radius = await o(".flabel").evaluate((el) => getComputedStyle(el).borderRadius);
+    expect(radius).toBe("6px 6px 0px 0px");
     await sameLayout();
     expect(await page.evaluate(() => (window as unknown as { __changed: string[] }).__changed)).toEqual([]);
   });

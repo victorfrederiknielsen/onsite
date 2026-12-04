@@ -149,10 +149,10 @@ Ask while every run works, and the new ask waits in a queue: the Send button tur
 
 ### The label of an ask, and its takes in the chat
 
-Each ask with a run or a take has a frame on the element you selected, and a small **label** at the frame's top-left corner, outside it. The label is the ask's title, such as "Budget", in an orange pill. When the ask shows a take, the label says which one after the title, such as "Budget 1 · v2": the take's number when the ask has two takes or more, and its version when the take has two versions or more. Nothing else floats over the page.
+Each ask with a run or a take has a frame on the element you selected, and a small **label** at the frame's top-left corner. The label is the ask's title, such as "Budget", in an orange tab that sits on the frame's top edge, lined up with its left edge, so the frame and the label read as one shape. When there is no room above the frame, the label goes just inside the frame's top-left corner. When the ask shows a take, the label says which one after the title, such as "Budget 1 · v2": the take's number when the ask has two takes or more, and its version when the take has two versions or more. Nothing else floats over the page.
 
-- While a run of the ask works, the label is a white pill with a small spinner.
-- While the ask waits in the queue, the label is a white pill with a dashed border.
+- While a run of the ask works, the label is white with an orange border and a small spinner.
+- While the ask waits in the queue, the label is white with a dashed border.
 - A white dot on the label says that the ask has news you have not seen, such as a run that ended or a take that became ready. Opening the ask's chat clears it.
 - Click the label, or the frame's edge, to open the ask's chat. The panel opens if it is closed.
 

@@ -4,6 +4,8 @@ import {
   askMarks,
   chosenTab,
   clearOf,
+  FRAME_LINE,
+  FRAME_PAD,
   type FrameAsk,
   frameAsks,
   LABEL_GAP,
@@ -520,22 +522,53 @@ describe("where a frame's label sits", () => {
   const v = { w: 1000, h: 800 };
   const size = { w: 80, h: 20 };
 
-  it("sits at the outline's top-left outside corner", () => {
-    expect(labelSpot({ left: 100, top: 300, width: 200, height: 50 }, size, v)).toEqual({ left: 100, top: 277 });
+  it("is a tab on the outline: its left edge on the outline's left edge, its bottom on the outline's top edge", () => {
+    // The outline is the element's box grown by FRAME_PAD: the label meets the outline, not the element.
+    const el = { left: 104, top: 304, width: 192, height: 42 };
+    const outline = {
+      left: el.left - FRAME_PAD,
+      top: el.top - FRAME_PAD,
+      width: el.width + FRAME_PAD * 2,
+      height: el.height + FRAME_PAD * 2,
+    };
+    expect(labelSpot(outline, size, v)).toEqual({ left: 100, top: 280, side: "above" });
+    // Just enough room above: the tab's top is on the window's top edge.
+    expect(labelSpot({ left: 100, top: 20, width: 200, height: 50 }, size, v)).toEqual({
+      left: 100,
+      top: 0,
+      side: "above",
+    });
   });
 
-  it("sits below when there is no room above, and inside the top-left corner when the element fills the window", () => {
-    expect(labelSpot({ left: 100, top: 10, width: 200, height: 50 }, size, v)).toEqual({ left: 100, top: 63 });
-    expect(labelSpot({ left: 0, top: 0, width: 1000, height: 800 }, size, v)).toEqual({ left: 8, top: 8 });
+  it("goes just inside the outline's top-left corner when there is no room above, flush with the line", () => {
+    expect(labelSpot({ left: 100, top: 10, width: 200, height: 50 }, size, v)).toEqual({
+      left: 100 + FRAME_LINE,
+      top: 10 + FRAME_LINE,
+      side: "inside",
+    });
+    // An outline at the window's top: no room above.
+    expect(labelSpot({ left: 0, top: 0, width: 1000, height: 800 }, size, v)).toEqual({
+      left: FRAME_LINE,
+      top: FRAME_LINE,
+      side: "inside",
+    });
   });
 
   it("stops at the window's top edge over a tall element whose top scrolled away, and leaves with its bottom", () => {
-    const tall = { left: 100, top: 20, width: 400, height: 1200 };
-    // The spot above has no room: the label slides on to the top edge, never inside the element.
-    expect(labelSpot(tall, size, v)).toEqual({ left: 100, top: 8 });
-    expect(labelSpot({ ...tall, top: -500 }, size, v)).toEqual({ left: 100, top: 8 });
-    // The element's bottom comes up: the label leaves with it.
-    expect(labelSpot({ ...tall, top: -1190 }, size, v)).toEqual({ left: 100, top: 10 - 8 - 20 });
+    const tall = { left: 100, top: -500, width: 400, height: 1200 };
+    expect(labelSpot(tall, size, v)).toEqual({ left: 100 + FRAME_LINE, top: 0, side: "inside" });
+    // The outline's bottom comes up: the label leaves with it, inside the line.
+    const top = -1190;
+    expect(labelSpot({ ...tall, top }, size, v)).toEqual({
+      left: 100 + FRAME_LINE,
+      top: top + 1200 - FRAME_LINE - 20,
+      side: "inside",
+    });
+  });
+
+  it("never leaves the window at the left or the right", () => {
+    expect(labelSpot({ left: -40, top: 300, width: 200, height: 50 }, size, v).left).toBe(0);
+    expect(labelSpot({ left: 960, top: 300, width: 200, height: 50 }, size, v).left).toBe(1000 - 80);
   });
 
   it("moves off a label placed before it: to its right, else onto the next row", () => {

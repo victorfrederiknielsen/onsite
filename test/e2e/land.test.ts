@@ -329,7 +329,7 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
     const done = await stage("4-done", ["ready*", "ready", "ready", "msg:ready*", "msg:ready", "msg:ready"], "p.lead");
     same(ready1, done);
-    // The run ended: the step, the time and Stop go, and the label is the filled pill.
+    // The run ended: the step, the time and Stop go, and the label is the filled tab.
     expect(done.status).toBe("");
     expect(await o("[data-head-time]").count()).toBe(0);
     expect(await o("[data-panel] [data-stop]").count()).toBe(0);

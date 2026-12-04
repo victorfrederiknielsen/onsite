@@ -1657,8 +1657,11 @@ describe("the frame of an ask", () => {
     expect(l.dataset.state).toBe("working");
     expect(l.textContent).toBe("ProjectCard");
     expect(l.title).toBe("ProjectCard, working: Reading ProjectCard.tsx");
-    // The label sits at the outline's top-left outside corner: 4 px out, then the gap.
+    // The label is a tab on the outline's top-left corner: the outline is 4 px out, and the tab's bottom is on
+    // the outline's top edge, with no gap.
     expect(l.style.left).toBe("96px");
+    expect(l.style.top).toBe(`${200 - 4 - 20}px`);
+    expect(l.dataset.side).toBe("above");
     // The turn's one step line in the chat shows the same words as the label while the run works.
     await select("r7");
     expect($("[data-now]")?.textContent).toBe("Reading ProjectCard.tsx");
@@ -1805,9 +1808,14 @@ describe("the frame of an ask", () => {
   it("keeps ✕ and ✓ dim and in view when they cannot act; Original is orange while it is on", () => {
     expect(css).toMatch(/\.fib\[aria-disabled="true"\] \{ color: var\(--os-muted\); opacity: \.45;/);
     expect(css).toMatch(/\.tib\[aria-pressed="true"\] \{ color: var\(--os-mark\); \}/);
-    // The label: the mark colour with white text, a white pill while a run works.
-    expect(css).toMatch(/\.flabel \{[^}]*background: var\(--os-mark\); color: #fff; font: 600 11px/);
-    expect(css).toMatch(/\.flabel\[data-state="working"\][^{]*\{ background: #fff;/);
+    // The label: a tab of the mark colour with white text, round on top only, and a white tab with a border of
+    // the mark colour while a run works. Inside the outline, only its bottom-right corner is round.
+    expect(css).toMatch(
+      /\.flabel \{[^}]*border-radius: 6px 6px 0 0; border: 1\.5px solid var\(--os-mark\); background: var\(--os-mark\); color: #fff; font: 600 11px/,
+    );
+    expect(css).toMatch(/\.flabel\[data-side="inside"\] \{ border-radius: 0 0 6px 0; \}/);
+    expect(css).toMatch(/\.flabel\[data-state="working"\][^{]*\{ background: #fff; color: #17181a; \}/);
+    expect(css).toMatch(/\.frame \{ border-radius: 0 4px 4px 4px; \}/);
   });
 
   it("switches takes with Left and Right, shows the original with O, and keeps with Enter, in the take bar", async () => {

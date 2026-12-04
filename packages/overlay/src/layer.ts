@@ -14,6 +14,7 @@ import {
   addMarks,
   askMarks,
   clearOf,
+  FRAME_PAD,
   type FrameAsk,
   type LabelAsk,
   labelSpot,
@@ -706,7 +707,8 @@ export class PageLayer {
         }
         if (f.running && !box.style.animationDelay) box.style.animationDelay = delay;
         seen.add(el);
-        this.drawn.push({ key, el, box, pad: 4 });
+        // The label (labelSpot) sits on this outline: the same pad.
+        this.drawn.push({ key, el, box, pad: FRAME_PAD });
       });
       const open = f.ask === s.selected;
       const ctl = this.keepCtl(f.ask, renderLabel(f, open && s.chatOpen, s.news.has(f.ask), this.act));
@@ -1233,7 +1235,8 @@ export class PageLayer {
     const placedAt = (dy: number) => placed.map((b) => (still.has(b) ? b : lower(b, dy)));
     /** The bar or tag of each run, as placed. */
     const bars = new Map<RunId, Box>();
-    const pad = 4;
+    // The outline's box, as drawFrames draws it: the label meets its line exactly.
+    const pad = FRAME_PAD;
     const outline = (r: DOMRect): Box => ({
       left: r.left - pad,
       top: r.top - pad,
@@ -1258,13 +1261,15 @@ export class PageLayer {
       const el = on ?? (f.main.isConnected && hasBox(rect(f.main)) ? f.main : undefined);
       f.ctl.hidden = !el;
       if (!el) continue;
-      const size = { w: f.ctl.offsetWidth || 80, h: f.ctl.offsetHeight || 22 };
+      const size = { w: f.ctl.offsetWidth || 80, h: f.ctl.offsetHeight || 20 };
       /** The label's spot if the page were `dy` pixels lower. */
       const spot = (dy: number) => {
-        const at = labelSpot(outline(rectAt(el, dy)), size, v);
+        const { side: _, ...at } = labelSpot(outline(rectAt(el, dy)), size, v);
         return clearOf({ ...at, width: size.w, height: size.h }, placedAt(dy), v);
       };
       const box = spot(0);
+      // The tab's corners follow its side: rounded on top above the line, at the bottom right inside it.
+      f.ctl.dataset.side = labelSpot(outline(rect(el)), size, v).side;
       // Before the label is in `placed`: it must not keep off itself.
       const fixed = held(box.top, (dy) => spot(dy).top);
       placed.push(box);
@@ -1619,9 +1624,9 @@ export function hasLayout(): boolean {
 
 /**
  * The label of an ask's frame, at its top-left corner: the ask's title in
- * a pill of the mark colour. While a run of the ask works, a white pill
- * with a spinner; while its run waits in the queue, a white pill with a
- * dashed border. After the title, the take that the ask shows, such as
+ * a tab of the mark colour on the outline (frames.ts, labelSpot). While a
+ * run of the ask works, a white tab with a spinner; while its run waits in
+ * the queue, a white tab with a dashed border. After the title, the take that the ask shows, such as
  * "1 · v2" (frames.ts, shownTag). A white dot says that the ask has news
  * that the person has not seen. A click selects the ask and opens its chat.
  */
