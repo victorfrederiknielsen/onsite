@@ -65,10 +65,10 @@ export function takeRef(t: TakeView, list: TakeView[], asks: string[]): string {
   return many && k > 0 ? `${takeName(t.no)} · ask ${k}` : takeName(t.no);
 }
 
-/** The tooltip word of a stale take: its files changed on disk after it was made (T-014). */
+/** The tooltip word of a stale take: its files changed on disk after it was made. */
 export const STALE_TIP = "Older code";
 
-// ─── The bar of a run (T-028) ───────────────────────────────────────────
+// ─── The bar of a run ───────────────────────────────────────────
 
 /**
  * The first line of a take tag's tooltip, also its aria-label. Ready:
@@ -116,7 +116,7 @@ export function skipTip(no: number, on: boolean, running: boolean, original: boo
   return running ? `Skip take ${no}. The run goes on.` : `Skip take ${no}. No file changes.`;
 }
 
-/** What the note icon on the bar says (T-030): it opens or closes the card of the take's note. */
+/** What the note icon on the bar says: it opens or closes the card of the take's note. */
 export function noteTip(has: boolean, open: boolean): string {
   if (!has) return "No note yet. The card opens when the take is ready.";
   return open ? "Close the note" : "Open the note: the idea, its options and a line to refine it";
@@ -135,7 +135,7 @@ export function fileNames(paths: readonly string[]): string {
 
 /**
  * The note on a shown take whose files a newer ask's shown take also
- * changes (T-019): "Ask 2 holds styles.css". The page shows the newer
+ * changes: "Ask 2 holds styles.css". The page shows the newer
  * ask's version of those files. Null when no file is covered.
  */
 export function coverNote(

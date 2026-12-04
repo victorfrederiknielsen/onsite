@@ -1,6 +1,5 @@
-// The path scope of one app: what the agent may read and write. Port of
-// Loupe's internal/inapp/scope.go, for several source folders and with
-// read-only rule files and Markdown docs.
+// The path scope of one app: what the agent may read and write. It covers several source
+// folders, plus read-only rule files and Markdown docs.
 
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";

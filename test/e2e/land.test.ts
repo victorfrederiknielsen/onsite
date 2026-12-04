@@ -1,4 +1,4 @@
-// Takes as they land (T-028) in a real Chrome, with the fake agent: a run
+// Takes as they land in a real Chrome, with the fake agent: a run
 // of three takes pauses between its steps (FakeAgent gates). At each stage
 // the test measures the bar and every tag and icon in it with
 // getBoundingClientRect: the bar's width and the place of each control
@@ -195,7 +195,7 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
       ]),
     );
     const first = await stage("1-read", ["writing", "wait", "wait"], "h1");
-    // The chat is closed after a quick chat: no status line, and the note icon and expand after a divider (T-030).
+    // The chat is closed after a quick chat: no status line, and the note icon and expand after a divider.
     expect(first.status).toBe("");
     expect(first.row).toHaveLength(10);
     expect(await tag(1).getAttribute("aria-label")).toContain("Reading Customers.tsx");

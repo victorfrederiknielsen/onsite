@@ -1,10 +1,10 @@
 // The tools of one run: the four file tools src_list, src_read, src_write
 // and src_edit; take_note, which notes a take's idea as a card with its
-// options (T-024, T-030, ADRs 0008 and 0012); and
+// options (ADRs 0008 and 0012); and
 // skill_read when the run has turned-on skills. Each file tool and
 // take_note runs one Workspace method; skill_read runs the core's
 // SkillReader. A refused call is a result that the model reads, never a
-// throw. Port of Loupe's internal/inapp/tools.go.
+// throw.
 
 import {
   fence,

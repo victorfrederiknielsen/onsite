@@ -1,4 +1,4 @@
-// Placement that holds (T-032) in a real Chrome, with the fake agent. The
+// Placement that holds in a real Chrome, with the fake agent. The
 // page records, on every frame, where the layer puts each bar, tag and
 // card: their style left and top, which the entrance animations do not
 // touch, and their side. The tests change the page around them, such as

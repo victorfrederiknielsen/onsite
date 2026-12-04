@@ -52,7 +52,7 @@ describe("Shown", () => {
     expect(s.get("/app/src/Card.tsx")).toBeUndefined();
   });
 
-  it("changes only the files of the run that switched when two runs show takes (T-019)", () => {
+  it("changes only the files of the run that switched when two runs show takes", () => {
     const s = new Shown();
     s.set(
       ["a1", "b1"],

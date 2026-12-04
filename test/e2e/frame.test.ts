@@ -1,4 +1,4 @@
-// The frame of a run (T-012) in a real Chrome, with the fake agent: the
+// The frame of a run in a real Chrome, with the fake agent: the
 // selected element carries a frame while the run works and after it, the
 // frame and its bar never move the app's elements, and the bar switches
 // the shown version and keeps a take.
@@ -83,13 +83,13 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     // Alt-click opens the quick chat beside the heading; the ask goes from there.
     await page.click("h1", { modifiers: ["Alt"] });
     await o("[data-quick]").waitFor();
-    // The takes button steps 1, 2, 3 (T-025).
+    // The takes button steps 1, 2, 3.
     await o("[data-quick] [data-takes]").click();
     await expect.poll(() => o("[data-quick] [data-takes]").getAttribute("data-n")).toBe("2");
     await o("textarea").fill("Two ideas for the heading");
     await o("[data-send]").click();
 
-    // While the run works: a moving frame on the heading, and the bar (T-028). The chat is closed
+    // While the run works: a moving frame on the heading, and the bar. The chat is closed
     // after a quick chat: the bar has expand and no status line.
     await o(".box.frame.working").first().waitFor();
     await o(".framebar [data-frame-expand]").waitFor();
@@ -129,7 +129,7 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     await expect.poll(() => o(".box.frame").count()).toBe(0);
   });
 
-  it("queues a second ask while a run works, frames it as waiting, and runs it next (T-016)", async () => {
+  it("queues a second ask while a run works, frames it as waiting, and runs it next", async () => {
     const lead = "Add a customer to send them invoices. You can change these details later.";
     // The fake agent reads its script when a run starts: the first run gets the first script.
     app.script({

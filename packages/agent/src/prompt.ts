@@ -1,8 +1,6 @@
 // The system prompt and the user prompt of one run. The system prompt
 // carries the developer's design taste and the rules. The user prompt holds
 // the ask and the page context. Every untrusted part of it is fenced.
-// Sources: Loupe's internal/inapp/service.go (systemPrompt, takesPrompt,
-// selectionText) and tickets T-194 to T-196.
 
 import {
   type AgentAsk,
@@ -31,7 +29,7 @@ import { basePackages, DESIGN_GUIDES } from "./bases.ts";
 /**
  * The system prompt of a run that makes `ask.count` takes, with the
  * turned-on skills of `ask.skills` and the design base of `ask.designBase`.
- * Without a base, the prompt is as before T-027.
+ * Without a base, the prompt has no design base guide.
  */
 export function buildSystemPrompt(
   ask: Pick<AgentAsk, "count"> & Partial<Pick<AgentAsk, "skills" | "designBase" | "designPackages">>,
@@ -131,7 +129,7 @@ Read a skill with skill_read when the task matches its description, and follow i
 }
 
 /**
- * The design base section of the system prompt (T-027): what wins, the
+ * The design base section of the system prompt: what wins, the
  * packages the app has, and the base's guide. The package names come from
  * a fixed list (bases.ts), so they need no fence.
  */
@@ -193,7 +191,7 @@ export function buildPrompt(ask: AgentAsk, context: PageContext): string {
 }
 
 /**
- * The base take's options (T-030): each with its values and the value in
+ * The base take's options: each with its values and the value in
  * the files now, which the developer chose in the card. The agent keeps
  * the markers and gives the options again.
  */

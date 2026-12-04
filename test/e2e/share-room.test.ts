@@ -1,5 +1,4 @@
-// The card of a take's note and the quick chat share the room (T-044,
-// ADR 0013) in a real Chrome with the fake agent:
+// The card of a take's note and the quick chat share the room in a real Chrome with the fake agent:
 // - B3-1: with both open, each stays in one place next to its element in
 //   every painted frame of a wheel scroll, at 60 and 100 px a tick.
 // - A3-2: an Alt-click near the card does not move the card; the quick
@@ -265,7 +264,7 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
     for (const tick of [60, 100]) {
       const frames = await screencast(() => wheel(980, 700, tick, 6));
       // The frames where the block's top is well inside the window. Near the top edge the element itself
-      // leaves no room: its bar goes below it, and parts held at the edge let go one tick late (T-040).
+      // leaves no room: its bar goes below it, and parts held at the edge let go one tick late.
       const rows = (await read(frames)).filter((r) => r.block && r.block.y >= 120 && r.block.y < 700);
       expect(rows.length, `${tick} px`).toBeGreaterThan(8);
       for (const p of ["bar", "card", "quick"] as const) {

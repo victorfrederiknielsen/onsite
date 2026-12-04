@@ -31,7 +31,7 @@ export const PANEL_W = 400;
 /**
  * The panel's height when the viewport has room, in pixels. The panel keeps
  * this one height for every view, so its header, its composer and the dock
- * stay in place while the thread grows or the view changes (T-035).
+ * stay in place while the thread grows or the view changes.
  */
 export const PANEL_H = 560;
 /** The tooltip's width, in pixels. */
@@ -116,7 +116,7 @@ export function panelHeight(a: DockAnchor, v: Viewport): number {
 /**
  * Where the menu goes while the panel is open: over the panel, just under
  * the ⋯ button in the panel's header, with its right edge at the button's
- * right edge (T-035). It stays inside the panel, so it never covers the
+ * right edge. It stays inside the panel, so it never covers the
  * dock or the page.
  */
 export function overPanel(panel: Box, button: Box, want: number, gap = 4): Box {
@@ -135,7 +135,7 @@ export function besideRect(a: DockAnchor, v: Viewport, want: number, height: num
   return { left: b.left, top, width: b.width, height: h };
 }
 
-/** The side of the dock that the toast's pill grows to (T-037). */
+/** The side of the dock that the toast's pill grows to. */
 export type PillSide = "left" | "right";
 
 /**
@@ -148,12 +148,12 @@ export function pillSide(a: DockAnchor): PillSide {
   return colOf(a) === "right" ? "left" : "right";
 }
 
-/** The sides that the pill can grow to at an anchor, the first side first (T-045). */
+/** The sides that the pill can grow to at an anchor, the first side first. */
 export function pillSides(a: DockAnchor): PillSide[] {
   return colOf(a) === "center" ? ["right", "left"] : [pillSide(a)];
 }
 
-/** The space that the pill keeps from the parts it keeps off (T-045), in pixels. */
+/** The space that the pill keeps from the parts it keeps off, in pixels. */
 export const PILL_GAP = 8;
 
 /** The toast's pill: its box and the side it grows to. */
@@ -162,7 +162,7 @@ export interface PillBox extends Box {
 }
 
 /**
- * Where the toast's pill goes (T-037). It keeps the dock's end: the dock's
+ * Where the toast's pill goes. It keeps the dock's end: the dock's
  * right edge for a pill that grows left, the dock's left edge for a pill
  * that grows right. So the logo at that end stays at the dock's place.
  *
@@ -173,7 +173,7 @@ export interface PillBox extends Box {
  * the dock's row limits its height, and a panel on the dock's row limits
  * its width.
  *
- * `parts` are the other parts that the pill keeps off (T-045): the card of
+ * `parts` are the other parts that the pill keeps off: the card of
  * a take's note, the quick chat and the selected elements. A part on the
  * pill's row, on its side, stops it PILL_GAP short of the part. A part that
  * reaches the dock leaves the pill the dock's size.

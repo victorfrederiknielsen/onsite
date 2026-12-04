@@ -87,7 +87,7 @@ describe("seat", () => {
     expect(seat(el!, reader(styles, boxes))).toEqual({ clip: box(0, 0, 200, 800), fixed: true, sticky });
     boxes.set(sticky!, box(0, 300, 200, 1100));
     expect(seat(el!, reader(styles, boxes)).fixed).toBe(false);
-    // Stuck or not, its drawings go in the container's lane (T-040).
+    // Stuck or not, its drawings go in the container's lane.
     expect(seat(el!, reader(styles, boxes)).sticky).toBe(sticky);
   });
 
@@ -129,7 +129,7 @@ describe("within", () => {
   });
 });
 
-describe("held (T-040)", () => {
+describe("held", () => {
   /** A part beside an element: 8 px under its top, kept 8 px inside the viewport's top edge. */
   const beside = (elTop: number) => Math.max(8, elTop + 8);
 
@@ -158,7 +158,7 @@ describe("held (T-040)", () => {
   });
 });
 
-describe("fit (T-040)", () => {
+describe("fit", () => {
   const frame = { w: 1280, h: 3000, x: 0, y: 900, vw: 1280, vh: 860 };
 
   it("gives the clip box no size while nothing in its space shows", () => {

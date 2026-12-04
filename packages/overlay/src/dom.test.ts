@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { h, morph, morphChildren, patch, same, twins } from "./dom.ts";
 
-describe("update in place (morph, T-031)", () => {
+describe("update in place (morph)", () => {
   it("keeps the element and its text node, and changes only the text", () => {
     const live = h("p", { class: "reply" }, "Reading");
     const text = live.firstChild!;
@@ -11,7 +11,7 @@ describe("update in place (morph, T-031)", () => {
     expect(live.textContent).toBe("Reading Card.tsx");
   });
 
-  it("adds only the new piece to a text that grows, so a selection in it holds (T-043)", () => {
+  it("adds only the new piece to a text that grows, so a selection in it holds", () => {
     const live = h("p", { class: "reply" }, "I look at the heading");
     document.body.append(live);
     const text = live.firstChild as Text;
@@ -25,7 +25,7 @@ describe("update in place (morph, T-031)", () => {
     expect(add).toHaveBeenCalledWith(" and the button.");
     expect(live.firstChild).toBe(text);
     expect(word.toString()).toBe("heading");
-    // Text that loses its end changes only after the start it keeps (T-049).
+    // Text that loses its end changes only after the start it keeps.
     const cut = vi.spyOn(text, "replaceData");
     morph(live, h("p", { class: "reply" }, "I look at the heading and the"));
     expect(cut).toHaveBeenCalledWith(29, 8, "");
@@ -140,7 +140,7 @@ describe("update in place (morph, T-031)", () => {
   });
 });
 
-describe("a render never turns one button into another (T-038)", () => {
+describe("a render never turns one button into another", () => {
   const ib = (key: string | null, label: string) => h("button", { class: "ib", "data-key": key, "aria-label": label });
 
   it("makes Stop a new node in the tools row, so the focus on Send does not go to Stop", () => {

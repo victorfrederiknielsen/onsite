@@ -1,4 +1,4 @@
-// The app's packages, for the design base (T-027). The agent never adds a
+// The app's packages, for the design base. The agent never adds a
 // dependency, so it may import only from the base's packages that the
 // app's package.json already lists.
 

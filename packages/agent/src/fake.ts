@@ -11,7 +11,7 @@ export type ScriptStep =
   | { text: string }
   /** Wait, so a test can stop the run or reload in between. */
   | { wait: number }
-  /** Wait until the test calls `open` with this name, or the run stops: a pause between takes (T-028). */
+  /** Wait until the test calls `open` with this name, or the run stops: a pause between takes. */
   | { gate: string }
   /** Fail the run with this message. */
   | { fail: string };

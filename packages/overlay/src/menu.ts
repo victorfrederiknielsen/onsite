@@ -1,4 +1,4 @@
-// The menu on the Onsite button (T-013). A right-click on the dock, the
+// The menu on the Onsite button. A right-click on the dock, the
 // "⋯" button beside it, or the "⋯" in the panel's header opens it. It holds
 // Changes, Export, "Show the original everywhere" while a take shows,
 // Skills, Presets, Settings and Hide icon. Skills, Presets and Settings
@@ -83,7 +83,7 @@ export class SettingsMenu {
     this.el = h("div", { class: "smenu", hidden: true, "data-menu": "" });
   }
 
-  /** Opens the menu at its root and loads its data. An open panel stays open: the menu opens over it (T-035). */
+  /** Opens the menu at its root and loads its data. An open panel stays open: the menu opens over it. */
   show() {
     this.o.setTip(false);
     this.open = true;
@@ -217,13 +217,13 @@ export class SettingsMenu {
       h(
         "div",
         { class: "mlist" },
-        // The count that the panel's Changes tab showed before T-029.
+        // The count that the panel's Changes tab showed before the quiet panel.
         item("changes", ICONS.alt, "Changes", {
           hint: changeCount(this.o) ? String(changeCount(this.o)) : "",
           click: () => void this.openTab("changes"),
         }),
         item("export", ICONS.export, "Export", { click: () => void this.openTab("export") }),
-        // One press shows the original for every ask; the next press shows their takes again (T-023).
+        // One press shows the original for every ask; the next press shows their takes again.
         everywhere
           ? item(
               "original",
@@ -272,9 +272,9 @@ export class SettingsMenu {
 
   /**
    * Opens the panel on Changes or Export, with the panel's entrance and at
-   * the view's final height (T-031): the view is set before the panel
+   * the view's final height: the view is set before the panel
    * opens, and the export's prompt loads first. A key or a click while the
-   * prompt loads means the person moved on: Export does not open (T-043).
+   * prompt loads means the person moved on: Export does not open.
    */
   private async openTab(tab: "changes" | "export") {
     this.close();
@@ -816,7 +816,7 @@ export class SettingsMenu {
     this.draw();
   }
 
-  /** Saves the design base for new asks (T-027). "" is Off. */
+  /** Saves the design base for new asks. "" is Off. */
   async setDesignBase(value: string) {
     const b = (DESIGN_BASES as readonly string[]).includes(value) ? (value as DesignBase) : null;
     try {

@@ -1,4 +1,4 @@
-// A stale take in a real Chrome (T-014): a take shows, its file changes on
+// A stale take in a real Chrome: a take shows, its file changes on
 // disk, and the page shows the original with the change, in place, with no
 // error. The fake agent writes the take; nothing leaves this machine.
 
@@ -71,7 +71,7 @@ describe.skipIf(!chrome)("a stale take (real Chrome, fake agent)", () => {
     expect(errors).toEqual([]);
   });
 
-  it("asks in its own card before the stale take shows again, never in a native dialog (T-023)", async () => {
+  it("asks in its own card before the stale take shows again, never in a native dialog", async () => {
     const dialogs: string[] = [];
     page.on("dialog", (d) => {
       dialogs.push(d.message());

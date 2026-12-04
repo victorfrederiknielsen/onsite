@@ -103,7 +103,7 @@ describe("which runs show a frame", () => {
   });
 });
 
-describe("the tags of a run's takes (T-028)", () => {
+describe("the tags of a run's takes", () => {
   const takes3 = (p: Partial<Entry> = {}): Entry => ({ ...ask("r1"), kind: "takes", count: 3, ...p });
   const write = (n: number) => ({ tool: "src_write" as const, path: "src/a.tsx", take: n });
   const noted = (t: TakeView): TakeView => ({ ...t, note: "The idea of this take." });
@@ -153,7 +153,7 @@ describe("the tags of a run's takes (T-028)", () => {
     expect(done.tags[1]?.why).toBe("not made");
   });
 
-  it("names the tags from the reply so far, and counts the takes of a log before T-028", () => {
+  it("names the tags from the reply so far, and counts the takes of an older log", () => {
     const live = { run: "r1", text: "Take 1: A bar\nTake 3: A number\n", labels: ["A bar", "", "A number"] };
     const f = one({ entries: [takes3()], running: "r1", live });
     expect(f.tags.map((t) => t.label)).toEqual(["A bar", undefined, "A number"]);
@@ -204,7 +204,7 @@ describe("what a frame outlines", () => {
     expect(m.strong).toEqual({ stamps: ["a:1:1", "c:1:1"], selectors: [] });
     // Only another run's take shows: nothing of this run is strong.
     expect(runMarks("r1", takes, marks, ["r2-1"]).strong.stamps).toEqual([]);
-    // Both runs show a take (T-019): each run's own shown take is strong.
+    // Both runs show a take: each run's own shown take is strong.
     expect(runMarks("r1", takes, marks, ["r1-2", "r2-1"]).strong.stamps).toEqual(["a:1:1", "c:1:1"]);
     // A take that the state does not hold yet belongs to the run by its ID.
     expect(
@@ -213,7 +213,7 @@ describe("what a frame outlines", () => {
   });
 });
 
-describe("the shown take of each run (T-019)", () => {
+describe("the shown take of each run", () => {
   const r1 = [take("r1", 1, 1), take("r1", 2, 2)];
   const r2 = [take("r2", 1, 1)];
 
@@ -228,7 +228,7 @@ describe("the shown take of each run (T-019)", () => {
     expect(showsOriginal(r2, ["r2-1"])).toBe(false);
   });
 
-  it("reads the shown takes of a state from before T-019", () => {
+  it("reads the shown takes of a state from an older version", () => {
     expect(showingOf({ shown: "r1-1" } as ThreadState)).toEqual(["r1-1"]);
     expect(showingOf({ shown: "" } as ThreadState)).toEqual([]);
     expect(showingOf({ shown: "r2-1", showing: ["r1-1", "r2-1"] })).toEqual(["r1-1", "r2-1"]);
@@ -269,7 +269,7 @@ describe("which bar is open", () => {
     expect(barRun([f("r1"), f("r2")], undefined)).toBe("r2");
     expect(barRun([f("r1"), f("r2")], "r1")).toBe("r1");
     expect(barRun([f("r1"), f("r2")], "")).toBe("");
-    // The newest run works: it has its bar from the ask on (T-028).
+    // The newest run works: it has its bar from the ask on.
     expect(barRun([f("r1"), f("r2", true)], undefined)).toBe("r2");
     expect(barRun([f("r1"), f("r2", true)], "r1")).toBe("r1");
     // A run that is gone falls back to the newest.
@@ -301,7 +301,7 @@ describe("where the bar sits", () => {
     });
   });
 
-  it("keeps below when it sat below and still fits there, so a shorter bar does not jump above (T-028)", () => {
+  it("keeps below when it sat below and still fits there, so a shorter bar does not jump above", () => {
     // The bar with its status line did not fit above; without it, it would. It stays below.
     const el = { left: 100, top: 60, width: 200, height: 50 };
     expect(barSpot(el, { w: 300, h: 34 }, v).side).toBe("above");
@@ -352,7 +352,7 @@ describe("where the bar sits", () => {
     expect(wide.top).toBeGreaterThanOrEqual(134);
   });
 
-  it("keeps the side it opened on while it fits, and comes back to it after a scroll (T-032, A5 and B4)", () => {
+  it("keeps the side it opened on while it fits, and comes back to it after a scroll (A5 and B4)", () => {
     // It opened above. A scroll takes the room above away: it goes below for now.
     const near = { left: 100, top: 30, width: 200, height: 50 };
     expect(barSpot(near, size, v, "above").side).toBe("below");
@@ -362,7 +362,7 @@ describe("where the bar sits", () => {
     expect(barSpot({ ...near, top: 300 }, size, v, "below").side).toBe("below");
   });
 
-  it("keeps off another ask's element when another side has room (T-032, A6)", () => {
+  it("keeps off another ask's element when another side has room (A6)", () => {
     // Ask 1 frames the heading; ask 2 the lead paragraph right under it.
     const heading = { left: 100, top: 100, width: 400, height: 40 };
     const lead = { left: 100, top: 146, width: 600, height: 30 };
@@ -375,7 +375,7 @@ describe("where the bar sits", () => {
     expect(barSpot(lead, size, v, undefined, [all]).side).toBe("above");
   });
 
-  it("moves a tag off an open bar to another side, before it slides along a row (T-032, A6b)", () => {
+  it("moves a tag off an open bar to another side, before it slides along a row (A6b)", () => {
     // The open bar of the run that works sits above the Save button, wider than the button.
     const save = { left: 285, top: 532, width: 152, height: 46 };
     const open = { left: 285, top: 484, width: 228, height: 40 };
@@ -385,7 +385,7 @@ describe("where the bar sits", () => {
     expect(tag.top).toBe(532 + 46 + BAR_GAP);
   });
 
-  it("stops at the viewport's edge over a tall element as its top scrolls off, and never jumps beside it (T-042, B5)", () => {
+  it("stops at the viewport's edge over a tall element as its top scrolls off, and never jumps beside it (B5)", () => {
     // The invoices table, 1400 px tall, in a 520 px window. The bar opened above it.
     const short = { w: 1280, h: 520 };
     const bar = { w: 228, h: 40 };
@@ -404,7 +404,7 @@ describe("where the bar sits", () => {
   });
 });
 
-describe("where the bar's row sits, with its status line and expand (T-032)", () => {
+describe("where the bar's row sits, with its status line and expand", () => {
   const v = { w: 1280, h: 700 };
   const el = { left: 264, top: 66, width: 195, height: 41 };
 
@@ -479,7 +479,7 @@ describe("where the hold-Alt labels sit", () => {
   });
 
   it("moves labels that start on one element apart, and keeps each off its outline", () => {
-    // The T-005 run: three groups on the budget block of the first card.
+    // A real run: three groups on the budget block of the first card.
     const asks = [label(budget, 170), label(budget, 190), label(budget, 200)];
     const spots = labelSpots(asks, v);
     noneOverlap(spots);
@@ -535,7 +535,7 @@ describe("where the hold-Alt labels sit", () => {
   });
 });
 
-describe("the card of a take's note (T-030)", () => {
+describe("the card of a take's note", () => {
   const v = { w: 1280, h: 800 };
   const size = { w: 320, h: 300 };
   const hit = (a: { left: number; top: number; width: number; height: number }, b: typeof a) =>
@@ -629,7 +629,7 @@ describe("the card of a take's note (T-030)", () => {
     expect(tall.top).toBe(8);
   });
 
-  it("starts the right spot right of the frame and its bar, so the element's width does not move it (T-032, A1)", () => {
+  it("starts the right spot right of the frame and its bar, so the element's width does not move it (A1)", () => {
     // The Save button, 152 px with its frame, under a bar 228 px wide, near the bottom of a short window.
     const short = { w: 1280, h: 620 };
     const card = { w: 320, h: 392 };
@@ -657,7 +657,7 @@ describe("the card of a take's note (T-030)", () => {
     expect(above).toEqual({ left: 31, top: 371 - CARD_GAP - 228, side: "above", key: "block" });
   });
 
-  it("keeps off the frames of other asks (T-032, A7)", () => {
+  it("keeps off the frames of other asks (A7)", () => {
     // The Save button with its bar, and the Clear button of another ask right of it.
     const save = { left: 285, top: 532, width: 152, height: 46 };
     const bar = { left: 285, top: 484, width: 228, height: 40 };
@@ -668,7 +668,7 @@ describe("the card of a take's note (T-030)", () => {
     expect(at).toEqual({ left: 285, top: 578 + CARD_GAP, side: "below", key: "block" });
   });
 
-  it("keeps the side it opened on while that side has room, also narrowed (T-032, A8)", () => {
+  it("keeps the side it opened on while that side has room, also narrowed (A8)", () => {
     // A form that fills a short window; its bar sits left of it. With the panel on the right, the card
     // opened in the strip left of the form, under the bar.
     const short = { w: 1280, h: 400 };
@@ -690,7 +690,7 @@ describe("the card of a take's note (T-030)", () => {
     expect(cardSpot(form, bar, card, short, room([bar])).side).toBe("right");
   });
 
-  it("keeps the spot it opened on, not only the side, while it is free (T-032)", () => {
+  it("keeps the spot it opened on, not only the side, while it is free", () => {
     // A heading under a bar that is wider than it. The panel takes the right edge of the window, so
     // the spot right of the bar has no room: the card opened right of the heading, under the bar.
     const h1 = { left: 264, top: 66, width: 211, height: 41 };
@@ -703,7 +703,7 @@ describe("the card of a take's note (T-030)", () => {
     expect(cardSpot(h1, bar, card, { w: 1280, h: 520 }, room([bar]), { prefer: opened })).toEqual(opened);
   });
 
-  it("narrows into the strip under a bar beside a tall element, not over its own frame (T-032, B5)", () => {
+  it("narrows into the strip under a bar beside a tall element, not over its own frame (B5)", () => {
     // A table taller than the viewport, scrolled: the bar sits left of it, over the sidebar.
     const short = { w: 1280, h: 520 };
     const table = { left: 264, top: -200, width: 1008, height: 1400 };
@@ -712,7 +712,7 @@ describe("the card of a take's note (T-030)", () => {
     expect(at).toEqual({ left: 8, top: 42 + 40 + CARD_GAP, side: "left", width: 264 - CARD_GAP - 8, key: "frame/bar" });
   });
 
-  it("places a strip card at its height as measured at the strip's width (T-032, A2)", () => {
+  it("places a strip card at its height as measured at the strip's width (A2)", () => {
     const main = { left: 196, top: 20, width: 1080, height: 780 };
     const widths: number[] = [];
     const at = cardSpot(main, null, { w: 320, h: 300 }, { w: 1280, h: 600 }, room(), {
@@ -726,7 +726,7 @@ describe("the card of a take's note (T-030)", () => {
     expect(at).toEqual({ left: 8, top: 600 - 8 - 580, side: "left", width: 176, key: "block/block" });
   });
 
-  it("goes where it covers the least when nothing is free: off the panel, never inside its own frame (T-032, B11)", () => {
+  it("goes where it covers the least when nothing is free: off the panel, never inside its own frame (B11)", () => {
     // A 700×600 window: a stat as wide as the content, its bar, and the panel over the right half.
     const small = { w: 700, h: 600 };
     const card = { w: 320, h: 228 };
@@ -744,7 +744,7 @@ describe("the card of a take's note (T-030)", () => {
     expect(inside(big, box(far))).toBe(false);
   });
 
-  it("narrows into the strip up to the panel's edge, so it keeps its side with the chat open (T-042, A2-2)", () => {
+  it("narrows into the strip up to the panel's edge, so it keeps its side with the chat open (A2-2)", () => {
     // The Save button under its bar in a short window, with the panel on the right. The card opened right of the bar.
     const short = { w: 1280, h: 620 };
     const card = { w: 320, h: 374 };
@@ -767,7 +767,7 @@ describe("the card of a take's note (T-030)", () => {
     expect(cardSpot(wide, bar, card, short, room([bar], panel), { heightAt: () => 418 }).side).toBe("above");
   });
 
-  it("tries the rows past another ask's frame before it narrows over the sidebar (T-042, A2-6)", () => {
+  it("tries the rows past another ask's frame before it narrows over the sidebar (A2-6)", () => {
     // The heading of ask A under its bar; the lead paragraph of ask B right under it, with B's queue tag.
     const a = { left: 264, top: 120, width: 271, height: 41 };
     const bar = { left: 264, top: 72, width: 228, height: 40 };
@@ -784,7 +784,7 @@ describe("the card of a take's note (T-030)", () => {
     expect(cardSpot(a, bar, card, { w: 1280, h: 860 }, room([bar, tag], null, [b]))).toEqual(at);
   });
 
-  it("keeps off the dock (T-044, A3-7)", () => {
+  it("keeps off the dock (A3-7)", () => {
     const wide = { w: 1280, h: 860 };
     const frame = { left: 700, top: 700, width: 160, height: 90 };
     const bar = { left: 700, top: 652, width: 228, height: 40 };
@@ -799,7 +799,7 @@ describe("the card of a take's note (T-030)", () => {
     expect(hit({ ...at, width: 320, height: 184 }, dock)).toBe(false);
   });
 
-  it("covers a bar only when every spot covers one (T-044, B14)", () => {
+  it("covers a bar only when every spot covers one (B14)", () => {
     // 390 × 844 with the chat open: the panel takes the middle, the bar sits above the button.
     const phone = { w: 390, h: 844 };
     const frame = { left: 33, top: 742, width: 152, height: 46 };
@@ -814,7 +814,7 @@ describe("the card of a take's note (T-030)", () => {
   });
 });
 
-describe("the place that the card of a take's note keeps (T-042)", () => {
+describe("the place that the card of a take's note keeps", () => {
   const frame = { left: 600, top: 400, width: 160, height: 90 };
   const right: CardSpot = { left: 772, top: 352, side: "right", key: "block/block" };
   const left: CardSpot = { left: 268, top: 352, side: "left", key: "block/block" };
@@ -871,7 +871,7 @@ describe("the place that the card of a take's note keeps (T-042)", () => {
     const settled = nextCardMemory(first, right, now(40)).mem;
     expect(settled.at).toBe(right);
     expect(keptSpot(settled, now(100))).toBe(right);
-    // Later, a change of the element's size keeps the spot, as before (T-032).
+    // Later, a change of the element's size keeps the spot, as before.
     expect(keptSpot(settled, now(CARD_SETTLE + 100, false, wide))).toBe(right);
   });
 });

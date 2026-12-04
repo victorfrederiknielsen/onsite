@@ -1,4 +1,4 @@
-// The logo while a run works, in a real Chrome (T-039). A sampler in the
+// The logo while a run works, in a real Chrome. A sampler in the
 // page reads the dock logo's four brackets on every animation frame, as
 // Chrome computes their dash offsets. While a run works, the brackets move
 // round the square by the chosen rule, and the logo stays the same element
@@ -261,7 +261,7 @@ describe.skipIf(!chrome)("the logo while a run works (real Chrome, fake agent)",
     expect(errors).toEqual([]);
   });
 
-  it("shows the pulse after a switch to Pulse during a run only once the brackets sit on their corners (T-049)", async () => {
+  it("shows the pulse after a switch to Pulse during a run only once the brackets sit on their corners", async () => {
     // Relay keeps a bracket moving most of the time, so the switch comes while one runs.
     await setting("set:Working animation:relay");
     await startSampling();
@@ -297,7 +297,7 @@ describe.skipIf(!chrome)("the logo while a run works (real Chrome, fake agent)",
     await setting("set:Working animation:hops");
     const pulsing = all.filter((s) => s.pulse !== "");
     expect(pulsing.length).toBeGreaterThan(10);
-    // Before T-049 the dot pulsed for about 18 frames while the brackets still ran to their corners.
+    // Before the fix, the dot pulsed for about 18 frames while the brackets still ran to their corners.
     expect(pulsing.filter((s) => !formed(s))).toEqual([]);
     expect(errors).toEqual([]);
   });

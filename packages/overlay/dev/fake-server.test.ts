@@ -28,7 +28,7 @@ describe("FakeOnsite", () => {
     expect(sent.some((s) => s.event === "onsite:flash")).toBe(true);
     expect(fake.state.entries.at(-1)?.takes).toEqual([1, 2]);
   });
-  it("shows one take per ask, as the core does (T-019)", async () => {
+  it("shows one take per ask, as the core does", async () => {
     const { fake } = make();
     const a = await fake.routes["POST ask"]({ message: "a", context });
     const b = await fake.routes["POST ask"]({ message: "b", context });

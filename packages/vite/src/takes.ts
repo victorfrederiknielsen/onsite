@@ -1,8 +1,8 @@
 // The shown takes. A take is a set of file overlays that the core holds in
 // its log; no take file is ever on disk. Each run shows one of its takes
-// or the original (T-019). The plugin serves the shown takes' version of
+// or the original. The plugin serves the shown takes' version of
 // each file they overlay, so a switch is an HMR update of those modules
-// only, not a page reload. Ported from Loupe (T-195).
+// only, not a page reload.
 
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 
@@ -38,7 +38,7 @@ export function toFiles(
 
 /**
  * Holds what the app shows: the IDs of the shown takes, one per run at
- * most (T-019), and the files they serve together, by absolute path.
+ * most, and the files they serve together, by absolute path.
  */
 export class Shown {
   ids: string[] = [];

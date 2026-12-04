@@ -1,4 +1,4 @@
-// Starts Claude Code for each run from a small helper process (T-050).
+// Starts Claude Code for each run from a small helper process.
 //
 // A big dev server can hold over 10,000 open files: a type checker's watch
 // mode, such as vite-plugin-checker, keeps one open for each source file.

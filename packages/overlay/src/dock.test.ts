@@ -99,7 +99,7 @@ describe("the dock's anchors", () => {
     expect(panel("top-center").left).toBe((v.w - PANEL_W) / 2);
   });
 
-  it("gives the panel one height, or the room the anchor leaves when that is less (T-035)", () => {
+  it("gives the panel one height, or the room the anchor leaves when that is less", () => {
     for (const a of ANCHORS) {
       expect(panelHeight(a, { w: 1280, h: 860 }), a).toBe(PANEL_H);
       // A short window: the panel fills the room beside the dock and stays inside the viewport.
@@ -110,7 +110,7 @@ describe("the dock's anchors", () => {
     }
   });
 
-  it("puts the menu over the open panel, under the ⋯ button and inside the panel (T-035)", () => {
+  it("puts the menu over the open panel, under the ⋯ button and inside the panel", () => {
     const panel = { left: 856, top: 216, width: 400, height: 560 };
     // The ⋯ button sits in the header, before the close button.
     const button = { left: 1174, top: 227, width: 32, height: 32 };
@@ -181,7 +181,7 @@ describe("the panel keeps off the person's targets", () => {
   });
 });
 
-describe("the toast's pill (T-037)", () => {
+describe("the toast's pill", () => {
   const v = { w: 1280, h: 800 };
   /** The dock's end that the pill keeps: the right edge for a pill that grows left, the left edge otherwise. */
   const end = (b: PillBox) => (b.side === "left" ? b.left + b.width : b.left);
@@ -262,7 +262,7 @@ describe("the toast's pill (T-037)", () => {
   });
 });
 
-describe("the toast's pill keeps off other parts (T-045)", () => {
+describe("the toast's pill keeps off other parts", () => {
   const v = { w: 1280, h: 800 };
 
   it("can grow either way from a centre dock, and one way from a dock at the side", () => {

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The menu on the Onsite button (T-013), against the fake server.
+// The menu on the Onsite button, against the fake server.
 import type { Prefs, ThreadState, WsEventName, WsEvents } from "@onsite/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../src/client.ts";
@@ -22,7 +22,7 @@ const PAGE = `
 let o: Overlay | null = null;
 let fake: FakeOnsite;
 let hot: FakeHot;
-/** How long the fake server takes to answer an export, so a test can act while Export waits (T-043). */
+/** How long the fake server takes to answer an export, so a test can act while Export waits. */
 let exportWait = 0;
 
 async function mount(prefs?: Partial<Prefs>, initial?: ThreadState) {
@@ -110,11 +110,11 @@ describe("the menu on the Onsite button", () => {
     await openMenu();
     item("Export")!.click();
     expect(menu().hidden).toBe(true);
-    // The prompt loads first, so the Export view opens at its final height (T-031).
+    // The prompt loads first, so the Export view opens at its final height.
     await until(() => o!.open);
     expect(o!.tab).toBe("export");
     expect($("[data-panel] .prompt")?.textContent).not.toBe("Building the prompt…");
-    // The panel's header has a ⋯ too. The menu opens over the panel, and the panel stays open (T-035).
+    // The panel's header has a ⋯ too. The menu opens over the panel, and the panel stays open.
     const panel = $("[data-panel]");
     $("[data-panel] [data-menu-button]")!.click();
     expect(menu().hidden).toBe(false);
@@ -128,7 +128,7 @@ describe("the menu on the Onsite button", () => {
     expect($("[data-panel]")).toBe(panel);
   });
 
-  it("drops Export when the person presses Escape, a key or clicks while its prompt loads (T-043)", async () => {
+  it("drops Export when the person presses Escape, a key or clicks while its prompt loads", async () => {
     await mount();
     exportWait = 120;
     o!.setOpen(true);
@@ -163,7 +163,7 @@ describe("the menu on the Onsite button", () => {
     await sleep(400);
   });
 
-  it("opens over the open panel; Escape closes only the menu, and closing the panel closes the menu (T-035)", async () => {
+  it("opens over the open panel; Escape closes only the menu, and closing the panel closes the menu", async () => {
     await mount();
     o!.setOpen(true);
     const more = $("[data-panel] [data-menu-button]")!;
@@ -189,7 +189,7 @@ describe("the menu on the Onsite button", () => {
     expect(menu().style.bottom).toBe(`${24 + 48 + 8}px`);
   });
 
-  it("counts the changes on its Changes item, where the panel's tab counted them (T-029)", async () => {
+  it("counts the changes on its Changes item, where the panel's tab counted them", async () => {
     await mount();
     await openMenu();
     await sleep(20);
@@ -375,7 +375,7 @@ describe("the menu on the Onsite button", () => {
     expect($('[data-menu] [data-mkey="set:dock:top-left"]')?.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("saves the design base, Off by default, and says what it does (T-027)", async () => {
+  it("saves the design base, Off by default, and says what it does", async () => {
     await mount();
     await openMenu();
     await section("Settings");
@@ -462,7 +462,7 @@ describe("the menu on the Onsite button", () => {
   });
 });
 
-describe("Working animation and Motion (T-039)", () => {
+describe("Working animation and Motion", () => {
   /** A state with one run that works. */
   const working = (): ThreadState => {
     const s = emptyState();
@@ -517,7 +517,7 @@ describe("Working animation and Motion (T-039)", () => {
     expect(o!.logo.moving).toBe(true);
     $('[data-menu] [data-mkey="set:Working animation:pulse"]')!.click();
     await until(() => fake.prefs.working === "pulse");
-    // The relay finishes its move and stops: then the dot pulses with CSS, and no frame is scheduled (T-049).
+    // The relay finishes its move and stops: then the dot pulses with CSS, and no frame is scheduled.
     await until(() => !o!.logo.moving, 3000);
     await until(() => pulses());
     // The other prefs stay.
@@ -586,7 +586,7 @@ describe("Working animation and Motion (T-039)", () => {
   });
 });
 
-describe("Show the original everywhere (T-023)", () => {
+describe("Show the original everywhere", () => {
   const at = "2026-11-28T10:00:00Z";
   /** Two asks, each with an open take that shows; ask 1 has a second take. Ask 2's take shows last. */
   const twoAsks = (): ThreadState => {

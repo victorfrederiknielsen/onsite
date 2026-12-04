@@ -80,7 +80,7 @@ export interface HotLike {
  * In source mode, Vite serves this file through its pipeline and gives it
  * a hot context of the page's own client. The import below would load a
  * second client there (Vite adds `?import` to it), with its own WebSocket,
- * whose `vite:afterUpdate` comes before the app's update (T-033, D9).
+ * whose `vite:afterUpdate` comes before the app's update (D9).
  */
 export async function viteHot(owner: string = OVERLAY_PATH): Promise<HotLike | null> {
   if (import.meta.hot) return import.meta.hot;

@@ -1,5 +1,5 @@
 // Page space that holds nothing and parts that the viewport's edge holds
-// (T-040, ADR 0014), in a real Chrome with the fake agent:
+//, in a real Chrome with the fake agent:
 // - B2-1: a page that collapses by a CSS transition, with nothing drawn,
 //   gets shorter as it would without Onsite.
 // - B2-3, A2-3: a bar, a card and the quick chat held at the viewport's

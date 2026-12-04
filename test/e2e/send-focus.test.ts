@@ -1,5 +1,5 @@
 // After Send, one more key press never stops the run, in a real Chrome
-// (T-038). Before, a render kept the focused Send button and made it Stop,
+//. Before, a render kept the focused Send button and made it Stop,
 // so one more Enter or Space stopped the run. Now Send, Queue and Stop are
 // three nodes: the focus goes from Send to Queue, and a queued ask that
 // starts keeps it there. The fake agent waits at a gate, so the run still

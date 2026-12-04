@@ -7,7 +7,7 @@
 // scroll size, with the flash on and with the Alt view on, to those after
 // the overlay's host is removed. A second test checks that the hold-Alt
 // labels of three groups that start in one card never overlap each other
-// or the elements they name (T-010).
+// or the elements they name.
 
 import type { FlashEvent } from "@onsite/core";
 import type { Browser } from "playwright-core";
@@ -103,14 +103,14 @@ describe.skipIf(!chrome)("the overlay and the app's layout (real Chrome)", () =>
     expect(await page.evaluate(() => (window as unknown as { __changed: string[] }).__changed)).toEqual([]);
   });
 
-  it("keeps the hold-Alt labels of three groups that start in one card apart and off their elements (T-010)", async () => {
+  it("keeps the hold-Alt labels of three groups that start in one card apart and off their elements", async () => {
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
     await watchPage(page);
     await page.goto(`${app.url}/#/projects`);
     await page.waitForSelector(".cards .budget-amounts");
     await page.locator(HOST).waitFor({ state: "attached" });
 
-    // Three groups of takes, as in the T-005 run: two on the budget block, one on its amounts.
+    // Three groups of takes, as in a real run: two on the budget block, one on its amounts.
     // Each stamp marks that element in every card, so each group starts in the first card.
     const stamp = (sel: string) => page.locator(sel).first().getAttribute("data-onsite-src");
     const budget = await stamp(".cards .budget");

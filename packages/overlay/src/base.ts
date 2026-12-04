@@ -1,5 +1,5 @@
-// The take that a new ask builds on (T-022). The core picks by the same
-// rule when an ask names no base (core.ts, submit; ADR 0007).
+// The take that a new ask builds on. The core picks by the same
+// rule when an ask names no base (core.ts, submit).
 
 import type { TakeId, TakeView, ThreadState } from "@onsite/core";
 import { fileOf, takeName } from "./words.ts";
@@ -21,12 +21,12 @@ export interface Base {
  *
  * 1. The shown take that serves the selected elements' files. A file's take
  *    is the newest shown take that holds it; an older take that holds it
- *    too is covered and serves nothing (T-019). With takes of more than one
+ *    too is covered and serves nothing. With takes of more than one
  *    ask, the newest wins.
  * 2. When no shown take holds those files: the take shown last.
  *
  * An ask that waits in the queue builds only on a take of a finished run
- * (T-021): not of the working run, nor of an ask that waits. When only
+ *: not of the working run, nor of an ask that waits. When only
  * such takes serve the selection, it starts from the disk: undefined.
  */
 export function pickBase(
@@ -55,7 +55,7 @@ export function pickBase(
 }
 
 /**
- * The composer's words for the base (T-022). When the selected elements
+ * The composer's words for the base. When the selected elements
  * show takes of more than one ask, the words always name the ask, and say
  * when the base is the newer ask's take:
  *

@@ -77,7 +77,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
   const byMessage: Record<string, Script> = {};
   let take1 = "";
 
-  /** The transform that the test holds now: it read a file's old code and waits for `release` (T-036). */
+  /** The transform that the test holds now: it read a file's old code and waits for `release`. */
   let held: { file: string; started: () => void; release: Promise<void> } | null = null;
   /** A plugin that holds the next transform of one file, after the plugins before it. */
   const holder = {
@@ -311,7 +311,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     expect(readdirSync(join(root, "src")).filter((f) => f.includes(".onsite-tmp-"))).toEqual([]);
   });
 
-  it("sends the files of an undo, and of a keep, in one update each (T-011)", async () => {
+  it("sends the files of an undo, and of a keep, in one update each", async () => {
     const take2 = core.state().takes.find((t) => t.state === "kept")!.id;
     const keep = core.state().entries.findLast((e) => e.kind === "keep")!.id;
     // The kept take wrote four files: the card, the style, the app and the new note.
@@ -481,7 +481,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     expect(await code("/src/styles.css")).not.toContain("blue");
   });
 
-  it("serves the takes of two asks at once, and switches one ask with an update of its files only (T-019)", async () => {
+  it("serves the takes of two asks at once, and switches one ask with an update of its files only", async () => {
     // Ask A works; ask B waits in the queue, so it starts from the disk.
     byMessage.A = {
       steps: [
@@ -559,7 +559,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     expect(code).not.toMatch(/core\/src\/index\.ts/);
   });
 
-  it("moves an option of the shown take by HMR, with no flash and no agent call (T-030)", async () => {
+  it("moves an option of the shown take by HMR, with no flash and no agent call", async () => {
     byMessage.Option = {
       steps: [
         {
@@ -609,7 +609,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
   // value that it reads then. A move that lands during that fetch waits for
   // it: the fetched code then imports itself at its own update's URL, not
   // at the next one's, and the next update brings the newest value.
-  it("sends an option's next update after the page fetched the last one (T-036)", async () => {
+  it("sends an option's next update after the page fetched the last one", async () => {
     const take = core.state().takes.find((t) => t.options?.some((o) => o.id === "fade"))!.id;
     const url = "/src/Other.tsx";
     const fade = (n: number) => new RegExp(`opacity: 0?\\.${n}\\b`);
@@ -648,7 +648,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     expect(await code(url)).toMatch(fade(2));
   });
 
-  it("sends a switch's update after the page fetched its files' last update (T-036)", async () => {
+  it("sends a switch's update after the page fetched its files' last update", async () => {
     byMessage.Pair = {
       steps: [
         { tool: "src_edit", input: { path: "src/Card.tsx", old: "By hand", new: "By hand, paired" } },
@@ -683,7 +683,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
   // Vite sends this update on its own, at once: the plugin only adds the
   // take's other files. A fetch that read the take's code and ends after it
   // must not stay in Vite's cache.
-  it("serves the original of every file when a file changes on disk during a fetch (T-036)", async () => {
+  it("serves the original of every file when a file changes on disk during a fetch", async () => {
     byMessage.Disk = {
       steps: [
         { tool: "src_edit", input: { path: "src/Card.tsx", old: "By hand", new: "By hand, on disk" } },

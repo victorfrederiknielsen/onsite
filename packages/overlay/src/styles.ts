@@ -80,7 +80,7 @@ export const MOTION = {
   press: 80,
   /** The dock and the panel glide into a new anchor. */
   snap: 240,
-  /** The thread glides down to an ask that the person sent (T-043). */
+  /** The thread glides down to an ask that the person sent. */
   glide: 240,
   /** The dock's tooltip fades and lifts in. */
   tip: 140,
@@ -88,11 +88,11 @@ export const MOTION = {
   stillFlash: 900,
   /** The dashed border of a working frame moves one dash in this long. */
   ants: 900,
-  /** A take's tag on the bar pulses once when the take becomes ready (T-028). */
+  /** A take's tag on the bar pulses once when the take becomes ready. */
   ready: 900,
   /** The ⌥ hover box glides and resizes to the next element. */
   hover: 200,
-  /** The dock stretches into the toast's pill (T-037), and the pill grows or shrinks to new words. */
+  /** The dock stretches into the toast's pill, and the pill grows or shrinks to new words. */
   pillGrow: 260,
   /** The pill's words fade in this long, this long after the pill starts to grow. */
   pillWords: 200,
@@ -189,7 +189,7 @@ button { font: inherit; color: inherit; }
 .dockmore:hover { background: var(--os-surface); }
 .dockmore:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
 
-/* The toast's pill (T-037, pill.ts): it grows out of the dock and lies under it, so the dock's logo is at its end.
+/* The toast's pill (pill.ts): it grows out of the dock and lies under it, so the dock's logo is at its end.
    The code sets its place, width and height. The words sit beside the dock, at a width the code sets, and the pill
    clips them while it grows. */
 .dockpill { position: fixed; overflow: hidden; border-radius: 24px; border: 1px solid var(--os-line); background: var(--os-panel);
@@ -215,7 +215,7 @@ button { font: inherit; color: inherit; }
   box-shadow: var(--os-shadow); color: var(--os-ink); overflow: hidden; pointer-events: auto; }
 .smenu.opening { animation: os-pop ${MOTION.panel}ms ${EASE}; }
 .mover[data-row="top"] ~ .smenu.opening { animation-name: os-drop; }
-/* Over the open panel, the menu drops from the ⋯ button in the panel's header (T-035). */
+/* Over the open panel, the menu drops from the ⋯ button in the panel's header. */
 .smenu[data-over].opening { animation-name: os-drop; }
 .mbrand { display: flex; align-items: center; gap: 7px; padding: 12px 14px 6px; font: 700 13px/1 ${SANS}; letter-spacing: -.01em; }
 .mbrand .mhint { margin-left: auto; font-weight: 500; }
@@ -303,15 +303,15 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .mover[data-row="top"] .panel.opening { animation-name: os-drop; }
 .head { display: flex; align-items: center; gap: 6px; padding: 10px 6px 10px 10px; border-bottom: 1px solid var(--os-line); min-width: 0;
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
-/* The grip is the header's empty space (T-029): it fills the row between the icons. */
+/* The grip is the header's empty space: it fills the row between the icons. */
 .grip { align-self: stretch; min-width: 24px; padding: 0; border: 0; border-radius: 6px;
   background: transparent; cursor: grab; flex: 1 1 auto; touch-action: none; }
-/* The panel has one height (overlay.ts, place): the body takes the room that the other rows leave, and scrolls (T-035). */
+/* The panel has one height (overlay.ts, place): the body takes the room that the other rows leave, and scrolls. */
 .panel > * { flex: 0 0 auto; }
 .panel > .body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 14px; }
 .panel > .body > * { flex: 0 0 auto; }
 /* The body's padding is the least it can shrink to. In a short window it gives up most of it, so Changes and Export
-   with the take bar leave the composer room (T-049). */
+   with the take bar leave the composer room. */
 @media (max-height: 400px) { .panel > .body { padding-block: 4px; } }
 /* A short thread sits at the bottom, by the composer. So when a run ends and its steps fold, the reply stays where it was. */
 .panel > .body > .thread { margin-top: auto; }
@@ -319,7 +319,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .empty { display: flex; flex-direction: column; gap: 10px; padding: 18px 6px; color: var(--os-muted); font-size: 13px; line-height: 20px; }
 .empty p { margin: 0; }
 .empty .lead { color: var(--os-ink); font-weight: 600; }
-/* With no ask yet, the words sit in the middle of the body, so the tall panel does not read as blank (T-043). */
+/* With no ask yet, the words sit in the middle of the body, so the tall panel does not read as blank. */
 .panel > .body > .empty { margin: auto 0; align-self: center; max-width: 300px; text-align: center; }
 .muted { color: var(--os-muted); }
 .note { margin: 0; font-size: 13px; line-height: 20px; color: var(--os-muted); }
@@ -347,7 +347,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .status .square { width: 10px; height: 10px; border-radius: 2px; background: var(--os-muted); }
 .system { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--os-muted); }
 .system.error { color: var(--os-del); }
-/* The caret takes no room on its line, so no line wraps for it and none moves when it goes (T-049). */
+/* The caret takes no room on its line, so no line wraps for it and none moves when it goes. */
 .caret { display: inline-block; width: 7px; height: 14px; margin: 0 -9px 0 2px; vertical-align: -2px; background: var(--os-accent);
   animation: os-blink 1s steps(1) infinite; }
 .spin { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--os-line); border-top-color: var(--os-accent);
@@ -392,7 +392,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   color: var(--os-ink); font: 11.5px/17px ${MONO}; white-space: pre-wrap; overflow-wrap: anywhere; }
 .buttons { display: flex; gap: 8px; }
 .buttons .grow { flex-grow: 1; }
-/* Export is as tall as the body, and the prompt shrinks to the room that is left, so the buttons stay in view (T-043). */
+/* Export is as tall as the body, and the prompt shrinks to the room that is left, so the buttons stay in view. */
 .panel > .body > .view.export { flex: 1 1 0; min-height: 0; }
 .view.export > * { flex: 0 0 auto; }
 .view.export > .prompt { flex: 0 1 auto; min-height: 56px; max-height: none; }
@@ -414,12 +414,12 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .seg button.stale { opacity: .5; }
 .seg button.stale[aria-pressed="true"] { opacity: .7; }
 .seg.dim button[aria-pressed="true"] { background: transparent; box-shadow: inset 0 0 0 1px var(--os-line); color: var(--os-ink); }
-/* A newer ask's shown take holds a file of this take (T-019). */
+/* A newer ask's shown take holds a file of this take. */
 .covered { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 180px; padding: 0 4px; font-size: 11.5px;
   font-weight: 500; color: var(--os-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
 .covered svg { flex: 0 0 auto; }
-/* The quiet panel (T-029): the header's icons, the row over Changes and Export, and the take bar's tags,
-   which take the look of T-028's bar on the frame: square tags, [O] before a thin divider, plain ✕ and ✓ */
+/* The quiet panel: the header's icons, the row over Changes and Export, and the take bar's tags,
+   which take the look of the frame's bar: square tags, [O] before a thin divider, plain ✕ and ✓ */
 .head .ib[aria-pressed="true"] { color: var(--os-accent-text); }
 .vhead { display: flex; align-items: center; gap: 4px; padding: 6px 14px 6px 6px; border-bottom: 1px solid var(--os-line); }
 .vhead h2 { margin: 0; font: 600 13px/1 ${SANS}; color: var(--os-ink); }
@@ -434,7 +434,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .ptag.orig { border-radius: 50%; }
 .ptag.orig[aria-pressed="true"] { background: var(--os-mark-tint); border-color: var(--os-mark); color: var(--os-mark); }
 .ptag.stale { opacity: .5; }
-/* T-028's states on the panel's tags: waiting, being written with a corner spinner, and off. */
+/* The frame bar's states on the panel's tags: waiting, being written with a corner spinner, and off. */
 .ptag { position: relative; }
 .ptag.wait { color: var(--os-muted); border-style: dashed; cursor: default; }
 .ptag.writing { color: var(--os-mark); border-color: var(--os-mark); cursor: default; }
@@ -448,7 +448,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .psep { flex: 0 0 auto; width: 1px; height: 16px; background: var(--os-line); }
 .takebar .ib { width: 30px; height: 30px; }
 
-/* The composer (T-025), version A "Pill": a round box with the text and icon buttons. The buttons show only the icon, with no
+/* The composer, version A "Pill": a round box with the text and icon buttons. The buttons show only the icon, with no
    fill in any state. One outline (four 1 px drop shadows) wraps the box and the quick chat's tab as one shape. In the panel the
    chips sit inside the box. In the quick chat (quick.ts), two or more elements or a chosen comment ride on a tab that docks to
    the element's frame; its corners curve inward into the box. */
@@ -541,24 +541,24 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 [data-toast] > .toast.plain { padding-right: 16px; }
 .toast .btn { min-height: 30px; color: var(--os-accent-text); }
 
-/* The overlay's scroll areas keep the wheel: at their end, the page behind them does not scroll (T-034). On an axis
-   where an area has nothing to scroll, its own style lets the wheel through to the page (wheel.ts, T-040). */
+/* The overlay's scroll areas keep the wheel: at their end, the page behind them does not scroll. On an axis
+   where an area has nothing to scroll, its own style lets the wheel through to the page (wheel.ts). */
 ${SCROLL_AREAS} { overscroll-behavior: contain; }
 
-/* Page space (space.ts, ADR 0014): a clip box at the document's top-left corner, the size of the document, so the
+/* Page space (space.ts): a clip box at the document's top-left corner, the size of the document, so the
    window scroll moves what is in it on the compositor. In it, an origin box the size of the viewport, at the
    viewport's place: the drawings in it keep viewport pixels. A drawing of an element that stays put is fixed. */
 .pagespace { position: absolute; left: 0; top: 0; z-index: 0; overflow: clip; pointer-events: none; }
 .pagespace > [data-origin] { position: absolute; }
 .pagespace > [data-origin] > * { position: absolute; }
-/* A lane copies a sticky container of the app (space.ts, T-040): the browser sticks its sticky box in the same frame. */
+/* A lane copies a sticky container of the app (space.ts): the browser sticks its sticky box in the same frame. */
 .lane > .stick { position: sticky; }
 .stick > [data-origin], .stick > [data-origin] > * { position: absolute; }
 
 /* The page layer: everything drawn over the app */
 .page { pointer-events: none; }
 /* A drawing that hides while its element is out of view or being replaced keeps its box and goes invisible.
-   Shown again, it does not play its entrance again (T-031). */
+   Shown again, it does not play its entrance again. */
 .page > [hidden] { visibility: hidden; }
 .page > .box[hidden], .page > .menu[hidden] { display: block !important; }
 .page > .cpin[hidden], .page > .altlabel[hidden], .page > .frametag[hidden], .page > .framefold[hidden],
@@ -568,7 +568,7 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .hover { background: var(--os-mark-tint); box-shadow: inset 0 0 0 2px var(--os-mark); }
 /* Moving to the next element, the hover box glides there and resizes. Only then: a scroll moves it at once. */
 .hover.glide { transition: left ${MOTION.hover}ms ${EASE}, top ${MOTION.hover}ms ${EASE}, width ${MOTION.hover}ms ${EASE}, height ${MOTION.hover}ms ${EASE}; }
-/* While the page scrolls, it jumps: a glide would trail behind the page (T-034). */
+/* While the page scrolls, it jumps: a glide would trail behind the page. */
 .page.scrolling .hover.glide { transition: none; }
 .tag { position: absolute; left: 0; bottom: calc(100% + 6px); padding: 6px 8px; border-radius: 5px; background: var(--os-panel);
   border: 1px solid var(--os-mark); color: var(--os-ink); font: 500 11px/1 ${MONO}; white-space: nowrap;
@@ -603,7 +603,7 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
     linear-gradient(0deg, var(--os-mark) 60%, transparent 0) 100% 0 / 1.5px 10px repeat-y;
   animation: os-ants ${MOTION.ants}ms linear infinite; }
 .frame.done { box-shadow: inset 0 0 0 1.5px var(--os-mark); }
-/* An ask that waits in the queue (T-016): a still, faint dashed border, and a tag with × to cancel. */
+/* An ask that waits in the queue: a still, faint dashed border, and a tag with × to cancel. */
 .frame.queued { border: 1.5px dashed color-mix(in srgb, var(--os-mark) 55%, transparent); }
 .framequeue { position: fixed; display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 2px 0 8px; border-radius: 5px;
   border: 1px solid var(--os-mark); background: var(--os-panel); color: var(--os-ink); font: 600 11px/1 ${MONO}; white-space: nowrap;
@@ -625,7 +625,7 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
   border: 1px solid var(--os-mark); background: var(--os-panel); color: var(--os-ink); font: 600 11px/1 ${MONO}; cursor: pointer;
   pointer-events: auto; white-space: nowrap; box-shadow: var(--os-shadow-sm); animation: os-in ${MOTION.alt}ms ${EASE}; }
 .framefold:hover { background: var(--os-surface); }
-/* The bar of a run (T-028): [O] | [1] [2] [3] ✕ ✓, the same from the ask to the end. Only the states change. */
+/* The bar of a run: [O] | [1] [2] [3] ✕ ✓, the same from the ask to the end. Only the states change. */
 .framebar { position: fixed; display: flex; flex-direction: column; align-items: stretch; padding: 5px; border-radius: 10px;
   background: var(--os-panel); border: 1px solid var(--os-line); box-shadow: var(--os-shadow-md); pointer-events: auto;
   white-space: nowrap; animation: os-in ${MOTION.step}ms ${EASE}; }
@@ -676,10 +676,10 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .framebar .btn { min-height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12.5px; }
 .framebar[aria-busy="true"], .framebar[aria-busy="true"] button { cursor: progress; }
 .framebar:focus-visible, .framefold:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
-/* The note icon on the bar (T-030): muted, and orange while the card shows. */
+/* The note icon on the bar: muted, and orange while the card shows. */
 .fib.note { color: var(--os-muted); }
 .fib.note[aria-pressed="true"] { color: var(--os-mark); }
-/* The card of a take's note (T-030): outside the frame, next to the bar. 320 px wide, 14 px text; it scrolls inside
+/* The card of a take's note: outside the frame, next to the bar. 320 px wide, 14 px text; it scrolls inside
    when it is taller than the viewport allows. */
 .tcard { position: fixed; z-index: 1; display: flex; flex-direction: column; width: 320px; max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px); border-radius: 12px; background: var(--os-panel); border: 1px solid var(--os-line);
@@ -755,7 +755,7 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
  * The still fallbacks of reduced motion. They sit in their own style
  * element after `css`, and the overlay turns them on while reducedMotion()
  * is true: the person chose Reduced in Settings, or chose System and the
- * system asks for less motion (T-039). They win over `css` by their place
+ * system asks for less motion. They win over `css` by their place
  * after it, as the media query did before.
  */
 export const reducedCss = `
@@ -766,24 +766,24 @@ export const reducedCss = `
   /* No fade, but the menu button still stays a moment so the pointer can reach it. */
   .dockmore { transition: visibility 0s linear 400ms; }
   .swap { display: none; }
-  /* While a run works, the logo's dot pulses with a soft ring that fades in and out and does not grow (T-039). */
+  /* While a run works, the logo's dot pulses with a soft ring that fades in and out and does not grow. */
   .dotpulse { animation: os-dotfade 2s ${EASE} infinite; }
   .flash { animation: os-still ${MOTION.stillFlash}ms steps(1) forwards; }
   .spin { animation-duration: 2s; }
   .btn, .tab, .seg button, .dock, .panel { transition: none; }
   .snapping { transition: none !important; }
   .btn:active, .dock:hover, .dock:active { transform: none; }
-  /* The composer (T-025) */
+  /* The composer */
   .quick.opening, .quick[data-side="above"].opening, .ib.takes.bump .tbadge, .icontip { animation: none; }
   .ib { transition: none; }
   .ib:active { transform: none; }
-  /* The bar of a run (T-028) */
+  /* The bar of a run */
   .ftag, .fib { transition: none; }
   .ftag.pulse { animation: none; }
-  /* The card of a take's note (T-030) */
+  /* The card of a take's note */
   .tcard { animation: none; }
-  /* The hover box while the page scrolls (T-034) */
+  /* The hover box while the page scrolls */
   .page.scrolling .hover.glide { transition: none; }
-  /* The toast's pill (T-037) fades in and out at its width (pill.ts). The dock keeps no transition while it shows. */
+  /* The toast's pill fades in and out at its width (pill.ts). The dock keeps no transition while it shows. */
   .mover[data-pill] > .dock, .mover[data-pill] > .dockmore { transition: none; }
 `;

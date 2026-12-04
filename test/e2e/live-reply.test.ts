@@ -1,4 +1,4 @@
-// The live reply and the panel's small edges, in a real Chrome (T-049). The
+// The live reply and the panel's small edges, in a real Chrome. The
 // reply streams in the final reply's paragraphs and list lines, so the end
 // of the run moves no line. A wheel scroll during the glide to a new ask
 // stops the glide. An ask from a preset or from a take's card glides into
@@ -145,7 +145,7 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
       await sleep(300);
       expect(await o(".panel [data-live]").count()).toBe(0);
       const after = await Promise.all(needles.map((n) => lineTop(n)));
-      // Before T-049 the Markdown reply was up to 103 px taller: paragraph 1 moved 103 px up at the bottom.
+      // Before the fix, the Markdown reply was up to 103 px taller: paragraph 1 moved 103 px up at the bottom.
       for (const [i, y] of after.entries()) expect(Math.abs(y! - before[i]!), needles[i]).toBeLessThan(8);
     }
   });
@@ -199,7 +199,7 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
     // After the first wheel tick, the thread only goes up: the glide no longer pulls it down.
     const later = tops.filter(([t]) => t > wheel + 1).map(([, top]) => top);
     const downs = later.slice(1).filter((top, i) => top > later[i]! + 1);
-    // Before T-049 the thread shook: 5 reversals of 45 to 120 px, and it ended 120 px from its bottom.
+    // Before the fix, the thread shook: 5 reversals of 45 to 120 px, and it ended 120 px from its bottom.
     expect(downs).toEqual([]);
     expect(end.gap).toBeGreaterThan(300);
   });
@@ -223,7 +223,7 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
     await o(`[data-menu] [data-mkey='${key}']`).click();
     await gate("preset");
     await sleep(600);
-    // Before T-049 the preset's ask stayed far below the body (y 2357).
+    // Before the fix, the preset's ask stayed far below the body (y 2357).
     expect(await askInView()).toBe(true);
     expect((await scroll()).gap).toBeLessThanOrEqual(1);
     app.agent.open("preset");
@@ -263,7 +263,7 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
     await o(".tcard [data-card-refine]").press("Enter");
     await gate("card");
     await sleep(600);
-    // Before T-049 the card's ask stayed below the body.
+    // Before the fix, the card's ask stayed below the body.
     expect(await askInView()).toBe(true);
     expect((await scroll()).gap).toBeLessThanOrEqual(1);
     app.agent.open("card");
@@ -274,7 +274,7 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
     await o("[data-panel] textarea").focus();
     await page.keyboard.press("Escape");
     await expect.poll(() => o("[data-panel]").count()).toBe(0);
-    // Before T-049 the focus fell to the page, and Enter did nothing.
+    // Before the fix, the focus fell to the page, and Enter did nothing.
     const dock = await page.evaluate(
       (h) => (document.querySelector(h)!.shadowRoot!.activeElement as HTMLElement | null)?.hasAttribute("data-dock"),
       HOST,
@@ -298,7 +298,7 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
     const composer = await box(".panel .composer");
     await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 1280, height: 860 });
-    // Before T-049 the composer's bottom 13 px were cut off.
+    // Before the fix, the composer's bottom 13 px were cut off.
     expect(composer.y + composer.height).toBeLessThanOrEqual(panel.y + panel.height);
     expect(errors).toEqual([]);
   });

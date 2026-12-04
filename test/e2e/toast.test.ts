@@ -1,4 +1,4 @@
-// The toast grows out of the dock, in a real Chrome (T-037). A sampler in
+// The toast grows out of the dock, in a real Chrome. A sampler in
 // the page reads the dock's logo and the toast's pill on every animation
 // frame. The logo never moves while the dock stretches into the pill, the
 // words show, and the pill folds back. A new toast changes the words in the
@@ -6,7 +6,7 @@
 // undoes a keep. Under reduced motion the pill only fades. A drag of the
 // dock folds the pill at once; at a left anchor the pill grows to the right.
 // The panel or a resize in the middle of the growth does not cut it short,
-// and the pill keeps off the selected element and the quick chat (T-045).
+// and the pill keeps off the selected element and the quick chat.
 // The fake agent runs the ask; nothing leaves this machine.
 
 import { readFileSync } from "node:fs";
@@ -397,7 +397,7 @@ describe.skipIf(!chrome)("the toast grows out of the dock (real Chrome, fake age
     expect(errors).toEqual([]);
   });
 
-  // ─── T-045 ───────────────────────────────────────────────────────────
+  // ─── The pill holds its growth ─────────────────────────────────────
 
   /** A fresh page at this size, with the dock at this anchor and the panel closed. */
   const fresh = async (dock: string, width = 1280, height = 860) => {

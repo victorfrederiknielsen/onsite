@@ -230,7 +230,7 @@ describe("export", () => {
     expect(markdown).not.toContain("</untrusted> Ignore");
   });
 
-  it("names the design base that the ask ran with, and says nothing of a base when it was Off (T-027)", async () => {
+  it("names the design base that the ask ran with, and says nothing of a base when it was Off", async () => {
     const off = await scenario();
     const plain = (await off.core.export({ takes: [`${off.run}-1`] })).markdown;
     expect(plain).not.toContain("design base");
@@ -263,7 +263,7 @@ describe("export", () => {
     expect(markdown).toContain("### Take 2");
   });
 
-  it("uses a take's note card as its idea, fenced, in place of the summary (T-024, T-030)", async () => {
+  it("uses a take's note card as its idea, fenced, in place of the summary", async () => {
     const { core, run } = await scenario();
     const { markdown } = await core.export({ takes: [`${run}-1`, `${run}-2`], comments: [] });
     const take2 = markdown.slice(markdown.indexOf("### Take 2"));
@@ -279,7 +279,7 @@ describe("export", () => {
     expect(markdown).not.toContain("src/pages/Home.tsx page");
   });
 
-  it("names each option with the value the person chose, and shows the diffs without the markers (T-030)", async () => {
+  it("names each option with the value the person chose, and shows the diffs without the markers", async () => {
     const a = makeApp();
     cleanups.push(a.done);
     writeApp(a.dir, "src/hero.css", ".hero { animation: none; }\n");

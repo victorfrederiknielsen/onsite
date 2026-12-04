@@ -1,4 +1,4 @@
-// Placement with the panel open (T-042) in a real Chrome, with the fake
+// Placement with the panel open in a real Chrome, with the fake
 // agent. The card of a take's note keeps its side when the chat is open
 // and the element grows, keeps its top when a slider lets go, does not
 // switch sides back and forth while the page scrolls past the panel, keeps

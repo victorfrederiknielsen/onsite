@@ -90,7 +90,7 @@ describe("where the quick chat sits", () => {
     expect(quickSpot({ left: -40, top: 100, width: 80, height: 40 }, size, v).left).toBe(QUICK_EDGE);
   });
 
-  it("keeps off the card of a take's note when a side has room for that (T-042, B2-6)", () => {
+  it("keeps off the card of a take's note when a side has room for that (B2-6)", () => {
     const wide = { w: 1280, h: 860 };
     const frame = { left: 516, top: 396, width: 168, height: 98 };
     const quick = { w: 360, h: 44 };
@@ -109,7 +109,7 @@ describe("where the quick chat sits", () => {
     expect(quickSpot(frame, quick, wide, { card: all }).side).toBe("below");
   });
 
-  describe("with the bars and the card placed first (T-044)", () => {
+  describe("with the bars and the card placed first", () => {
     const wide = { w: 1280, h: 860 };
     const quick = { w: 360, h: 44 };
     // A block near the viewport's bottom, its bar above it, lined up with its left edge.

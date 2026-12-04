@@ -60,7 +60,7 @@ describe("counts and lines", () => {
     });
   });
 
-  it("finds the lines that a write changed, as Loupe does", () => {
+  it("finds the lines that a write changed", () => {
     expect(changedLines("a\nb\nc\n", "a\nB\nc\n")).toEqual({ from: 2, to: 2 });
     expect(changedLines("a\nb\nc\n", "a\nc\n")).toEqual({ from: 2, to: 1 });
     expect(changedLines("", "x\ny\n")).toEqual({ from: 1, to: 2 });

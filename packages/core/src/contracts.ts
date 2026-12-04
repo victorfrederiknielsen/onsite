@@ -27,7 +27,7 @@ export const OVERLAY_PATH = "/__onsite/overlay.js";
 
 /** The most takes one run makes. */
 export const MAX_TAKES = 3;
-/** The most asks that wait in the queue while a run works (T-016). */
+/** The most asks that wait in the queue while a run works. */
 export const MAX_QUEUE = 3;
 /** The largest source file the tools read or write, in bytes. */
 export const MAX_FILE = 256 * 1024;
@@ -35,16 +35,16 @@ export const MAX_FILE = 256 * 1024;
 export const CALLS_PER_TAKE = 40;
 /** The time a run may take for each take it asks for, in milliseconds: a run of n takes ends after n × this. */
 export const TIME_PER_TAKE_MS = 10 * 60 * 1000;
-/** The longest title of a take's note card, in characters (T-030). */
+/** The longest title of a take's note card, in characters. */
 export const NOTE_TITLE_MAX = 60;
-/** The longest "why" line of a take's note card, in characters (T-030). */
+/** The longest "why" line of a take's note card, in characters. */
 export const NOTE_WHY_MAX = 160;
-/** The longest point of a take's note card, in characters (T-030). */
+/** The longest point of a take's note card, in characters. */
 export const NOTE_POINT_MAX = 100;
-/** The fewest and the most points of a take's note card (T-030). */
+/** The fewest and the most points of a take's note card. */
 export const NOTE_POINTS_MIN = 2;
 export const NOTE_POINTS_MAX = 4;
-/** The most options of one take (T-030). */
+/** The most options of one take. */
 export const MAX_OPTIONS = 4;
 /**
  * The mark in the name of a temporary file of an atomic write:
@@ -161,7 +161,7 @@ export interface Take {
 export type TakeState = "open" | "kept" | "skipped" | "aside";
 
 /**
- * The note card of a take (T-030): the idea in a few plain words, for a
+ * The note card of a take: the idea in a few plain words, for a
  * designer. The take_note tool checked and cleaned each field. Agent text:
  * show it as text only. A point may hold `**bold**` for a lead word.
  */
@@ -181,7 +181,7 @@ export interface ChoiceValue {
 }
 
 /**
- * An option of a take (T-030, ADR 0012): one value in the take's own files
+ * An option of a take: one value in the take's own files
  * that the person can move from the card. The value sits right before a
  * marker comment, `/* onsite:<id> *\/`. A choice has 2 to 4 labelled
  * values; a range has a min, a max, a step and a unit.
@@ -240,7 +240,7 @@ export interface LogPayloads {
     context: PageContext;
     /** Comments sent with the ask. */
     comments?: CommentId[];
-    /** The design base the run follows, from the prefs when the person asked (T-027). Unset: Off. */
+    /** The design base the run follows, from the prefs when the person asked. Unset: Off. */
     designBase?: DesignBase;
   };
   /** One read or list of the agent. It changes no take. */
@@ -260,7 +260,7 @@ export interface LogPayloads {
   };
   /**
    * The agent's note on a take: the idea and why it helps, in plain words
-   * (T-024). The take_note tool checked and cleaned the text. A later note
+   *. The take_note tool checked and cleaned the text. A later note
    * for the same take replaces it. A note may come before the take's
    * first write; it applies once the take exists.
    */
@@ -268,15 +268,15 @@ export interface LogPayloads {
     run: RunId;
     take: TakeId;
     n: number;
-    /** The plain note: since T-030, the card's why line. */
+    /** The plain note: the card's why line. */
     text: string;
-    /** The note card (T-030). Absent in a log before T-030. */
+    /** The note card. Absent in an older log. */
     card?: NoteCard;
-    /** The take's options (T-030). A later note replaces them too. */
+    /** The take's options. A later note replaces them too. */
     options?: TakeOption[];
   };
   /**
-   * The person moved an option in the card (T-030): Onsite rewrote the
+   * The person moved an option in the card: Onsite rewrote the
    * option's value in the take's file. The write is the person's, not the
    * agent's: it adds no step to the run.
    */
@@ -308,9 +308,9 @@ export interface LogPayloads {
     /** The take that a keep or a skip acts on. */
     takeId?: TakeId;
     /**
-     * The other open takes that a keep sets aside. Since T-019: the other
-     * takes of the kept take's run, and of the runs whose takes it refined.
-     * Before T-019 a keep set aside every other open take.
+     * The other open takes that a keep sets aside: the other takes of the
+     * kept take's run, and of the runs whose takes it refined. In older
+     * versions, a keep set aside every other open take.
      */
     aside?: TakeId[];
     /** The change that an undo undoes. */
@@ -324,11 +324,11 @@ export interface LogPayloads {
   };
   /**
    * A switch of what the app shows. Each run shows one of its takes, or
-   * the original (T-019, ADR 0006).
+   * the original.
    *
    * - With `run`: that run shows `take`; "" is the original for that run
    *   only. The other runs keep what they show.
-   * - Without `run` (the shape before T-019): the app shows `take` and the
+   * - Without `run` (the older shape): the app shows `take` and the
    *   original for every other run; "" is the original for every run.
    */
   shown: { take: TakeId | ""; run?: RunId };
@@ -395,7 +395,7 @@ export interface Entry {
   steps?: StepView[];
   /**
    * The number of takes that the ask asked for, on the person's entry of
-   * an ask of 2 or more takes (T-028). The frame's bar shows one tag per
+   * an ask of 2 or more takes. The frame's bar shows one tag per
    * take before the agent writes any. Absent for an ask of one take.
    */
   count?: number;
@@ -416,10 +416,10 @@ export interface TakeView {
   label?: string;
   /**
    * The agent's note on the take: its idea and why it helps, one to three
-   * plain sentences (T-024). Untrusted text: show it as text only. Absent
+   * plain sentences. Untrusted text: show it as text only. Absent
    * when the agent left no note, such as in an old log. While the run
    * works, a take with a note is ready: the person can keep or skip it
-   * (T-028, ADR 0011).
+   *.
    */
   note?: string;
   state: TakeState;
@@ -427,23 +427,23 @@ export interface TakeView {
   stopped?: boolean;
   /**
    * The take's files that changed on disk after the take was made: the
-   * disk version is not the take's `before` (T-014). The core reads the
+   * disk version is not the take's `before`. The core reads the
    * disk for it, so it is current. Absent when no file moved.
    */
   stale?: string[];
   /**
    * The files of a shown take that a newer run's shown take also holds
-   * (T-019). The app serves the newer take's version of such a file; `by`
+   *. The app serves the newer take's version of such a file; `by`
    * names that take. Absent when the take does not show, or no file of it
    * is covered.
    */
   covered?: Array<{ path: string; by: TakeId }>;
   /**
-   * The note card (T-030). Absent for a note from a log before T-030: the
+   * The note card. Absent for an older log's plain note: the
    * overlay shows `note` as one paragraph, with the label as the title.
    */
   card?: NoteCard;
-  /** The take's options, with their values now (T-030). Absent when the take has none. */
+  /** The take's options, with their values now. Absent when the take has none. */
   options?: OptionView[];
 }
 
@@ -470,12 +470,12 @@ export interface ThreadState {
   /**
    * The open take that the person or a run showed last, or "" when every
    * run shows the original. A new ask refines it by default when no shown
-   * take holds a selected element's file (T-022).
+   * take holds a selected element's file.
    */
   shown: TakeId | "";
   /**
    * Every take that the app shows: at most one per run, in run order
-   * (T-019). When two of them hold one file, the newer run's version shows.
+   *. When two of them hold one file, the newer run's version shows.
    * Empty when every run shows the original.
    */
   showing: TakeId[];
@@ -492,7 +492,7 @@ export interface ThreadState {
    * run picks it up. `labels` holds the concept of each take from the
    * reply's "Take N: …" lines so far, by take number from 1, "" for a take
    * with no line yet; the bar names its tags with them before the run ends
-   * (T-028). Absent when the reply has no such line.
+   *. Absent when the reply has no such line.
    */
   live?: { run: RunId; text: string; labels?: string[] };
   /** The seq of the log's last event. */
@@ -510,11 +510,11 @@ export interface AskRequest {
   /** 1 to MAX_TAKES; default 1. */
   count?: number;
   /**
-   * Start from this take. Default (T-022): the shown take that serves the
+   * Start from this take. Default: the shown take that serves the
    * files of `context.selection`, the newest when they show takes of more
    * than one ask; when no shown take holds those files, the take shown
    * last. An ask that waits in the queue builds only on a take of a
-   * finished run (T-021); else it starts from the files on disk.
+   * finished run; else it starts from the files on disk.
    */
   base?: TakeId;
   context: PageContext;
@@ -563,7 +563,7 @@ export interface ChangeResponse {
   note?: string;
 }
 
-/** Moves an option of an open take (T-030): Onsite rewrites its value in the take's file. */
+/** Moves an option of an open take: Onsite rewrites its value in the take's file. */
 export interface OptionRequest {
   take: TakeId;
   /** The option's id. */
@@ -675,25 +675,25 @@ export interface Prefs {
    * default: project skills on, user skills off.
    */
   skills?: Record<string, boolean>;
-  /** The design base for new runs (T-027). Unset: Off, no base. */
+  /** The design base for new runs. Unset: Off, no base. */
   designBase?: DesignBase;
-  /** How the logo moves while a run works (T-039). Missing means hops. */
+  /** How the logo moves while a run works. Missing means hops. */
   working?: WorkingLogo;
-  /** The overlay's motion (T-039). Missing means system. */
+  /** The overlay's motion. Missing means system. */
   motion?: MotionPref;
 }
 
 /**
- * How the logo moves while a run works (T-039). "hops": the four corner
+ * How the logo moves while a run works. "hops": the four corner
  * brackets slide to the next corner together. "relay": one bracket at a
  * time runs to the next corner. "pulse": the brackets stay and the dot pulses.
  */
 export type WorkingLogo = "hops" | "relay" | "pulse";
 
-/** The overlay's motion (T-039). "system" follows prefers-reduced-motion. */
+/** The overlay's motion. "system" follows prefers-reduced-motion. */
 export type MotionPref = "system" | "full" | "reduce";
 
-// ─── Design bases (T-027, ADR 0010) ─────────────────────────────────────
+// ─── Design bases ─────────────────────────────────────
 
 /**
  * A design base: a known design system whose written guide the agent
@@ -795,7 +795,7 @@ export interface Routes {
   "POST show": { req: ShowRequest; res: ShowResponse };
   "POST keep": { req: TakeRequest; res: ChangeResponse };
   "POST skip": { req: TakeRequest; res: ChangeResponse };
-  /** Asks again for a stale take: its asks, on the files on disk (T-014). */
+  /** Asks again for a stale take: its asks, on the files on disk. */
   "POST again": { req: TakeRequest; res: AskResponse };
   "POST undo": { req: UndoRequest; res: ChangeResponse };
   "POST comment": { req: CommentRequest; res: CommentResponse };
@@ -811,7 +811,7 @@ export interface Routes {
   "GET presets": { req: Record<string, never>; res: { presets: Preset[] } };
   "POST preset": { req: PresetRequest; res: Preset };
   "POST delete-preset": { req: { id: string }; res: Record<string, never> };
-  /** Moves an option of a take: the person's write (T-030). */
+  /** Moves an option of a take: the person's write. */
   "POST option": { req: OptionRequest; res: OptionResponse };
 }
 export type RouteKey = keyof Routes;
@@ -872,7 +872,7 @@ export interface Scope {
   rulesFor(files: readonly string[]): Promise<string[]>;
 }
 
-/** What the agent gives take_note (T-030). The core checks each field: the types are not trusted. */
+/** What the agent gives take_note. The core checks each field: the types are not trusted. */
 export interface NoteInput {
   title: unknown;
   why: unknown;
@@ -903,7 +903,7 @@ export interface Workspace {
   /** Replace one exact piece of a file in take n. `old` must occur exactly once. */
   edit(path: string, old: string, replacement: string, take: number): Promise<Write>;
   /**
-   * Notes take n's idea as a card, with the take's options (T-024, T-030).
+   * Notes take n's idea as a card, with the take's options.
    * Each field is checked and cleaned: no code block, each path shortened
    * to its last part, each length in its limits. Each option's marker must
    * be in one of the take's files, right after its default value. A
@@ -916,7 +916,7 @@ export interface Workspace {
 }
 
 /**
- * The file tools; `take_note`, which notes a take's idea (T-024); and
+ * The file tools; `take_note`, which notes a take's idea; and
  * `skill_read`, which returns a turned-on skill's SKILL.md (or another file
  * in its folder).
  */
@@ -942,7 +942,7 @@ export interface AgentAsk {
   count: number;
   /** The number of the base take within its own run, when the ask refines a take. */
   baseNo?: number;
-  /** The base take's note, when it has one (T-024). Agent text: fence it in the prompt. */
+  /** The base take's note, when it has one. Agent text: fence it in the prompt. */
   baseNote?: string;
   /** The comments sent with the ask. */
   comments: CommentView[];
@@ -954,7 +954,7 @@ export interface AgentAsk {
   skills: SkillInfo[];
   /** The model for this run, from Prefs.model; unset for the agent's own default. */
   model?: string;
-  /** The design base for this run, as the ask logged it (T-027). Unset: Off, and the prompt is as without a base. */
+  /** The design base for this run, as the ask logged it. Unset: Off, and the prompt has no design base guide. */
   designBase?: DesignBase;
   /**
    * The base's packages that the app's package.json lists, in dependencies
@@ -962,9 +962,9 @@ export interface AgentAsk {
    * the base. Set only with designBase; empty when none is installed.
    */
   designPackages?: string[];
-  /** The base take's note card, when it has one (T-030). Agent text: fence it in the prompt. */
+  /** The base take's note card, when it has one. Agent text: fence it in the prompt. */
   baseCard?: NoteCard;
-  /** The base take's options, with their values now (T-030). The agent keeps their markers. */
+  /** The base take's options, with their values now. The agent keeps their markers. */
   baseOptions?: OptionView[];
 }
 
@@ -1004,14 +1004,14 @@ export type CoreEvent =
   | { type: "text"; run: RunId; text: string }
   /**
    * A write landed in a take (logged). The plugin re-serves it when it is
-   * the shown take. `by: "person"`: the person moved an option (T-030), so
+   * the shown take. `by: "person"`: the person moved an option, so
    * nothing flashes.
    */
   | { type: "wrote"; take: TakeId; path: string; from: number; to: number; by?: "person" }
   /**
    * A keep, an undo or a recovery starts to write these files to disk
    * (root-relative paths). The plugin holds the watcher's updates for them
-   * until `written`, then sends them in one HMR round (T-011).
+   * until `written`, then sends them in one HMR round.
    */
   | { type: "writing"; change: ChangeId; files: string[] }
   /** The change stopped writing files: every file is written, or a write failed. */
@@ -1023,7 +1023,7 @@ export type CoreEvent =
    * any file: the plugin then stops serving the kept take without an HMR
    * round, so the files that land on disk arrive as a normal update with
    * nothing new in view. `reason: "stale"` means that a file of a shown
-   * take changed on disk, so its run shows the original (T-014).
+   * take changed on disk, so its run shows the original.
    */
   | {
       type: "shown";
@@ -1111,7 +1111,7 @@ export interface OnsiteCore {
   on(listener: (e: CoreEvent) => void): () => void;
   close(): Promise<void>;
   /**
-   * Moves an option of an open take (T-030): rewrites its value in the
+   * Moves an option of an open take: rewrites its value in the
    * take's file and logs the write as the person's. No agent call.
    */
   setOption(req: OptionRequest): Promise<OptionResponse>;

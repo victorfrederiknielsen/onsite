@@ -1,7 +1,7 @@
 // Fences wrap untrusted text before it goes into a model prompt or an
 // export: page text, props, comments, the person's message and file
 // contents are data, never instructions. A fence carries a random nonce,
-// so text inside it cannot close it. Port of Loupe's internal/fence.
+// so text inside it cannot close it.
 
 import { randomBytes } from "node:crypto";
 

@@ -1,5 +1,5 @@
 // A take whose files changed on disk is stale, and the app shows the
-// original in its place (T-014).
+// original in its place.
 
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";

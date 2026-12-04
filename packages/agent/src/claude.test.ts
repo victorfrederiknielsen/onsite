@@ -146,7 +146,7 @@ describe("createClaudeAgent", () => {
     expect(seen.closed).toBe(true);
   });
 
-  it("stores the final answer once, not each turn's narration (T-005 run)", async () => {
+  it("stores the final answer once, not each turn's narration", async () => {
     // Two turns opened with nearly the same sentence; the live text keeps both.
     const turns = [
       "I'll improve the project budget display to make it easier to scan at a glance by enhancing the visual hierarchy and emphasis.",
@@ -442,7 +442,7 @@ describe("createClaudeAgent", () => {
     ).rejects.toThrow("tools that Onsite does not allow: mcp__onsite__skill_read");
   });
 
-  it("allows take_note from createTools, serves it with its schema, and still refuses every other tool (T-024)", async () => {
+  it("allows take_note from createTools, serves it with its schema, and still refuses every other tool", async () => {
     const notes: unknown[][] = [];
     const ws: Workspace = {
       run: "r1",
@@ -626,7 +626,7 @@ describe("createClaudeAgent", () => {
   });
 });
 
-describe("a run whose Claude Code process cannot start (T-050)", () => {
+describe("a run whose Claude Code process cannot start", () => {
   it("says what to do when the SDK cannot spawn it, also when the query fails as it is made", async () => {
     const ebadf = () => Object.assign(new Error("spawn EBADF"), { code: "EBADF" });
     const atOnce: QueryFn = () => {

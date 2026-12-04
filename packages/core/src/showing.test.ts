@@ -1,5 +1,5 @@
 // Each ask shows one of its takes at the same time as the other asks
-// (T-019, ADR 0006).
+//.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -55,7 +55,7 @@ const write = (p: string, content: string, take?: number) => ({
 
 /**
  * Two asks on different elements: the second waits in the queue while the
- * first works, so it starts from the disk (T-016). Each run's script is
+ * first works, so it starts from the disk. Each run's script is
  * picked by its message. Both runs show their take 1 when they end.
  */
 async function twoRuns(scripts: Record<string, Script>, countA = 1) {
@@ -274,7 +274,7 @@ describe("two asks", () => {
   });
 });
 
-describe("a new ask while two asks show a take each (T-022)", () => {
+describe("a new ask while two asks show a take each", () => {
   const at = (...files: string[]) => pageContext({ selection: files.map((f) => ({ src: `${f}:1:29` })) });
   const scripts = (): Record<string, Script> => ({
     a: { steps: [{ wait: 50 }, write(CARD, cardA)] },
@@ -324,7 +324,7 @@ describe("a new ask while two asks show a take each (T-022)", () => {
     expect(baseOf(dir, c.run)).toBe(`${b}-1`);
   });
 
-  it("lets a queued ask build only on a finished run's take that serves the selection (T-021)", async () => {
+  it("lets a queued ask build only on a finished run's take that serves the selection", async () => {
     const dir = app();
     const run: Record<string, Script> = {
       a: { steps: [write(CARD, cardA)] },

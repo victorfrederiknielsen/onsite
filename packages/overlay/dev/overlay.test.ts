@@ -45,11 +45,11 @@ function mount(initial?: ThreadState, pace = 2, opts: { toastMs?: number } = {})
 const $ = (sel: string) => o!.shadow.querySelector<HTMLElement>(sel);
 const $$ = (sel: string) => [...o!.shadow.querySelectorAll<HTMLElement>(sel)];
 const button = (text: string) => $$("button").find((b) => b.textContent?.trim() === text);
-/** True when a composer button cannot act now. It is aria-disabled, so it keeps the focus and its tooltip (T-025). */
+/** True when a composer button cannot act now. It is aria-disabled, so it keeps the focus and its tooltip. */
 const off = (sel: string) => $(sel)?.getAttribute("aria-disabled") === "true";
-/** A composer icon button's name: its aria-label (T-025). */
+/** A composer icon button's name: its aria-label. */
 const named = (sel: string) => $(sel)?.getAttribute("aria-label");
-/** The second line of a composer button's tooltip: what it acts on, or why it cannot act now (T-025). */
+/** The second line of a composer button's tooltip: what it acts on, or why it cannot act now. */
 const more = (sel: string) => $(sel)?.dataset.tipMore ?? "";
 
 beforeEach(() => {
@@ -68,7 +68,7 @@ describe("the overlay", () => {
     mount();
     expect(document.querySelectorAll("onsite-overlay")).toHaveLength(1);
     expect(o!.host.parentElement).toBe(document.documentElement);
-    // Absolute, not fixed: the page layer in it scrolls with the page (T-034).
+    // Absolute, not fixed: the page layer in it scrolls with the page.
     expect(o!.host.style.position).toBe("absolute");
     expect(o!.host.shadowRoot).not.toBeNull();
     expect($("[data-dock]")?.getAttribute("aria-label")).toContain("Open Onsite");
@@ -158,7 +158,7 @@ describe("the overlay", () => {
     await until(() => $("[data-live]")?.textContent === "Half a reply");
   });
 
-  it("streams the reply in the final reply's paragraphs and lines, and keeps it one element when the run ends (T-049)", async () => {
+  it("streams the reply in the final reply's paragraphs and lines, and keeps it one element when the run ends", async () => {
     const s = emptyState();
     s.entries = [{ id: "r9", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Hi", steps: [] }];
     s.running = "r9";
@@ -273,7 +273,7 @@ describe("the overlay", () => {
     expect(o!.open).toBe(false);
   });
 
-  it("has no Comment mode: no button in the header, and the C key does nothing (T-018)", () => {
+  it("has no Comment mode: no button in the header, and the C key does nothing", () => {
     mount();
     o!.setOpen(true);
     expect($$("[data-head] .ib[aria-pressed]").map((b) => b.getAttribute("aria-label"))).toEqual(["Select", "Changes"]);
@@ -281,13 +281,13 @@ describe("the overlay", () => {
     expect(o!.mode).toBe("idle");
   });
 
-  it("pins the panel's text as a comment on the selected element, with the page context; the panel stays (T-018)", async () => {
+  it("pins the panel's text as a comment on the selected element, with the page context; the panel stays", async () => {
     mount();
     o!.setOpen(true);
     o!.togglePin(document.querySelector("h1")!);
     const PIN = "[data-panel] [data-pin-comment]";
     const pin = () => $(PIN) as HTMLButtonElement;
-    // An icon only, named by its aria-label and its tooltip (T-025).
+    // An icon only, named by its aria-label and its tooltip.
     expect(pin().textContent).toBe("");
     expect(named(PIN)).toBe("Pin as comment");
     expect(pin().dataset.tip).toBe("Pin as comment");
@@ -319,7 +319,7 @@ describe("the overlay", () => {
     expect($(".toast")?.textContent).toBe("Comment 1 pinned · it starts no run");
   });
 
-  it("pins on the first selected element when there are more, and says which (T-018)", async () => {
+  it("pins on the first selected element when there are more, and says which", async () => {
     mount();
     o!.setOpen(true);
     o!.togglePin(document.querySelector(`[data-onsite-src="${PAGE_STAMPS.card}"]`)!);
@@ -334,7 +334,7 @@ describe("the overlay", () => {
   const mac = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const keys = (sel: string) => $(sel)?.dataset.tipKeys;
 
-  it("has no hint line: the tooltips name the shortcuts (T-025)", () => {
+  it("has no hint line: the tooltips name the shortcuts", () => {
     mount();
     o!.setOpen(true);
     expect($(".composer .hint")).toBeNull();
@@ -350,7 +350,7 @@ describe("the overlay", () => {
     }
   });
 
-  it("shows Stop and Queue while a run works, with the shortcut in Queue's tooltip (T-018, T-025)", async () => {
+  it("shows Stop and Queue while a run works, with the shortcut in Queue's tooltip", async () => {
     const s = emptyState();
     s.entries = [{ id: "r1", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Long" }];
     s.running = "r1";
@@ -369,7 +369,7 @@ describe("the overlay", () => {
     ]);
   });
 
-  it("shows the composer's tooltip on hover and on keyboard focus, and points the button at it (T-025)", async () => {
+  it("shows the composer's tooltip on hover and on keyboard focus, and points the button at it", async () => {
     mount();
     o!.setOpen(true);
     o!.togglePin(document.querySelector("h1")!);
@@ -407,7 +407,7 @@ describe("the overlay", () => {
     expect(o!.shadow.activeElement?.hasAttribute("data-send")).toBe(true);
   });
 
-  it("steps the takes 1, 2, 3, 1 on one button with a count badge (T-025)", () => {
+  it("steps the takes 1, 2, 3, 1 on one button with a count badge", () => {
     mount();
     o!.setOpen(true);
     const takes = () => $("[data-panel] [data-takes]")!;
@@ -425,7 +425,7 @@ describe("the overlay", () => {
     expect(more("[data-takes]")).toBe("Click for 2");
   });
 
-  it("pins while a run works: a comment starts no run and never queues (T-018)", async () => {
+  it("pins while a run works: a comment starts no run and never queues", async () => {
     const s = emptyState();
     s.entries = [{ id: "r1", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Long" }];
     s.running = "r1";
@@ -455,7 +455,7 @@ describe("the overlay", () => {
   });
 });
 
-describe("the quiet panel (T-029)", () => {
+describe("the quiet panel", () => {
   const head = () => $("[data-head]")!;
 
   it("has one header row: Select, Changes, the empty space, the menu and close; no tabs, logo or scheme", async () => {
@@ -524,7 +524,7 @@ describe("the quiet panel (T-029)", () => {
     expect(o!.open).toBe(true);
     esc();
     expect(o!.open).toBe(false);
-    // The focus goes to the dock, not to the page, so Enter opens the panel again (T-049).
+    // The focus goes to the dock, not to the page, so Enter opens the panel again.
     expect(o!.shadow.activeElement).toBe($("[data-dock]"));
   });
 
@@ -702,7 +702,7 @@ describe("the dock's place", () => {
     expect(dock().style.transition).toBe("");
   });
 
-  it("opens the panel off the selection at once: the dock fades in there, with no glide across the page (T-035)", async () => {
+  it("opens the panel off the selection at once: the dock fades in there, with no glide across the page", async () => {
     fakeLayout();
     mount();
     await sleep(20);
@@ -832,7 +832,7 @@ describe("the panel keeps off the selection", () => {
   });
 });
 
-describe("the open panel keeps its header in place (T-035)", () => {
+describe("the open panel keeps its header in place", () => {
   /** The panel's place: one height, and its top and bottom edges as the overlay sets them. */
   const box = () => {
     const s = $("[data-panel]")!.style;
@@ -918,7 +918,7 @@ describe("the take bar", () => {
     expect(css).toMatch(/\.takebar \{[^}]*flex-wrap: nowrap/);
   });
 
-  it("has T-028's look: [O], a divider, square number tags, and plain ✕ and ✓ icons (T-029)", async () => {
+  it("has the take bar's look: [O], a divider, square number tags, and plain ✕ and ✓ icons", async () => {
     mount(twoAsks());
     o!.setOpen(true);
     await until(() => bar() !== null);
@@ -942,7 +942,7 @@ describe("the take bar", () => {
     expect(css).toMatch(/\.ptag\.gone \{[^}]*line-through/);
   });
 
-  it("keeps a skipped take in its place, struck through and off (T-029)", async () => {
+  it("keeps a skipped take in its place, struck through and off", async () => {
     mount(twoAsks());
     o!.setOpen(true);
     await until(() => bar() !== null);
@@ -995,7 +995,7 @@ describe("the take bar", () => {
     ]);
   });
 
-  it("moves between asks with ‹ and ›, and follows the shown take again after a switch (T-020)", async () => {
+  it("moves between asks with ‹ and ›, and follows the shown take again after a switch", async () => {
     mount(twoAsks());
     o!.setOpen(true);
     await until(() => bar() !== null);
@@ -1020,7 +1020,7 @@ describe("the take bar", () => {
     await until(() => bar()!.getAttribute("data-takebar") === "r1");
   });
 
-  it("names a comment's take with its ask when several asks have takes (T-020)", async () => {
+  it("names a comment's take with its ask when several asks have takes", async () => {
     const s = twoAsks();
     s.comments = [
       {
@@ -1232,7 +1232,7 @@ describe("a stale take", () => {
   });
 });
 
-describe("two asks that show a take each (T-019)", () => {
+describe("two asks that show a take each", () => {
   const at = "2026-11-28T10:00:00Z";
   const stat = (path: string) => ({ path, status: "changed" as const, added: 2, removed: 1 });
   /**
@@ -1347,7 +1347,7 @@ describe("two asks that show a take each (T-019)", () => {
     expect(pressed("[data-takebar] [data-original]")).toBe("false");
   });
 
-  it("hides every shown take of a group with one press of the Alt view's Original (T-023)", async () => {
+  it("hides every shown take of a group with one press of the Alt view's Original", async () => {
     mount(both());
     await until(() => o!.thread.takes.length === 3);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true }));
@@ -1374,9 +1374,9 @@ describe("two asks that show a take each (T-019)", () => {
     expect(fake.state.showing).toEqual(["r2-1"]);
   });
 
-  describe("a new ask (T-022)", () => {
+  describe("a new ask", () => {
     const el = (stamp: string) => document.querySelector<HTMLElement>(`[data-onsite-src="${stamp}"]`)!;
-    /** The words about the base, in the Send or Queue tooltip (T-025). */
+    /** The words about the base, in the Send or Queue tooltip. */
     const hint = () => more("[data-send]");
     /** Sends an ask and returns the base it named. */
     const sendBase = async () => {
@@ -1516,7 +1516,7 @@ describe("the frame of a run", () => {
     await until(() => $(".framebar .fstt")?.textContent === "Reading data.ts");
     expect($(".framebar")).toBe(bar);
     expect($$(".framebar")).toHaveLength(1);
-    // The budget leaves the page: the open bar stays at its last place, so its controls stay in reach (T-033).
+    // The budget leaves the page: the open bar stays at its last place, so its controls stay in reach.
     const place = [bar.style.left, bar.style.top];
     const parent = budget.parentElement!;
     budget.remove();
@@ -1610,7 +1610,7 @@ describe("the frame of a run", () => {
     expect($(".frametag")).toBeNull();
     expect($$(".framebar [data-take]").map((b) => b.textContent)).toEqual(["1", "2"]);
     expect($(".framebar [data-original]")?.getAttribute("aria-pressed")).toBe("false");
-    // The take's note goes on its own line of the tooltip (T-024).
+    // The take's note goes on its own line of the tooltip.
     expect(seg("Take 2")?.title).toBe(`Take 2 · a ring with the amount left\n${FAKE_NOTES[1]}`);
     // Only the selected element is framed, not the elements the takes changed (the fake server's marks).
     await sleep(100);
@@ -1624,7 +1624,7 @@ describe("the frame of a run", () => {
     $("[data-frame-skip]")!.click();
     await until(() => fake.state.takes[1]?.state === "skipped");
     await until(() => $$(".framebar [data-take]").length === 1 && !o!.busy);
-    // The skipped take keeps its place, struck through and off (T-028).
+    // The skipped take keeps its place, struck through and off.
     const kinds = $$(".framebar [data-tag]").map((b) =>
       ["ready", "gone", "chosen"].filter((c) => b.classList.contains(c)),
     );
@@ -1733,7 +1733,7 @@ describe("the frame of a run", () => {
     expect($("[data-framefold]")?.getAttribute("data-framefold")).toBe("r2");
   });
 
-  it("keeps its outline when React puts a new element in place of the framed one (T-031)", async () => {
+  it("keeps its outline when React puts a new element in place of the framed one", async () => {
     mount(done(1));
     await until(() => framed() === 1);
     const box = frames()[0]!;
@@ -1755,7 +1755,7 @@ describe("the frame of a run", () => {
     expect(frames()).toEqual([box]);
   });
 
-  it("gives way to the Alt view, and comes back without its entrance (T-031)", async () => {
+  it("gives way to the Alt view, and comes back without its entrance", async () => {
     // A box on screen, so the layer shows the bar (happy-dom has no layout).
     const el = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
     el.getBoundingClientRect = () => new DOMRect(100, 200, 180, 40);
@@ -1901,7 +1901,7 @@ describe("↑ and ↓ move the hover up and down the page", () => {
     expect(o!.hover).toBe(card());
   });
 
-  it("leaves the arrows to a text field, also with Alt held: Alt+↑ moves the caret there (T-041)", () => {
+  it("leaves the arrows to a text field, also with Alt held: Alt+↑ moves the caret there", () => {
     mount();
     const input = document.createElement("input");
     document.body.append(input);
@@ -1918,7 +1918,7 @@ describe("↑ and ↓ move the hover up and down the page", () => {
     expect(o!.hover).toBe(card());
   });
 
-  it("leaves the arrows to the quick chat's text, also with Alt held (T-041)", async () => {
+  it("leaves the arrows to the quick chat's text, also with Alt held", async () => {
     mount();
     budget().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
     await sleep(0);
@@ -1942,7 +1942,7 @@ describe("the quick chat", () => {
     el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
   const budget = () => document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
 
-  it("finds the selection again by its stamp when React replaces the element, and keeps its text (T-033)", async () => {
+  it("finds the selection again by its stamp when React replaces the element, and keeps its text", async () => {
     mount();
     const old = budget();
     altClick(old);
@@ -1968,7 +1968,7 @@ describe("the quick chat", () => {
     expect(o!.pins).toEqual([back]);
   });
 
-  describe("on a list, where many elements share a stamp (T-041)", () => {
+  describe("on a list, where many elements share a stamp", () => {
     const ROW = "src/components/CustomerRow.tsx:15:5";
     const list = (...names: string[]) => {
       const ul = document.querySelector("ul") ?? document.body.appendChild(document.createElement("ul"));
@@ -2148,7 +2148,7 @@ describe("the quick chat", () => {
     expect(o!.open).toBe(false);
     expect(o!.quick).toBe(true);
     expect($("[data-panel]")).toBeNull();
-    // One element and no comment: no tab and no chip; the label names the target (T-025).
+    // One element and no comment: no tab and no chip; the label names the target.
     expect($("[data-quick] [data-tab]")).toBeNull();
     expect($$("[data-quick] .chip")).toHaveLength(0);
     expect(o!.textarea.getAttribute("aria-label")).toBe("Message to Onsite about ProjectCard");
@@ -2188,7 +2188,7 @@ describe("the quick chat", () => {
     expect($("[data-quick]")).toBeNull();
   });
 
-  it("docks the tab to the element's frame, and sits a small gap from it with no tab (T-025)", () => {
+  it("docks the tab to the element's frame, and sits a small gap from it with no tab", () => {
     mount();
     altClick(budget());
     const card = () => $("[data-quick]")!;
@@ -2199,7 +2199,7 @@ describe("the quick chat", () => {
     expect(card().style.getPropertyValue("--tab-x")).toBe("30px");
   });
 
-  it("grows its text with the typing, up to a limit (T-025)", () => {
+  it("grows its text with the typing, up to a limit", () => {
     mount();
     altClick(budget());
     expect(o!.textarea.getAttribute("rows")).toBe("1");
@@ -2231,7 +2231,7 @@ describe("the quick chat", () => {
     o!.textarea.value = "Bigger";
     o!.textarea.dispatchEvent(new Event("input"));
     o!.setCount(2);
-    // ⌘⇧↵ in the text: the card has no button for it (T-025).
+    // ⌘⇧↵ in the text: the card has no button for it.
     o!.textarea.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Enter", metaKey: true, shiftKey: true, bubbles: true }),
     );
@@ -2261,7 +2261,7 @@ describe("the quick chat", () => {
     expect(app).toHaveBeenCalledTimes(1);
   });
 
-  it("pins its text as a comment on ⌥↵; the card closes, and neither the panel nor the Alt view opens (T-018)", async () => {
+  it("pins its text as a comment on ⌥↵; the card closes, and neither the panel nor the Alt view opens", async () => {
     mount();
     // A take, so the Alt view would have something to show.
     await fake.routes["POST ask"]({ message: "x", count: 1, context: { selection: [], page: o!.thread as never } });
@@ -2405,7 +2405,7 @@ describe("the queue", () => {
     await until(() => o!.thread.queue === undefined);
   });
 
-  it("says that a queued ask builds on the shown take of a finished run, and never on the working run's (T-021)", async () => {
+  it("says that a queued ask builds on the shown take of a finished run, and never on the working run's", async () => {
     const at = "2026-11-28T10:00:00Z";
     const s = emptyState();
     s.entries = [
@@ -2431,7 +2431,7 @@ describe("the queue", () => {
     expect(more("[data-send]")).toContain("it starts when the run before it ends");
   });
 
-  it("says in the disabled Queue's tooltip that the queue is full (T-025)", async () => {
+  it("says in the disabled Queue's tooltip that the queue is full", async () => {
     const at = "2026-11-28T10:00:00Z";
     const s = emptyState();
     s.entries = ["r1", "r2", "r3", "r4"].map((id) => ({
@@ -2453,7 +2453,7 @@ describe("the queue", () => {
   });
 });
 
-describe("updates in place (T-031)", () => {
+describe("updates in place", () => {
   const at = "2026-12-02T10:00:00Z";
   const parts = () =>
     [".panel", ".panel .body", ".panel .composer", ".panel .status .spin", ".panel .turn .ask"].map($);
@@ -2492,7 +2492,7 @@ describe("updates in place (T-031)", () => {
     expect($$(".panel .step").map((li) => li.classList.contains("in"))).toEqual([true, true]);
   });
 
-  it("keeps a toast's pill and words through a render; a new toast gives the same pill new words (T-037)", () => {
+  it("keeps a toast's pill and words through a render; a new toast gives the same pill new words", () => {
     mount();
     o!.showToast("Kept take 1");
     const pill = $("[data-dockpill]");
@@ -2539,7 +2539,7 @@ describe("updates in place (T-031)", () => {
   });
 });
 
-describe("a render never turns one button into another (T-038)", () => {
+describe("a render never turns one button into another", () => {
   const at = "2026-12-02T10:00:00Z";
   const type = (text: string) => {
     o!.textarea.value = text;
@@ -2702,7 +2702,7 @@ describe("a render never turns one button into another (T-038)", () => {
   });
 });
 
-describe("the toast grows out of the dock (T-037)", () => {
+describe("the toast grows out of the dock", () => {
   const pill = () => $("[data-dockpill]");
   const dock = () => $("[data-dock]")!;
   const marked = () => o!.mover.hasAttribute("data-pill");

@@ -1,7 +1,7 @@
 // Small DOM helpers. The overlay builds its UI with plain DOM calls. Text
 // always goes in as text nodes, never as HTML. A render builds a new tree,
 // and morph() makes the tree on the page look like it, so the nodes that
-// stay keep their focus, selection, scroll and animations (T-031).
+// stay keep their focus, selection, scroll and animations.
 
 import type { MotionPref } from "@onsite/core";
 
@@ -56,7 +56,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
-// ─── Update in place (T-031) ───────────────────────────────────────────
+// ─── Update in place ───────────────────────────────────────────
 
 /**
  * The classes that play an entrance. An element that a render keeps keeps
@@ -100,7 +100,7 @@ const CONTROL = "button, input, select, textarea, a[href], [tabindex]";
 const named = (el: Element) => `${el.tagName.toLowerCase()}${firstClass(el) ? `.${firstClass(el)}` : ""}`;
 
 /**
- * A check for tests (T-038): the sibling controls that a render can turn
+ * A check for tests: the sibling controls that a render can turn
  * into one another. Two siblings with the same tag and first class and no
  * key match each other (same). Then a render can keep the one that has
  * the focus and give it the other's job, such as Send that becomes Stop.
@@ -133,11 +133,11 @@ export function morph(old: Node, next: Node) {
   if (old.nodeType === Node.TEXT_NODE) {
     const was = old.nodeValue ?? "";
     const now = next.nodeValue ?? "";
-    // Text that only grows takes the new piece at its end: a selection in it holds (T-043).
+    // Text that only grows takes the new piece at its end: a selection in it holds.
     if (now.length > was.length && now.startsWith(was)) (old as Text).appendData(now.slice(was.length));
     else if (was !== now) {
       // Other text changes only after the start that it keeps, such as a reply that loses its last space at the
-      // run's end: a selection in that start holds (T-049).
+      // run's end: a selection in that start holds.
       let kept = 0;
       while (kept < was.length && kept < now.length && was[kept] === now[kept]) kept++;
       (old as Text).replaceData(kept, was.length - kept, now.slice(kept));
@@ -240,10 +240,10 @@ export const frame = () => new Promise<void>((ok) => requestAnimationFrame(() =>
 /** Waits ms milliseconds. */
 export const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
-/** The person's Motion setting (T-039). The overlay sets it from the prefs. */
+/** The person's Motion setting. The overlay sets it from the prefs. */
 let motion: MotionPref = "system";
 
-/** Sets the person's Motion setting: System, Full or Reduced (T-039). */
+/** Sets the person's Motion setting: System, Full or Reduced. */
 export function setMotion(m: MotionPref) {
   motion = m;
 }

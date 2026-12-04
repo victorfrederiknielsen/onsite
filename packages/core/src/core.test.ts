@@ -152,8 +152,6 @@ describe("a run", () => {
     });
     await expect(core.stop(run)).rejects.toMatchObject({ code: "not_running" });
   });
-
-  // Loupe's TestStopKeepsTheWrittenFilesInTheTake.
   it("keeps the written files in the take when the person stops the run", async () => {
     const dir = app();
     const { core, events } = await open(
@@ -355,7 +353,7 @@ describe("the queue", () => {
     await idle(core);
   });
 
-  it("lets an ask that waits build on a take of a finished run, which stays open until it starts (T-021)", async () => {
+  it("lets an ask that waits build on a take of a finished run, which stays open until it starts", async () => {
     const dir = app();
     const agent = new FakeAgent((ask) => {
       if (ask.message === "title") return { steps: [edit("src/App.tsx", "<h1>Hi</h1>", "<h1>Title</h1>")], reply: "" };
@@ -411,7 +409,7 @@ describe("the queue", () => {
 });
 
 describe("the shown take", () => {
-  it("is shown for its run when the person showed another run's take since the ask (T-019)", async () => {
+  it("is shown for its run when the person showed another run's take since the ask", async () => {
     const dir = app();
     let script: Script = { steps: [{ tool: "src_write", input: { path: "src/App.tsx", content: "one\n" } }] };
     const { core, events } = await open(dir, new FakeAgent(() => script));
@@ -564,7 +562,7 @@ describe("keep, skip and undo", () => {
     expect(u.entries.find((e) => e.id === res.change)?.undone).toBe(true);
   });
 
-  it("tells the plugin which files a keep and an undo write, before the first and after the last (T-011)", async () => {
+  it("tells the plugin which files a keep and an undo write, before the first and after the last", async () => {
     const { dir, core, run } = await twoTakes();
     const seen: string[] = [];
     core.on((e) => {
@@ -671,7 +669,6 @@ describe("keep, skip and undo", () => {
 });
 
 describe("recovery", () => {
-  // Loupe's TestACrashKeepsTheWritesAndFailsTheRun.
   it("keeps the writes of a crash after N writes, and fails the run at the next start", async () => {
     const dir = app();
     const { core } = await open(
@@ -701,8 +698,6 @@ describe("recovery", () => {
     expect(s.shown).toBe(`${run}-1`);
     await core.stop(run);
   });
-
-  // Loupe's TestRecoverFinishesAStartedKeep, plus a file changed by hand.
   it("finishes a started keep at start, and leaves a file changed by hand", async () => {
     const dir = app();
     const bigger = "export const App = () => <h1>Big</h1>;\n";
@@ -822,7 +817,7 @@ describe("comments", () => {
     });
   });
 
-  it("logs each take's note card, which survives a restart and goes, fenced, to an ask that refines the take (T-024)", async () => {
+  it("logs each take's note card, which survives a restart and goes, fenced, to an ask that refines the take", async () => {
     const dir = app();
     const card = {
       title: "A bigger title",
@@ -971,7 +966,7 @@ describe("settings: skills, model, info and presets", () => {
     expect(agent.calls[0]!.tools).not.toContain("skill_read");
   });
 
-  it("logs the design base with the ask and gives the run the base's installed packages (T-027)", async () => {
+  it("logs the design base with the ask and gives the run the base's installed packages", async () => {
     const dir = app();
     const agent = new FakeAgent({ steps: [] });
     const asked: string[] = [];
@@ -1000,7 +995,7 @@ describe("settings: skills, model, info and presets", () => {
     await idle(core);
     expect(agent.calls[1]!.ask).toMatchObject({ designBase: "radix", designPackages: [] });
 
-    // Off: the ask and the log are as before T-027.
+    // Off: the ask and the log carry no design base.
     await core.setPrefs({ designBase: null } as never);
     await core.ask({ message: "Plain", context: pageContext() });
     await idle(core);
@@ -1053,7 +1048,7 @@ describe("settings: skills, model, info and presets", () => {
   });
 });
 
-describe("takes as they land (T-028)", () => {
+describe("takes as they land", () => {
   const IDEAS = [
     "A bigger title on the page, so people see at once what the page is for.",
     "A quieter title on the page, so the cards below it get the attention first.",
@@ -1216,7 +1211,7 @@ describe("takes as they land (T-028)", () => {
   });
 });
 
-describe("options (T-030)", () => {
+describe("options", () => {
   const CSS = ".hero { animation: rise 320ms /* onsite:speed */ ease both; }\n";
   const TSX = 'export const enter = "rise" /* onsite:enter */;\n';
   const SPEED = { id: "speed", label: "Speed", kind: "range", min: 120, max: 600, step: 20, unit: "ms", default: 320 };

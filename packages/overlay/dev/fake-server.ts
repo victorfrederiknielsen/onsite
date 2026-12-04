@@ -76,14 +76,14 @@ export const PAGE_STAMPS = {
   button: "src/pages/Projects.tsx:18:9",
 };
 
-/** The note of each take of a scripted run (T-024), as take_note cleans it: short names, no paths. */
+/** The note of each take of a scripted run, as take_note cleans it: short names, no paths. */
 export const FAKE_NOTES: readonly string[] = [
   "A bar in ProjectCard fills as the budget is used, so you see at a glance how much is left before you read a number.",
   "A ring with the amount left in the middle puts the one number that matters first, and keeps the card calm.",
   "A bigger title on the Projects page makes the page easier to scan, so each card reads as part of one list.",
 ];
 
-/** The note card of each take of a scripted run (T-030): the why line is the take's plain note. */
+/** The note card of each take of a scripted run: the why line is the take's plain note. */
 export const FAKE_CARDS: readonly NoteCard[] = [
   {
     title: "A budget bar",
@@ -102,7 +102,7 @@ export const FAKE_CARDS: readonly NoteCard[] = [
   },
 ];
 
-/** The options of take 1 of a scripted run (T-030): one choice and one range. Takes 2 and 3 have none. */
+/** The options of take 1 of a scripted run: one choice and one range. Takes 2 and 3 have none. */
 export const FAKE_OPTIONS: readonly OptionView[] = [
   {
     id: "fill",
@@ -242,9 +242,9 @@ export class FakeOnsite {
   private changes: Array<{ id: string; kind: "keep" | "skip"; take: string; prev: TakeView["state"][] }> = [];
   /** The take count of each ask that waits. */
   private readonly counts = new Map<string, number>();
-  /** The take that each run shows, in the order of the switches, as the core's fold holds it (T-019). */
+  /** The take that each run shows, in the order of the switches, as the core's fold holds it. */
   private readonly shownByRun = new Map<string, string>();
-  /** The gates that hold a scripted run, and the run that waits at one (T-028). */
+  /** The gates that hold a scripted run, and the run that waits at one. */
   private readonly held = new Set<string>();
   private waiting: { gate: string; go: () => void } | null = null;
 
@@ -254,7 +254,7 @@ export class FakeOnsite {
     initial: ThreadState = emptyState(),
   ) {
     this.state = structuredClone(initial);
-    // A state from before T-019 has no showing: its shown take is the only one.
+    // A state from an older version has no showing: its shown take is the only one.
     const showing = initial.showing ?? (initial.shown ? [initial.shown] : []);
     for (const id of [...showing.filter((x) => x !== initial.shown), ...(initial.shown ? [initial.shown] : [])]) {
       this.shownByRun.set(this.runOf(id), id);
@@ -325,7 +325,7 @@ export class FakeOnsite {
     "GET state": () => structuredClone(this.state),
     "POST ask": (req: AskRequest) => {
       this.asks.push({ message: req.message, count: req.count, base: req.base });
-      // While a run works, the ask waits its turn, as in the core (T-016).
+      // While a run works, the ask waits its turn, as in the core.
       const queued = Boolean(this.state.running) || (this.state.queue?.length ?? 0) > 0;
       if (queued && (this.state.queue?.length ?? 0) >= MAX_QUEUE)
         throw refuse(409, "busy", `${MAX_QUEUE} asks wait already.`);
@@ -379,7 +379,7 @@ export class FakeOnsite {
     },
     "POST keep": (req: TakeRequest) => this.change("keep", req.take),
     "POST skip": (req: TakeRequest) => this.change("skip", req.take),
-    // A new run with the take's ask, on the code on disk, as in the core (T-014).
+    // A new run with the take's ask, on the code on disk, as in the core.
     "POST again": (req: TakeRequest) => {
       const take = this.state.takes.find((t) => t.id === req.take && t.state === "open");
       if (!take) throw refuse(409, "not_open", "That take is not open.");
@@ -570,7 +570,7 @@ export class FakeOnsite {
       this.presets.splice(i, 1);
       return {};
     },
-    // The person moved an option in a take's card (T-030): the core would rewrite the value in the take's file.
+    // The person moved an option in a take's card: the core would rewrite the value in the take's file.
     "POST option": (req: OptionRequest): OptionResponse => {
       this.moves.push({ ...req });
       const take = this.state.takes.find((t) => t.id === req.take && t.state === "open");
@@ -588,12 +588,12 @@ export class FakeOnsite {
     },
   };
 
-  /** Each option move that the overlay sent, in order (T-030). */
+  /** Each option move that the overlay sent, in order. */
   readonly moves: OptionRequest[] = [];
   /** Each ask that the overlay sent: its message, count and base, in order. */
   readonly asks: Array<Pick<AskRequest, "message" | "count" | "base">> = [];
 
-  /** True when a take is ready, by the core's rule (takeReady): noted, or its run no longer works (T-028). */
+  /** True when a take is ready, by the core's rule (takeReady): noted, or its run no longer works. */
   private ready(t: TakeView) {
     return t.of !== this.state.running || t.note !== undefined;
   }
@@ -609,7 +609,7 @@ export class FakeOnsite {
   /**
    * A keep or a skip. While the take's run works, only a ready take: a keep
    * stops the run first; a skip lets the run go on, and the run shows its
-   * next ready take, as in the core (T-028).
+   * next ready take, as in the core.
    */
   private change(kind: "keep" | "skip", takeId: string): ChangeResponse {
     const take = this.state.takes.find((t) => t.id === takeId && t.state === "open");
@@ -639,7 +639,7 @@ export class FakeOnsite {
     const id = this.id("c");
     this.changes.push({ id, kind, take: takeId, prev: this.state.takes.map((t) => t.state) });
     take.state = kind === "keep" ? "kept" : "skipped";
-    // A keep sets aside the other takes of its ask; other asks keep theirs (T-019).
+    // A keep sets aside the other takes of its ask; other asks keep theirs.
     if (kind === "keep") {
       for (const t of this.state.takes) if (t.state === "open" && t.of === take.of) t.state = "aside";
     }
@@ -655,7 +655,7 @@ export class FakeOnsite {
     const person = () => this.state.entries.find((e) => e.id === run && e.who === "person");
     const takeIds = Array.from({ length: count }, (_, i) => `${run}-${i + 1}`);
     let text = "";
-    // The take names so far, as the core reads them from the reply (T-028).
+    // The take names so far, as the core reads them from the reply.
     let labels: string[] = [];
     const say = (t: string) => {
       text += t;
@@ -670,7 +670,7 @@ export class FakeOnsite {
     const write = (n: number, path: string, from: number, to: number, stamp: string) => {
       const id = takeIds[n - 1]!;
       let take = this.state.takes.find((t) => t.id === id);
-      // The core refuses a write into a take that the person skipped (T-028).
+      // The core refuses a write into a take that the person skipped.
       if (take && take.state !== "open") return;
       if (!take) {
         take = { id, no: n, of: run, state: "open", files: [] };
@@ -687,12 +687,12 @@ export class FakeOnsite {
         this.send("onsite:flash", { take: id, path, from, to, marks: { stamps: [stamp], selectors: [] } });
       }
     };
-    // The note of each take, as the agent leaves it with take_note after the take's writes (T-024).
+    // The note of each take, as the agent leaves it with take_note after the take's writes.
     const note = (n: number) => {
       const take = this.state.takes.find((t) => t.id === takeIds[n - 1]);
       if (take?.state !== "open") return;
       take.note = FAKE_NOTES[n - 1];
-      // The note card, and take 1's options (T-030).
+      // The note card, and take 1's options.
       take.card = structuredClone(FAKE_CARDS[n - 1]!);
       if (n === 1) take.options = structuredClone([...FAKE_OPTIONS]);
       this.push();
@@ -703,7 +703,7 @@ export class FakeOnsite {
         person()?.steps?.push({ tool: "src_read", path: "src/components/ProjectCard.tsx" });
         this.push();
       },
-      // The agent names its takes before it writes them (T-028): the bar's tags take the names.
+      // The agent names its takes before it writes them: the bar's tags take the names.
       ...(count > 1 ? [name] : []),
       "after-read",
       () => say("I'll make the budget easier to read: "),
@@ -744,7 +744,7 @@ export class FakeOnsite {
   }
 
   /**
-   * Holds the scripted runs at a gate (T-028): "after-read" after the
+   * Holds the scripted runs at a gate: "after-read" after the
    * first read, "after-1" once take 1 is noted, "after-2" once take 2 is
    * noted. A run that reaches it waits until release.
    */

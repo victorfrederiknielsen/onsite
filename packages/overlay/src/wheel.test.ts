@@ -16,7 +16,7 @@ function area(cls: string, size: { sw: number; sh: number; cw: number; ch: numbe
   return el;
 }
 
-describe("the wheel over the overlay's scroll areas (T-040)", () => {
+describe("the wheel over the overlay's scroll areas", () => {
   afterEach(() => document.body.replaceChildren());
 
   it("lets the wheel through on each axis where an area has nothing to scroll", () => {

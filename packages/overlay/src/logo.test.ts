@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The logo while a run works (T-039): each rule's places over time, the
+// The logo while a run works: each rule's places over time, the
 // settle onto the corners, the loop that stops at rest, and the Motion
 // setting behind reducedMotion().
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -302,7 +302,7 @@ describe("the logo motion on the page", () => {
     expect(logo.moving).toBe(false);
   });
 
-  it("shows the pulse after a switch to Pulse only once the brackets sit on their corners (T-049)", () => {
+  it("shows the pulse after a switch to Pulse only once the brackets sit on their corners", () => {
     const root = page();
     const f = fakeClock();
     let rests = 0;

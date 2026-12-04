@@ -1,7 +1,7 @@
 // The source stamp. It adds SRC_ATTR and COMP_ATTR to each host JSX
 // element, so a click in the page finds the file, line and column that wrote
 // the element, and its component. React 19 has no _debugSource, so the stamp
-// must come from a build step. Ported from Loupe (T-194).
+// must come from a build step.
 
 import { parse } from "@babel/parser";
 import { COMP_ATTR, SRC_ATTR } from "@onsite/core";

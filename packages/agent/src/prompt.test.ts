@@ -97,7 +97,7 @@ describe("buildSystemPrompt", () => {
     expect(one).toContain("write one short sentence that says what you will do");
   });
 
-  it("asks for one note card per take after its writes, in plain words with short names (T-024, T-030)", () => {
+  it("asks for one note card per take after its writes, in plain words with short names", () => {
     expect(three).toContain("After the writes of each take, call take_note once for that take");
     expect(one).toContain("After the writes of your take, call take_note once");
     for (const p of [one, three]) {
@@ -110,7 +110,7 @@ describe("buildSystemPrompt", () => {
     }
   });
 
-  it("says when a take gets options, that most get none, and how to mark a value (T-030)", () => {
+  it("says when a take gets options, that most get none, and how to mark a value", () => {
     for (const p of [one, three]) {
       expect(p).toContain(
         "only when the request has a feel to tune, such as motion, speed, size, spacing or strength, give the take 1 to 4 options",
@@ -169,7 +169,7 @@ describe("buildSystemPrompt", () => {
     }
   });
 
-  describe("the design base (T-027)", () => {
+  describe("the design base", () => {
     it("holds the guide, what wins and the installed packages only when a base is set", () => {
       const p = buildSystemPrompt({ count: 1, designBase: "shadcn", designPackages: ["lucide-react", "react"] });
       expect(p).toContain("## Design base: shadcn/ui + Lucide");
@@ -274,7 +274,7 @@ describe("buildPrompt", () => {
     expect(opens).toBe(7);
   });
 
-  it("gives a refine the base take's card and its options with their values now, fenced, and says to keep the markers (T-030)", () => {
+  it("gives a refine the base take's card and its options with their values now, fenced, and says to keep the markers", () => {
     const refine = buildPrompt(
       {
         ...ask,

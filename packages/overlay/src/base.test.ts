@@ -26,7 +26,7 @@ const two = (over: Partial<S> = {}): S => ({
   ...over,
 });
 
-describe("the take that a new ask builds on (T-022)", () => {
+describe("the take that a new ask builds on", () => {
   it("is the shown take that serves the selected element's file, not the take shown last", () => {
     expect(pickBase(two(), [at(CARD)])).toMatchObject({ take: { id: "r1-2" }, asks: 1 });
     expect(pickBase(two(), [at(CHART)])).toMatchObject({ take: { id: "r2-1" }, asks: 1 });
@@ -56,7 +56,7 @@ describe("the take that a new ask builds on (T-022)", () => {
     expect(pickBase(s, ["src/a:b.tsx:3:5"])?.take.id).toBe("r1-1");
   });
 
-  describe("for an ask that waits in the queue (T-021)", () => {
+  describe("for an ask that waits in the queue", () => {
     // r2 works; r3 waits.
     const queued = (over: Partial<S> = {}) => two({ running: "r2", queue: ["r3"], ...over });
 

@@ -1,4 +1,4 @@
-// The open panel keeps its header in place, in a real Chrome (T-035). A
+// The open panel keeps its header in place, in a real Chrome. A
 // sampler in the page reads the panel on every animation frame. The header
 // stays put while a run streams lines into the thread, when the take bar
 // appears, when the run ends and its steps fold, and when the person opens

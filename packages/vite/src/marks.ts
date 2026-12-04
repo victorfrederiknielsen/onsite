@@ -5,7 +5,7 @@
 // their stamps. For a style sheet, it answers with the selectors of the
 // rules that meet the changed lines. For the Alt view, it moves a take's
 // changed lines into the lines of the version that the page shows (diff and
-// mapRange). Ported from Loupe (T-196).
+// mapRange).
 
 import { diffLines, type LineRange, type Marks, splitLines } from "@onsite/core";
 import { parseJsx } from "./stamp.ts";

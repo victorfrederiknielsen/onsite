@@ -1,8 +1,8 @@
 // Two asks on different elements show a take each, at the same time, in a
-// real Chrome (T-019). The second ask waits in the queue while the first
+// real Chrome. The second ask waits in the queue while the first
 // works, so each starts from the disk. Each frame's bar toggles Original
 // for its own ask. A third ask on the first ask's element builds on the
-// first ask's take (T-022). The fake agent writes the takes; nothing leaves
+// first ask's take. The fake agent writes the takes; nothing leaves
 // this machine.
 
 import { readFileSync } from "node:fs";
@@ -107,7 +107,7 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
     await h1("Add a customer");
     expect((await page.textContent("button[type=submit]"))?.trim()).toBe("Save customer");
 
-    // Both takes again, then the menu's "Show the original everywhere" hides both in one press (T-023).
+    // Both takes again, then the menu's "Show the original everywhere" hides both in one press.
     await route(page, "POST", "show", { take: second });
     await save("Create customer");
     // The overlay keeps the shown takes of its last state in the tab's storage: wait for that state.
@@ -133,7 +133,7 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
     expect(errors).toEqual([]);
   });
 
-  it("builds a new ask on the take of the selected element's ask, not on the take shown last (T-022)", async () => {
+  it("builds a new ask on the take of the selected element's ask, not on the take shown last", async () => {
     // Both asks show their take again; the second ask's take shows last.
     const [first, second] = (await state()).takes.map((t) => t.id);
     await route(page, "POST", "show", { take: second });
@@ -148,7 +148,7 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
       reply: "Done.",
     });
     await page.click("h1", { modifiers: ["Alt"] });
-    // Send's tooltip and the placeholder name the take the ask builds on (T-025).
+    // Send's tooltip and the placeholder name the take the ask builds on.
     await expect.poll(() => o("[data-quick] [data-send]").getAttribute("data-tip-more")).toBe("On Take 1 · ask 1");
     expect(await o("[data-quick] textarea").getAttribute("placeholder")).toBe("Refine take 1 · ask 1");
     await o("[data-quick] textarea").fill("Say it is new");

@@ -1,4 +1,4 @@
-// The question card (T-023): a small yes-or-no card in the overlay's own
+// The question card: a small yes-or-no card in the overlay's own
 // style, in place of the browser's confirm dialog. It asks before the
 // overlay shows a stale take. It sits next to the control that asked, or in
 // the middle of the panel when that control is in the panel. The focus

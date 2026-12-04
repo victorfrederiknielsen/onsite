@@ -36,7 +36,6 @@ const wrote = (run: string, n: number, content: string, path = "src/App.tsx", be
 });
 
 describe("fold", () => {
-  // Loupe's TestFoldTakeStates.
   it("folds take states: skip, keep, aside, undo, and the shown take only when open", () => {
     const l = new TLog().add("asked", asked("q1", 3));
     ["a", "b", "c"].forEach((s, i) => {
@@ -89,8 +88,6 @@ describe("fold", () => {
     expect(s.takes[3]).toMatchObject({ no: 1, label: "D", of: "q2" });
     expect(s.entries[s.entries.length - 1]!.takes).toEqual([1, 2]);
   });
-
-  // Loupe's TestFoldNamesTheRunningRun.
   it("names the running run, and puts steps on the person's entry", () => {
     const l = new TLog().add("asked", asked("q1"));
     l.add("step", { run: "q1", tool: "src_list", path: "src" });
@@ -105,7 +102,7 @@ describe("fold", () => {
     expect(s.entries[1]).toMatchObject({ who: "agent", text: "Stopped before any change.", stopped: true });
   });
 
-  it("names the takes of the running run from the reply so far, and puts the ask's count on its entry (T-028)", () => {
+  it("names the takes of the running run from the reply so far, and puts the ask's count on its entry", () => {
     const l = new TLog().add("asked", asked("q1", 3));
     const s = l
       .fold()
@@ -116,8 +113,6 @@ describe("fold", () => {
     // An ask of one take carries no count.
     expect(new TLog().add("asked", asked("q2")).fold().state().entries[0]!.count).toBeUndefined();
   });
-
-  // From Loupe's TestStopKeepsTheWrittenFilesInTheTake: the fold's part.
   it("marks a stopped run's take and its steps", () => {
     const l = new TLog().add("asked", asked("q1"));
     l.add("step", { run: "q1", tool: "src_read", path: "src/App.tsx" });
@@ -139,8 +134,6 @@ describe("fold", () => {
     expect(s.seq).toBe(4);
     expect(f.take("q1-1")?.take.files).toHaveLength(1);
   });
-
-  // From Loupe's TestRunStartsFromTheBaseTake: the fold's part.
   it("starts a take from its run's base take", () => {
     const one = "export const App = () => <h2>One</h2>;\n";
     const l = new TLog().add("asked", asked("q1"));
@@ -230,7 +223,7 @@ describe("fold", () => {
     expect(s.entries[2]).toMatchObject({ kind: "keep", take: 1, text: "left src/App.tsx" });
   });
 
-  it("folds each take's newest note, also a note that came before the take's first write (T-024)", () => {
+  it("folds each take's newest note, also a note that came before the take's first write", () => {
     const l = new TLog().add("asked", asked("q1", 3));
     l.add("wrote", wrote("q1", 1, "a"));
     l.add("noted", { run: "q1", take: "q1-1", n: 1, text: "First idea." });
@@ -255,7 +248,7 @@ describe("fold", () => {
     expect(l.fold().take("q1-2")?.view.note).toBe("Second idea.");
   });
 
-  it("folds a note card with options, and the person's moves of an option as no write of the agent (T-030)", () => {
+  it("folds a note card with options, and the person's moves of an option as no write of the agent", () => {
     const card = { title: "Rise in", why: "The hero rises in, so the page feels alive.", points: ["A rise", "A fade"] };
     const speed = {
       id: "speed",
@@ -289,7 +282,7 @@ describe("fold", () => {
     // A state read before stays as it was.
     expect(before.takes[0]!.options![0]!.value).toBe(320);
     // A later note replaces the card and the options; an old note has neither.
-    l.add("noted", { run: "q1", take: "q1-1", n: 1, text: "A plain note from before T-030, long enough to read." });
+    l.add("noted", { run: "q1", take: "q1-1", n: 1, text: "An older plain note, long enough to read." });
     expect(l.fold().state().takes[0]).not.toHaveProperty("card");
     expect(l.fold().state().takes[0]).not.toHaveProperty("options");
   });
@@ -302,8 +295,8 @@ describe("fold", () => {
     expect(t).not.toHaveProperty("note");
   });
 
-  it("takes the first concept line of each take, short and without Markdown (T-005 reply)", () => {
-    // The reply of the T-005 real run, with the concept lines at the top and again in the summary.
+  it("takes the first concept line of each take, short and without Markdown", () => {
+    // The reply of a real run, with the concept lines at the top and again in the summary.
     const reply = [
       "Take 1: Show remaining budget as a secondary stat below the total",
       "Take 2: Put the remaining budget first",
@@ -343,7 +336,7 @@ describe("fold", () => {
   });
 });
 
-describe("the shown takes (T-019)", () => {
+describe("the shown takes", () => {
   /** Two finished runs: q1 changes src/App.tsx and src/a.css, q2 changes src/B.tsx and src/a.css. */
   function twoRuns(): TLog {
     const l = new TLog().add("asked", asked("q1", 2));
@@ -358,7 +351,7 @@ describe("the shown takes (T-019)", () => {
     return l;
   }
 
-  it("folds a log from before T-019 to what it showed then: one take for the whole app", () => {
+  it("folds an older log to what it showed then: one take for the whole app", () => {
     // The old shape has no run: each switch shows one take, and the original for every other run.
     const l = twoRuns().add("shown", { take: "q1-1" }).add("shown", { take: "q2-1" });
     let s = l.fold().state();

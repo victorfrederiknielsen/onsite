@@ -4,8 +4,7 @@
 //
 // For each open take and file, it compares the take's file with its base:
 // the base take's version of the file, else the disk. So a take that
-// refines another take counts only its own changes (fixes the T-196 rough
-// edge "labels often say 3 takes"). It moves the changed lines into the
+// refines another take counts only its own changes. It moves the changed lines into the
 // lines of the served version and maps them to stamps or selectors.
 
 import type { AltMarks, OnsiteCore, TakeId } from "@onsite/core";
@@ -53,7 +52,7 @@ export function altMarks(o: AltInput): AltMarks {
         continue; // a file that only this take adds is not in the page
       } else if (now === content) {
         // The page shows this take's version. A shown take whose file a
-        // newer run's take covers (T-019) goes to the branch below.
+        // newer run's take covers goes to the branch below.
         code = now;
         ranges = changedIn(ref ?? "", now);
       } else if (ref === null) {

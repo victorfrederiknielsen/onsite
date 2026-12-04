@@ -1,4 +1,4 @@
-// The toast as a pill that grows out of the dock (T-037). The round dock stretches into a
+// The toast as a pill that grows out of the dock. The round dock stretches into a
 // pill with the logo at its end, and the words fade in once the pill has
 // room. When the toast goes, the words fade out and the pill folds back
 // into the dock.
@@ -19,7 +19,7 @@ const PAD = 8;
 const BORDER = 1;
 /**
  * The narrowest words, in pixels, that end with "…" to keep the pill off
- * another part (T-045): two lines of about 30 characters. Narrower, the pill
+ * another part: two lines of about 30 characters. Narrower, the pill
  * shows over the part instead. The whole text stays for screen readers.
  */
 const MIN_WORDS = 200;
@@ -138,7 +138,7 @@ export class DockPill {
    * first. Words too long for the room wrap to two lines at the widest pill,
    * and the pill grows taller. A folding pill stays as it is.
    *
-   * The pill keeps off `parts` (T-045): it stops short of them, and its
+   * The pill keeps off `parts`: it stops short of them, and its
    * words wrap. A dock at the centre grows to the side where the words show
    * best. Where no side keeps the words whole or at MIN_WORDS, the pill
    * takes its place as if the parts were not there, and shows over them.

@@ -1,5 +1,5 @@
 // Frames, bars and the selection come back when their element does, and
-// follow every layout change (T-033), in a real Chrome with the fake agent.
+// follow every layout change, in a real Chrome with the fake agent.
 
 import type { ThreadState } from "@onsite/core";
 import type { Browser, Locator, Page } from "playwright-core";
@@ -17,7 +17,7 @@ const INVOICES = "src/pages/Invoices.tsx";
 /** The second stat on the invoice list: "Overdue". */
 const STAT = "section.stats > .stat:nth-child(2)";
 
-describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome)", () => {
+describe.skipIf(!chrome)("frames and the selection come back (real Chrome)", () => {
   let app: App;
   let browser: Browser;
   let page: Page;
@@ -214,7 +214,7 @@ describe.skipIf(!chrome)("frames and the selection come back (T-033, real Chrome
       HOST,
     );
     await page.mouse.move(5, 300);
-    // Before T-033 the outline stayed at the lifted place, 2 px off, until the transition ended.
+    // Before the fix, the outline stayed at the lifted place, 2 px off, until the transition ended.
     expect(await drift).toBeLessThan(1);
     await page.keyboard.press("Escape");
     await expect.poll(() => o("[data-quick]").count()).toBe(0);

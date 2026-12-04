@@ -36,7 +36,7 @@ describe("motion", () => {
     expect(reduced).toMatch(/\.spin \{ animation-duration: 2s; \}/);
   });
 
-  it("keeps the logo's dot pulse under reduced motion, as a ring that fades and does not grow (T-039)", () => {
+  it("keeps the logo's dot pulse under reduced motion, as a ring that fades and does not grow", () => {
     expect(css).not.toContain("prefers-reduced-motion");
     expect(reduced).not.toMatch(/\.dotpulse[^{]*\{[^}]*display: none/);
     expect(reduced).toMatch(/\.dotpulse \{ animation: os-dotfade 2s /);
@@ -46,7 +46,7 @@ describe("motion", () => {
 });
 
 describe("scroll areas", () => {
-  it("keep the wheel: at their end, the page behind them does not scroll (T-034)", () => {
+  it("keep the wheel: at their end, the page behind them does not scroll", () => {
     const rule = rules(css).find(([, body]) => /overscroll-behavior:\s*contain/.test(body));
     const sels = rule?.[0].split(",").map((s) => s.trim()) ?? [];
     // The thread, the card's body, the Export prompt and the diffs.

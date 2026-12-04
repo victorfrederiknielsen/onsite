@@ -1,9 +1,9 @@
-// Quick option moves on a take's card (T-036) in a real Chrome, with the
+// Quick option moves on a take's card in a real Chrome, with the
 // fake agent. The person presses an arrow key four times on the card's
 // range with no pause, or clicks three choices in a row. Each move writes
 // the take's file and sends an HMR update, so a move can land while Vite
 // still transforms the one before. After each burst, the page must show
-// the last value within a short time. Before T-036, about one range burst
+// the last value within a short time. Before the fix,, about one range burst
 // in four left the page on an older value until the next move.
 
 import type { OptionValue } from "@onsite/core";

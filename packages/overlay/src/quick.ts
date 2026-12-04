@@ -5,7 +5,7 @@
 // share them. This file holds where the card sits; the overlay draws it.
 //
 // With two or more elements, or a chosen comment, the card carries a tab
-// with the chips (T-025). The tab docks to the element's frame: below the
+// with the chips. The tab docks to the element's frame: below the
 // element, the tab's top touches the frame's bottom edge; above it, the tab
 // sits on the card's bottom edge and touches the frame's top edge. With one
 // element and no comment there is no tab: the card sits a small gap from
@@ -52,17 +52,17 @@ export interface SpotGaps {
 /** A box that a card keeps off. `weight` is how much a covered pixel of it counts when no spot is clear (1 by default). */
 export type Obstacle = Box & { weight?: number };
 
-/** How far a card goes past the boxes in its way on one side, from its first spot there, in pixels (T-044). */
+/** How far a card goes past the boxes in its way on one side, from its first spot there, in pixels. */
 export const QUICK_REACH = 120;
 
 /**
  * How much a covered pixel counts when the quick chat has no clear spot
- * (T-044). A covered bar or tag loses its buttons, such as Keep and Skip.
+ *. A covered bar or tag loses its buttons, such as Keep and Skip.
  * A covered card of a take's note loses a few lines of text.
  */
 export const QUICK_COVER = { bar: 4, card: 1 };
 
-/** What the quick chat keeps off (T-044): every bar and tag, and the card of a take's note, as placed in this frame. */
+/** What the quick chat keeps off: every bar and tag, and the card of a take's note, as placed in this frame. */
 export interface QuickRoom {
   bars: Box[];
   card: Box | null;
@@ -80,7 +80,7 @@ const shared = (a: Box, b: Box) =>
  * Only when none fits does it go inside, at the bottom edge. It stays inside
  * the viewport. The question card (question.ts) sits by the same rule.
  *
- * It keeps off the boxes in `avoid` (T-042, T-044): it takes the first
+ * It keeps off the boxes in `avoid`: it takes the first
  * side whose spot covers none. When each side's spot covers one, it tries
  * the spots just past the boxes in the way, side by side, within
  * QUICK_REACH: above moves up, below moves down, beside moves up or down.
@@ -94,7 +94,7 @@ const shared = (a: Box, b: Box) =>
  * viewport, over the element, as a bar does (frames.ts, barSpot, B5). It
  * goes there too, or just past the bar there, when that side has room but
  * no clear spot and the edge is near. So it does not jump beside the
- * element when the element's top leaves the screen (T-044, B3-3).
+ * element when the element's top leaves the screen (B3-3).
  */
 export function spotNear(
   el: Box,
@@ -203,7 +203,7 @@ export function spotNear(
  * and inside, the tab stays on top and the card keeps a small gap.
  *
  * It keeps off every bar and tag and the card of a take's note in `room`
- * (T-042, T-044). The card goes first: the layer places it, then the
+ *. The card goes first: the layer places it, then the
  * quick chat keeps off it. When no spot is clear, the quick chat covers
  * the least, and a bar counts more than the card (QUICK_COVER). `prefer`
  * is the side it opened on (spotNear).

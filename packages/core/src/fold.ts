@@ -1,6 +1,5 @@
 // The fold: the log's events, applied in order, give the thread state and
-// the takes with their files. Port of Loupe's internal/inapp/thread.go
-// (Fold), made incremental, plus comments.
+// the takes with their files. The fold is incremental.
 
 import type {
   ChangeId,
@@ -90,7 +89,7 @@ export function parseStamp(src: string): { file: string; line: number } {
 
 /**
  * True when a take is ready: the person can look at it, keep it or skip it
- * (T-028, ADR 0011). While its run works, a take is ready once the agent
+ *. While its run works, a take is ready once the agent
  * noted it with take_note. After the run, every take with a write is
  * ready, so a missed note never hides a take. `running` is the run that
  * works now, or "".
@@ -99,7 +98,7 @@ export const takeReady = (t: Pick<TakeView, "of" | "note">, running: RunId | "")
   t.of !== running || t.note !== undefined;
 
 /**
- * Puts a note on a take's view: the plain text, and since T-030 the card
+ * Puts a note on a take's view: the plain text, and the card
  * and the options, each at its default. A later note replaces all three.
  */
 function putNote(view: TakeView, p: LogPayloads["noted"]): void {
@@ -139,7 +138,7 @@ export class Fold {
   private askedAt = new Map<RunId, number>();
   private asks = new Map<RunId, LogPayloads["asked"]>();
   private tooks = new Map<RunId, LogPayloads["took"]>();
-  /** The newest note of each take, also of a take that has no write yet (T-024). */
+  /** The newest note of each take, also of a take that has no write yet. */
   private notes = new Map<TakeId, LogPayloads["noted"]>();
   private openRuns = new Set<RunId>();
   private started = new Map<ChangeId, Changing>();
@@ -219,7 +218,7 @@ export class Fold {
 
   /**
    * A `shown` event (contracts.ts, LogPayloads). With `run`, it switches
-   * that run only. Without `run`, it is the shape before T-019: one take
+   * that run only. Without `run`, it is the older shape: one take
    * for the whole app, so every other run shows the original. Old logs
    * fold to what they showed then.
    */
@@ -291,7 +290,7 @@ export class Fold {
   }
 
   /**
-   * The person moved an option (T-030): the take's file holds the new
+   * The person moved an option: the take's file holds the new
    * value. It is no write of the agent: no step, and no write range.
    */
   private tuned(p: LogPayloads["tuned"]): void {
@@ -371,7 +370,7 @@ export class Fold {
     // After a keep, the kept take's run and the runs of the takes it sets
     // aside show the code on disk; an undo of the keep leaves it so: the
     // takes come back to the switcher, and the page shows the code as the
-    // undo left it. Other runs keep what they show (T-019).
+    // undo left it. Other runs keep what they show.
     switch (p.kind) {
       case "keep":
         this.set(p.id, p.takeId, "kept");
@@ -430,7 +429,7 @@ export class Fold {
     return "";
   }
 
-  /** The open takes that the app shows, one per run at most, in run order (T-019). */
+  /** The open takes that the app shows, one per run at most, in run order. */
   showing(): TakeId[] {
     const out: TakeId[] = [];
     for (const run of this.asks.keys()) {
@@ -579,7 +578,7 @@ export class Fold {
     };
     if (live && live.run === s.running) {
       s.live = { ...live };
-      // The take names so far, for the bar's tags while the run works (T-028).
+      // The take names so far, for the bar's tags while the run works.
       const names = labels(live.text);
       const most = Math.max(0, ...[...names.keys()].filter((n) => n <= MAX_TAKES));
       if (most > 0) s.live.labels = Array.from({ length: most }, (_, i) => names.get(i + 1) ?? "");

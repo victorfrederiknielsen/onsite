@@ -21,10 +21,10 @@ import { OnsiteError } from "./errors.ts";
 
 const SCHEMES: readonly SchemePref[] = ["auto", "dark", "light"];
 
-/** How the logo can move while a run works (T-039). */
+/** How the logo can move while a run works. */
 export const WORKING_LOGOS: readonly WorkingLogo[] = ["hops", "relay", "pulse"];
 
-/** The overlay's motion choices (T-039). */
+/** The overlay's motion choices. */
 export const MOTION_PREFS: readonly MotionPref[] = ["system", "full", "reduce"];
 
 /** True when v is one of the strings in list. */

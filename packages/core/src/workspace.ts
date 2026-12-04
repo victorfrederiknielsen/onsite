@@ -1,5 +1,4 @@
-// The file tools of one run. Port of Loupe's Workspace in
-// internal/inapp/tools.go. Writes go into takes in memory, each logged
+// The file tools of one run. Writes go into takes in memory, each logged
 // before it lands; reads see the take, then the base take, then the disk.
 
 import { readFile } from "node:fs/promises";
@@ -34,16 +33,16 @@ export interface WorkspaceOptions {
   record: (p: LogPayloads["wrote"]) => void;
   /** Logs a read or a list. */
   step: (p: LogPayloads["step"]) => void;
-  /** Logs a take's note (T-024). When it throws, the note is not logged. */
+  /** Logs a take's note. When it throws, the note is not logged. */
   note: (p: LogPayloads["noted"]) => void;
   /**
-   * True when the person skipped take n while the run works (T-028). A
+   * True when the person skipped take n while the run works. A
    * write or a note into that take is refused. Unset: no take is skipped.
    */
   skipped?: (n: number) => boolean;
 }
 
-/** The refusal of a write or a note into a take that the person skipped while the run works (T-028). */
+/** The refusal of a write or a note into a take that the person skipped while the run works. */
 export const skippedTake = (n: number) =>
   `the person skipped take ${n}; do not write into it or note it again. Go on with the other takes.`;
 
@@ -118,7 +117,7 @@ export class TakeWorkspace implements Workspace {
         if (this.count === 1) return 1;
         throw new OnsiteError("bad_request", `name the take to write into: take 1 to ${this.count}`);
       }
-      // With one take, a read shows the take's version in any case (Loupe).
+      // With one take, a read shows the take's version in any case.
       return this.count === 1 ? 1 : 0;
     }
     if (!Number.isInteger(take) || take < 1 || take > this.count) {
@@ -189,7 +188,7 @@ export class TakeWorkspace implements Workspace {
   }
 
   /**
-   * Notes take n's idea as a card, with its options (T-030). A take with
+   * Notes take n's idea as a card, with its options. A take with
    * no write yet may get its note: the agent may note a take before or
    * between its writes, and the note applies once the take exists. A take
    * that never gets a write never shows, so its note never shows either.
@@ -220,7 +219,7 @@ export class TakeWorkspace implements Workspace {
   }
 
   /**
-   * The person moved an option of take n (T-030): `write` logs the new
+   * The person moved an option of take n: `write` logs the new
    * file and returns it, and the take holds it from now on. It runs
    * between the agent's tool calls, so a later write of the agent starts
    * from the person's value. It counts as no tool call, and it runs after
@@ -235,7 +234,7 @@ export class TakeWorkspace implements Workspace {
     return next;
   }
 
-  /** Refuses a call into take n when the person skipped it (T-028). */
+  /** Refuses a call into take n when the person skipped it. */
   private open(n: number): void {
     if (this.opts.skipped?.(n)) throw new OnsiteError("not_open", skippedTake(n));
   }

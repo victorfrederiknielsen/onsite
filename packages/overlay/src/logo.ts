@@ -1,4 +1,4 @@
-// The logo while a run works (T-039). The four corner brackets of the mark
+// The logo while a run works. The four corner brackets of the mark
 // move round its square, clockwise along the edge, by one of two rules:
 // Corner hops or Relay. Each
 // bracket is a 12-unit dash of one closed path round the square, 96 units
@@ -208,7 +208,7 @@ export class LogoMotion {
   /**
    * True while the logo shows the dot pulse: a run works, the rule is Pulse
    * or the motion is reduced, and the brackets sit on their corners. After
-   * a switch to Pulse, the pulse waits for the move to end (T-049).
+   * a switch to Pulse, the pulse waits for the move to end.
    */
   get pulse(): boolean {
     return pulses(this.working, this.rule, this.reduced) && !this.travel;

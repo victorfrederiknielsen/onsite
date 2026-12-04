@@ -1,5 +1,5 @@
-// Where the plugin makes its core: the real core (T-001) with the Claude
-// agent and its file tools (T-002). Tests inject a core instead, through
+// Where the plugin makes its core: the real core with the Claude
+// agent and its file tools. Tests inject a core instead, through
 // the plugin's internal `core` option (plugin.ts, Internal).
 
 import { readFileSync } from "node:fs";
@@ -39,7 +39,7 @@ export function makeCore(o: CoreInput): Promise<OnsiteCore> {
     src: o.src,
     agent,
     makeTools: createTools,
-    // The design base's packages that the app lists, read from the Vite root on each run (T-027).
+    // The design base's packages that the app lists, read from the Vite root on each run.
     designPackages: (base) => installedOf(o.root, basePackages(base)),
     version: pluginVersion(),
     ...(o.model ? { model: o.model } : {}),

@@ -40,7 +40,6 @@ function setup(count = 1, base?: Take) {
 }
 
 describe("workspace", () => {
-  // Loupe's TestToolsStayInSrc.
   it("stays in the source folders: a refused write changes nothing, a list shows no hidden file", async () => {
     const { dir, ws, call } = setup();
     expect((await call("src_write", { path: "package.json", content: "{}" })).isError).toBe(true);
@@ -62,8 +61,6 @@ describe("workspace", () => {
     expect(takes).toHaveLength(1);
     expect(takes[0]!.files).toEqual([{ path: "src/App.tsx", before: ORIG, after: ORIG.replace("Hi", "Hello") }]);
   });
-
-  // Loupe's TestToolsStopAfterMaxCalls.
   it("stops after CALLS_PER_TAKE tool calls for each take", async () => {
     for (const count of [1, 3]) {
       const { call } = setup(count);
@@ -74,8 +71,6 @@ describe("workspace", () => {
       done();
     }
   });
-
-  // From Loupe's TestRunWritesIntoTheTakeNotToDisk.
   it("writes into the take, logs each write first with its lines, and reads see the take", async () => {
     const { dir, ws, wrote, steps } = setup();
     const w = await ws.edit("src/App.tsx", "<h1>Hi</h1>", '<h1 className="big">Hi</h1>', 1);
@@ -98,8 +93,6 @@ describe("workspace", () => {
     expect(t.files.map((f) => f.path)).toEqual(["src/App.tsx", "src/components/Note.tsx"]);
     expect(t.writes).toHaveLength(2);
   });
-
-  // Loupe's TestTakesOfTwoNameTheirTake.
   it("makes each write of 2 takes name its take; a read without a take sees the disk", async () => {
     const { ws, call } = setup(2);
     const r = [
@@ -179,7 +172,7 @@ describe("workspace", () => {
         why: `  The ${"`"}Hero${"`"} in src/components/Hero.tsx\n gets a calmer title, so the price reads first.  `,
       }),
     ).toEqual({ card: { ...IDEA, why }, options: [] });
-    // The plain text is the why line, for readers before T-030.
+    // The plain text is the why line, for readers of older logs.
     expect(notes).toEqual([{ run: "r1", take: "r1-2", n: 2, text: why, card: { ...IDEA, why } }]);
     // In a run of 2 takes, a note names its take.
     await expect(ws.note(undefined as unknown as number, IDEA)).rejects.toMatchObject({ code: "bad_request" });
@@ -188,7 +181,7 @@ describe("workspace", () => {
     expect(notes).toHaveLength(1);
   });
 
-  it("notes a take's options, each with the file that holds its marker in the take (T-030)", async () => {
+  it("notes a take's options, each with the file that holds its marker in the take", async () => {
     const { ws, notes } = setup(2);
     const speed = {
       id: "speed",
@@ -211,7 +204,7 @@ describe("workspace", () => {
     expect(notes).toHaveLength(1);
   });
 
-  it("takes the person's write into a take between tool calls, so the agent's next write keeps it (T-030)", async () => {
+  it("takes the person's write into a take between tool calls, so the agent's next write keeps it", async () => {
     const { ws, wrote } = setup(1);
     await ws.write("src/hero.css", "a { gap: 8px /* onsite:gap */; }\n", 1);
     const order: string[] = [];
@@ -247,7 +240,7 @@ describe("workspace", () => {
     await expect(ws.note(1, IDEA)).rejects.toThrow("disk full");
   });
 
-  it("refuses a write or a note into a take that the person skipped, and logs nothing (T-028)", async () => {
+  it("refuses a write or a note into a take that the person skipped, and logs nothing", async () => {
     const a = makeApp();
     done = a.done;
     const wrote: LogPayloads["wrote"][] = [];

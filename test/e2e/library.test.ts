@@ -1,4 +1,4 @@
-// Components from a package (T-026) in a real Chrome. A fixture package in
+// Components from a package in a real Chrome. A fixture package in
 // the copy's node_modules has two React components: one passes its props on
 // to a custom element with a shadow root, as @lit/react's createComponent
 // does; the other passes nothing on. An Alt-click inside each picks the

@@ -15,7 +15,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("the base's packages in the app's package.json (T-027)", () => {
+describe("the base's packages in the app's package.json", () => {
   it("finds them in dependencies and devDependencies, in the base's order", async () => {
     pkg({
       dependencies: { react: "^19.0.0", "lucide-react": "^0.400.0" },

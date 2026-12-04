@@ -19,7 +19,7 @@ const node = (code: string) => ({
   signal: new AbortController().signal,
 });
 
-describe("the helper that starts Claude Code (T-050)", () => {
+describe("the helper that starts Claude Code", () => {
   const spawner = startSpawner() as Spawner;
 
   it("starts a process, passes its input and output, and reports its exit", async () => {

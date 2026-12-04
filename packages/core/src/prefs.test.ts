@@ -124,7 +124,7 @@ describe("prefs: the settings menu", () => {
     await expect(writePrefs(dir, part({ scheme: null }))).rejects.toMatchObject({ code: "bad_request" });
   });
 
-  it("saves a design base, keeps it across a partial save, and goes back to Off with null (T-027)", async () => {
+  it("saves a design base, keeps it across a partial save, and goes back to Off with null", async () => {
     for (const b of DESIGN_BASES) {
       expect(await writePrefs(dir, part({ designBase: b }))).toEqual({ scheme: "auto", designBase: b });
       expect(await readPrefs(dir)).toEqual({ scheme: "auto", designBase: b });
@@ -137,7 +137,7 @@ describe("prefs: the settings menu", () => {
     expect(await readPrefs(dir)).toEqual({ scheme: "dark" });
   });
 
-  it("saves the working animation and the motion, keeps them across a partial save, and null gives the default (T-039)", async () => {
+  it("saves the working animation and the motion, keeps them across a partial save, and null gives the default", async () => {
     for (const w of WORKING_LOGOS) {
       expect(await writePrefs(dir, part({ working: w }))).toEqual({ scheme: "auto", working: w });
     }

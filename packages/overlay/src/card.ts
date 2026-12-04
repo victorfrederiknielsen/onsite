@@ -1,4 +1,4 @@
-// The card of a take's note (T-030): outside the frame, next to the bar.
+// The card of a take's note: outside the frame, next to the bar.
 // It shows the agent's note card (a title, a muted why line and a few
 // points), the take's options, and a line to refine the take. A moved
 // option asks Onsite to rewrite that value in the take's file; the page
@@ -19,17 +19,17 @@ export const CARD_GAP = 12;
 export const CARD_EDGE = 8;
 /** The narrowest card, in pixels: in a strip beside the frame, such as over a sidebar, the card narrows to this. */
 export const CARD_MIN_W = 160;
-/** How far past the block's top or bottom a row of the card may start or end, to clear the box of another ask (T-042). */
+/** How far past the block's top or bottom a row of the card may start or end, to clear the box of another ask. */
 export const CARD_REACH = 120;
 /**
  * How long the side that the card keeps may have no room while the page
- * scrolls, before the card changes sides, in milliseconds (T-042). A scroll
+ * scrolls, before the card changes sides, in milliseconds. A scroll
  * past the panel takes the room away for a moment only.
  */
 export const CARD_HOLD = 300;
 /**
  * How long after a card shows a change of its frame's size gives it a new
- * spot, in milliseconds (T-042). A take switch shows the new take's card a
+ * spot, in milliseconds. A take switch shows the new take's card a
  * frame or more before the page shows the take: the card then goes where
  * the new element leaves room, not where the old one did.
  */
@@ -81,7 +81,7 @@ export function boldText(s: string): Array<Node | string> {
   return out;
 }
 
-/** True when a take has a note to show: a card, or a plain note from a log before T-030. */
+/** True when a take has a note to show: a card, or an older log's plain note. */
 export const hasNote = (t: TakeView | undefined): t is TakeView => Boolean(t && (t.card || t.note));
 
 /**
@@ -105,7 +105,7 @@ export interface DrawnCard {
   /**
    * The height that the chips row adds when it shows and it is hidden now,
    * in pixels; 0 for a card with no options. The card is placed with this
-   * room, so a moved option does not move it (T-042, A2-5).
+   * room, so a moved option does not move it (A2-5).
    */
   chipsRoom(): number;
 }
@@ -289,7 +289,7 @@ export function renderTakeCard(run: RunId, take: TakeView, off: boolean, act: Ca
           take.card.points.map((p) => h("li", null, boldText(p))),
         ),
       ]
-    : // A note from a log before T-030: one paragraph, with the take's label as the title.
+    : // An older log's plain note: one paragraph, with the take's label as the title.
       [h("p", { class: "text" }, take.note ?? "")];
 
   const el = h(
@@ -393,7 +393,7 @@ export interface CardSpot {
   key?: string;
 }
 
-/** What the card keeps clear of, besides its own frame (T-032). */
+/** What the card keeps clear of, besides its own frame. */
 export interface CardRoom {
   /** The bars and tags of every frame, the card's own bar too. */
   bars: Box[];
@@ -401,11 +401,11 @@ export interface CardRoom {
   frames: Box[];
   /** The panel at the place where it ends up, while it is open. */
   panel: Box | null;
-  /** The dock at its anchor (T-044). A covered pixel of it counts as much as one of the panel. */
+  /** The dock at its anchor. A covered pixel of it counts as much as one of the panel. */
   dock?: Box | null;
 }
 
-/** What else decides the card's place (T-032). */
+/** What else decides the card's place. */
 export interface CardSpotOptions {
   /** Where the card opened: that spot, then that side, come first while they have room, also narrowed. */
   prefer?: Pick<CardSpot, "side" | "key">;
@@ -421,7 +421,7 @@ export interface CardSpotOptions {
 const COVER = { panel: 8, bar: 4, own: 2, frame: 1 };
 
 /**
- * Where the card sits for a frame (T-030, T-032). The frame and its bar
+ * Where the card sits for a frame. The frame and its bar
  * count as one block: the card goes right of the block, else left of it,
  * else below it, else above it. So a bar that is wider than its element
  * does not push the card to another side when the element's width changes.
@@ -430,7 +430,7 @@ const COVER = { panel: 8, bar: 4, own: 2, frame: 1 };
  * to a bar that sticks out. A spot is free when the whole card fits inside
  * the viewport, off its own frame, the bars, the frames of other asks, the
  * panel and the dock. The quick chat does not count: the card goes first,
- * and the quick chat keeps off it (T-044). When the strip right or left is
+ * and the quick chat keeps off it. When the strip right or left is
  * narrower than the card but at least CARD_MIN_W, such as a sidebar beside
  * a frame on the whole page, the card narrows into it: `width` says how
  * wide. The spot and the side that the card opened on (`prefer`) come
@@ -487,7 +487,7 @@ export function cardSpot(
     named.filter(([, x], i) => !named.slice(0, i).some(([, y]) => y === x));
   /**
    * The rows just past each bar and frame that the card keeps clear of, nearest to the block's top
-   * first. The card still reaches within CARD_REACH of the block's top and bottom (T-042, A2-6). Not
+   * first. The card still reaches within CARD_REACH of the block's top and bottom (A2-6). Not
    * past the panel: the panel stays put while the page scrolls, and the card would stay with it.
    */
   const past = (ht: number): Array<[string, number]> =>
@@ -549,7 +549,7 @@ export function cardSpot(
   /**
    * A free spot in the strip right or left of the block or the frame, when the strip is narrower than
    * the card. The strip ends at the viewport's edge, or at the panel's edge when the panel is on that
-   * side (T-042, A2-2).
+   * side (A2-2).
    */
   const strip = (side: Side, key?: string): CardSpot | null => {
     if (side !== "right" && side !== "left") return null;
@@ -578,7 +578,7 @@ export function cardSpot(
     const s = whole(side);
     if (s) return s;
   }
-  // More rows beside the block, past the boxes in the way, before the card narrows (T-042, A2-6).
+  // More rows beside the block, past the boxes in the way, before the card narrows (A2-6).
   for (const side of ["right", "left"] as const) {
     const s = whole(side, undefined, true);
     if (s) return s;
@@ -612,7 +612,7 @@ export function cardSpot(
     if (lw >= CARD_MIN_W) for (const y of ys(tall(lw))) add(panel.left - g - lw, y, lw);
     if (rw >= CARD_MIN_W) for (const y of ys(tall(rw))) add(panel.left + panel.width + g, y, rw);
   }
-  // A spot that covers a bar's buttons, such as Keep and Skip, counts only when every spot covers one (T-044, B14).
+  // A spot that covers a bar's buttons, such as Keep and Skip, counts only when every spot covers one (B14).
   const cost = (b: Box) =>
     (holds(frame, b) ? 1e12 : 0) +
     (bars.some((a) => overlaps(b, a)) ? 1e9 : 0) +
@@ -634,11 +634,11 @@ export function cardSpot(
   return { left: best.left, top: best.top, side: "least", ...(best.width < w ? { width: best.width } : {}) };
 }
 
-/** What the layer keeps of the card's place (T-032, T-042). */
+/** What the layer keeps of the card's place. */
 export interface CardMemory {
   run: RunId;
   take: TakeId;
-  /** The spot that the card opened on: its side and its key (T-032). */
+  /** The spot that the card opened on: its side and its key. */
   at: CardSpot;
   /** The spot where the card is now. */
   cur: CardSpot;
@@ -660,7 +660,7 @@ export interface CardNow {
 }
 
 /**
- * The spot that a card keeps, as `prefer` for cardSpot (T-032, T-042).
+ * The spot that a card keeps, as `prefer` for cardSpot.
  * While the page scrolls, that is the spot where the card is now, so the
  * card does not go back to the spot it opened on and away again. Else it
  * is the spot that it opened on. There is none for another card, or for a
@@ -678,7 +678,7 @@ export function keptSpot(mem: CardMemory | null, c: CardNow): CardSpot | undefin
 }
 
 /**
- * What the layer does with a spot from cardSpot (T-042). `mem` is the
+ * What the layer does with a spot from cardSpot. `mem` is the
  * memory after this placement. With `hold`, the card stays where it is
  * beside its frame: the page scrolls and the card's side has had no room
  * for less than CARD_HOLD. `wait` says when to place it again. After that,

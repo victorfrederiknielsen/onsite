@@ -1,4 +1,4 @@
-// Page space (T-034, ADR 0014). Chrome scrolls the page on its compositor
+// Page space. Chrome scrolls the page on its compositor
 // thread and paints that frame before any script runs. A drawing that a
 // scroll listener moves is one painted frame late. A drawing in page space
 // is not: it sits in the document's scrolling content, so the window scroll
@@ -14,12 +14,12 @@
 // Two kinds of element do not move with the window scroll: one in a fixed
 // container, and one in a sticky container that is stuck. Their drawings
 // take `position: fixed`. So does a part that the viewport's edge holds,
-// such as a bar beside a tall element (T-040): a scroll moves its element,
+// such as a bar beside a tall element: a scroll moves its element,
 // not the part. An element in a scroll area of its own moves when that area
 // scrolls; its drawings follow from the scroll listener, a frame late, as
 // before.
 //
-// A clip box takes no size while nothing in its space shows (T-040). So the
+// A clip box takes no size while nothing in its space shows. So the
 // page keeps its own height when the person does not use Onsite, also when
 // it gets shorter with no change to the DOM.
 
@@ -37,7 +37,7 @@ export interface Seat {
   clip: Edges | null;
   /** The element stays where it is in the viewport while the window scrolls. */
   fixed: boolean;
-  /** The one sticky container that sticks in the viewport, when the element is in exactly one: its drawings go in a lane (T-040). */
+  /** The one sticky container that sticks in the viewport, when the element is in exactly one: its drawings go in a lane. */
   sticky?: Element;
 }
 
@@ -141,7 +141,7 @@ export function within(
 }
 
 /**
- * True when the viewport's edge holds a part (T-040): a window scroll of
+ * True when the viewport's edge holds a part: a window scroll of
  * one pixel moves its element but not the part. `top` is where the part
  * sits, in viewport pixels. `at(dy)` is where it would sit if the page
  * were `dy` pixels lower: it runs the part's placement again with every box
@@ -276,7 +276,7 @@ function showing(origin: Element): boolean {
 }
 
 /**
- * A lane (T-040, B2-4): the drawings of the elements in one sticky
+ * A lane (B2-4): the drawings of the elements in one sticky
  * container. The browser decides on its compositor, in each frame, whether
  * a sticky box sticks. A choice that a placement makes is one frame late
  * where the container starts or stops sticking. So the lane copies the
@@ -371,7 +371,7 @@ export function fitLane(l: Lane, el: Element) {
  * Gives a space's clip box the document's size and puts its origin box on
  * the viewport. With `fixed`, the origin box is fixed to the viewport, for
  * drawings of an element that stays put while the window scrolls. A space
- * where nothing shows keeps a clip box of 0 × 0 (T-040): it then holds no
+ * where nothing shows keeps a clip box of 0 × 0: it then holds no
  * size until the next placement, whatever the page does.
  */
 export function fit(s: Space, f: PageFrame, fixed = false) {

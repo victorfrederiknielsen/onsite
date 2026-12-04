@@ -1,4 +1,4 @@
-// The options of a take (T-030, ADR 0012). An option is one value in the
+// The options of a take. An option is one value in the
 // take's own files that the person moves from the card. The agent writes
 // the value with a marker comment right after it:
 //

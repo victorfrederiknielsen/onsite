@@ -26,7 +26,6 @@ function app() {
 }
 
 describe("scope", () => {
-  // Loupe's TestScopeRefusesEveryPathOutsideSrc, for Onsite's paths.
   it("refuses every path outside the source folders", () => {
     const dir = app();
     const outside = mkdtempSync(path.join(tmpdir(), "onsite-outside-"));

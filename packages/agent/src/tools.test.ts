@@ -250,7 +250,7 @@ describe("createTools", () => {
     expect(r.calls).toEqual([]);
   });
 
-  it("notes a take as a card: checks and cleans each field, and names the take in a run of more (T-024, T-030)", async () => {
+  it("notes a take as a card: checks and cleans each field, and names the take in a run of more", async () => {
     const card = {
       title: "A budget ring",
       why: "A ring with the amount left in src/components/Budget.tsx, so the number reads first.",
@@ -290,7 +290,7 @@ describe("createTools", () => {
     expect((await note.call({ take: 1, ...card, title: "x".repeat(1001) }, signal)).isError).toBe(true);
   });
 
-  it("notes a take's options and names the file of each; refuses one whose marker is not in the files (T-030)", async () => {
+  it("notes a take's options and names the file of each; refuses one whose marker is not in the files", async () => {
     const card = { title: "Rise in", why: "The hero rises in, so the page feels alive.", points: ["A rise", "A fade"] };
     const speed = {
       id: "speed",

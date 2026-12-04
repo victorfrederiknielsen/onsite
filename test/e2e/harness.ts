@@ -31,7 +31,7 @@ export interface App {
   server: ViteDevServer;
   /** Sets the fake agent's script for the next ask. */
   script(s: Script): void;
-  /** The fake agent: a test opens the gates of its script (T-028). */
+  /** The fake agent: a test opens the gates of its script. */
   agent: FakeAgent;
   close(): Promise<void>;
 }
@@ -94,7 +94,7 @@ export function launch(): Promise<Browser> {
 /**
  * Waits until an overlay part has played its entrance. Playwright clicks a
  * part that moves only after it rests, and while it waits it calls
- * `scrollIntoView` on it. A part in page space (ADR 0014) then scrolls the
+ * `scrollIntoView` on it. A part in page space then scrolls the
  * page. So click in the quick chat, a bar or a card after this.
  */
 export async function settled(part: Locator): Promise<void> {

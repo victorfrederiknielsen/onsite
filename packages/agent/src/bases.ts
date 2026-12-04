@@ -1,4 +1,4 @@
-// The design bases (T-027, ADR 0010): a short written guide per base, and
+// The design bases: a short written guide per base, and
 // the packages of the base that the plugin looks for in the app's
 // package.json. Onsite ships no component files: the agent builds the
 // look from the guide, with the app's own styling when a package is not

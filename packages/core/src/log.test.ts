@@ -83,7 +83,6 @@ describe("log", () => {
 });
 
 describe("writeAtomic", () => {
-  // Loupe's TestWriteAtomicKeepsTheOldFileWhenTheRenameFails.
   it("keeps the old file whole when the rename never happens, and leaves no temporary file", async () => {
     const dir = app();
     const abs = path.join(dir, "src", "App.tsx");

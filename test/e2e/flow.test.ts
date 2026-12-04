@@ -59,7 +59,7 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
       ],
     });
     // Alt-click selects the heading and opens the quick chat beside it. With one element it shows no chip;
-    // the text's label names the element (T-025).
+    // the text's label names the element.
     await page.click("h1", { modifiers: ["Alt"] });
     await o("[data-quick]").waitFor();
     expect(await o("[data-quick] .chip").count()).toBe(0);
@@ -123,7 +123,7 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
         { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Take two</h1>", take: 2 } },
       ],
     });
-    // The takes button steps 1, 2, 3 (T-025).
+    // The takes button steps 1, 2, 3.
     await o("[data-panel] [data-takes]").click();
     await expect.poll(() => o("[data-panel] [data-takes]").getAttribute("data-n")).toBe("2");
     await ask("Two ideas for the heading");
@@ -141,7 +141,7 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     await h1("Take two");
     await o(".takebar").getByRole("button", { name: "Skip take 2", exact: true }).click();
     await h1("New customer");
-    // The skipped take keeps its place in the bar, struck through and off (T-029).
+    // The skipped take keeps its place in the bar, struck through and off.
     await expect.poll(() => bar("Take 2, skipped").getAttribute("aria-disabled")).toBe("true");
     const s = await state();
     expect(s.takes.map((t) => [t.of === s.entries[0]?.id ? "ask 1" : "ask 2", t.no, t.state])).toEqual([
@@ -175,7 +175,7 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     await o("[data-dock]").click();
     await o("[data-panel]").waitFor();
 
-    // No tabs (T-029): Changes and Export open from the ⋯ menu, over the thread.
+    // No tabs: Changes and Export open from the ⋯ menu, over the thread.
     expect(await o("[role=tab]").count()).toBe(0);
     const menuItem = async (name: string) => {
       await o("[data-panel] [data-menu-button]").click();

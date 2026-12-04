@@ -1,4 +1,4 @@
-// The published form of the package's manifest (T-006). In the workspace,
+// The published form of the package's manifest. In the workspace,
 // `exports` points at the TypeScript source, so `npm run dev` and the tests
 // need no build. `scripts/pack.mjs` builds the package, writes this form
 // into a separate staging folder with the files to publish, and packs it

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The card of a take's note (T-030): outside the frame, next to the bar.
+// The card of a take's note: outside the frame, next to the bar.
 // It opens on its own for the shown take once the take is ready, switches
 // with the take, and closes with ✕, Escape or the note icon; the choice
 // holds for every bar and across reloads in the tab. It shows the title,
@@ -141,7 +141,7 @@ describe("the card of a take's note", () => {
     expect(appAttributes()).toEqual(before);
   });
 
-  it("shows a note from before T-030 as one paragraph, with the take's label as the title", async () => {
+  it("shows an older plain note as one paragraph, with the take's label as the title", async () => {
     mount(done([{ note: "A bar fills as the budget is used, so the amount left shows at a glance." }, undefined]));
     await until(() => card() !== null);
     expect(card()!.querySelector("h3")?.textContent).toBe("a bar");
@@ -274,7 +274,7 @@ describe("the card of a take's note", () => {
     o!.setCount(2);
     await o!.send();
     await until(() => card() !== null, 5000);
-    // The run still works: the card shows beside the bar, which the run has from the ask on (T-028).
+    // The run still works: the card shows beside the bar, which the run has from the ask on.
     expect(o!.thread.running).not.toBe("");
     expect(card()!.querySelector("h3")?.textContent).toBe(FAKE_CARDS[0]!.title);
     await until(() => o!.thread.running === "", 5000);

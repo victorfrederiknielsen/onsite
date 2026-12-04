@@ -1,4 +1,4 @@
-// The export (Loupe T-198): one Markdown prompt for the person's own coding
+// The export: one Markdown prompt for the person's own coding
 // agent, from the chosen takes and comments. Every untrusted part is
 // fenced. The export holds no secret.
 
@@ -227,7 +227,7 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
       "Look for the repository's own rules (such as `AGENTS.md`, `CLAUDE.md` or a contributing guide) and follow them.",
     );
   }
-  // The design bases that the asks ran with (T-027). Off adds nothing.
+  // The design bases that the asks ran with. Off adds nothing.
   const bases = [...new Set(runs.map((r) => fold.ask(r)?.designBase))].filter(
     (b): b is DesignBase => b !== undefined && DESIGN_BASES.includes(b),
   );
@@ -276,12 +276,12 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
         facts.push(`It starts from ${takeRef(take.base) ?? "an earlier take"}, and holds its changes too.`);
       }
       md.push(facts.join(" "), "");
-      // The take's note is its idea and why it helps (T-024). Without a
+      // The take's note is its idea and why it helps. Without a
       // note: a run of one take replies with a summary; a run of several
       // takes replies with one concept line per take, which is the label.
       const took = fold.reply(view.of);
       if (view.card) {
-        // The card and the options' labels are agent text: they go inside the fence (T-030).
+        // The card and the options' labels are agent text: they go inside the fence.
         md.push(
           "The idea of this take, in the drafting agent's words:",
           "",
@@ -296,7 +296,7 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
         const summary = view.label ?? ((took?.takeIds.length ?? 0) > 1 ? "" : (took?.reply ?? ""));
         if (summary) md.push("The drafting agent's summary:", "", block("reply", take.id, summary, "text"), "");
       }
-      // Each option and the value the person chose; the diffs hold those values (T-030).
+      // Each option and the value the person chose; the diffs hold those values.
       if (view.options?.length) {
         const lines = view.options.map((o) => {
           const moved = o.value === o.default ? "" : ` (the draft had ${valueText(o, o.default)})`;

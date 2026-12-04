@@ -1,5 +1,5 @@
 // The mapping from changed lines to stamped elements and style selectors,
-// and the line diff of the Alt view. Ported from Loupe (T-196).
+// and the line diff of the Alt view.
 
 import { describe, expect, it } from "vitest";
 import {

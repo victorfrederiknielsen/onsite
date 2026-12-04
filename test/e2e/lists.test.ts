@@ -1,5 +1,5 @@
 // Selections and frames on lists, where many elements share one stamp, the
-// gone bar and the motion the layer follows (T-041, T-046, ADR 0015), in a
+// gone bar and the motion the layer follows, in a
 // real Chrome with the fake agent. Each test starts on its own page with no
 // open take and no quick chat.
 
@@ -12,7 +12,7 @@ import { type App, chrome, HOST, launch, route, settled, startApp } from "./harn
 
 const BADGE = "src/components/StatusBadge.tsx";
 const MODAL = "src/components/ui/Modal.tsx";
-/** A list page that the tests add to the app copy only, at #/t046 (T-046). The page calls its controls through `window.__list`. */
+/** A list page that the tests add to the app copy only, at #/t046. The page calls its controls through `window.__list`. */
 const LIST = "src/pages/T046List.tsx";
 const LIST_PAGE = `import { useEffect, useState } from "react";
 
@@ -82,7 +82,7 @@ const LINKS = `${ROWS} a`;
 /** The customer's name in each row of the customer list: one stamp for every row. */
 const NAMES = ".customer-cell strong";
 
-describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", () => {
+describe.skipIf(!chrome)("selections and frames on lists (real Chrome)", () => {
   let app: App;
   let browser: Browser;
   let page: Page;
@@ -427,7 +427,7 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
     );
     await pill(/^All/).click();
     const painted = await seen;
-    // Before T-041 the frame stayed on the three overdue badges.
+    // Before the fix, the frame stayed on the three overdue badges.
     expect(painted.at(-1)).toBe(`${all}/${all}`);
     expect(painted.filter((x) => x.startsWith(`${all}/`) && x !== `${all}/${all}`)).toEqual([]);
     await skipAll();
@@ -453,7 +453,7 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
         return b ? !b.hidden : null;
       }, HOST);
     await expect.poll(bar).toBe(true);
-    // The modal closes on the same address: before T-041 the bar stayed over the page.
+    // The modal closes on the same address: before the fix, the bar stayed over the page.
     await page.locator(".modal .icon-button").click();
     await expect.poll(() => page.locator(".modal").count()).toBe(0);
     await expect.poll(bar).toBe(false);
@@ -478,7 +478,7 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
     await expect.poll(() => page.locator(".drawer").count()).toBe(0);
     // The drawer slides in over 180 ms: the outline moves with it, frame by frame.
     const worst = await driftWhile(".drawer-title", 500, () => page.locator(".task-card").first().click());
-    // Before T-041 the outline sat 20 px off for 330 ms.
+    // Before the fix, the outline sat 20 px off for 330 ms.
     expect(worst).toBeLessThan(1);
     await o('[aria-label="Leave out element 1"]').click();
     await page.locator(".drawer-close").click();
@@ -527,7 +527,7 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
       clearInterval((window as unknown as { __loop: number }).__loop);
       document.getElementById("t041-loop")?.remove();
     });
-    // Before T-041 the layer placed on every frame: about 60 times a second.
+    // Before the fix, the layer placed on every frame: about 60 times a second.
     expect(busy).toBeLessThan(25);
     await o('[aria-label="Leave out element 1"]').click();
     await o("[data-dock]").click();
@@ -546,7 +546,7 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
         (document.querySelectorAll(".kpi")[3] as HTMLElement).style.transform = "translateY(160px)";
       }),
     );
-    // Before T-041 the layer stopped at 3 s, and the outline fell 19 px behind.
+    // Before the fix, the layer stopped at 3 s, and the outline fell 19 px behind.
     expect(worst).toBeLessThan(1);
     await page.evaluate(() => {
       const k = document.querySelectorAll(".kpi")[3] as HTMLElement;
@@ -583,13 +583,13 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
     await expect.poll(() => page.locator(NAMES).count()).toBe(0);
     await expect.poll(() => outlines(NAMES)).toEqual(["hidden"]);
     expect((await quick()).shows).toBe("hidden");
-    // Cleared: before T-046 the selection never came back.
+    // Cleared: before the fix, the selection never came back.
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Backspace");
     await expect.poll(() => outlines(NAMES)).toEqual(["Okafor Legal LLP"]);
     expect((await quick()).shows).toBe("visible");
     expect(await o("[data-quick] textarea").inputValue()).toBe("Make this bold");
-    // A second Alt-click on the row leaves it out: before T-046 it added a second selection.
+    // A second Alt-click on the row leaves it out: before the fix, it added a second selection.
     await altClick(NAMES, okafor);
     await expect.poll(() => o(".box.pinned").count()).toBe(0);
   });
@@ -622,7 +622,7 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
     await expect.poll(() => outlines(ITEMS)).toEqual(["Item G"]);
     await list("filter", "Item H");
     await expect.poll(() => page.locator(ITEMS).first().textContent()).toBe("Item H");
-    // Before T-046 the selection moved to Item H, and stayed there.
+    // Before the fix, the selection moved to Item H, and stayed there.
     await expect.poll(() => outlines(ITEMS)).toEqual(["hidden"]);
     await list("filter", "");
     await expect.poll(() => outlines(ITEMS)).toEqual(["Item G"]);
@@ -637,7 +637,7 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
     await altClick(ITEMS, 1);
     await typeQuick("Make this bold");
     await expect.poll(() => outlines(ITEMS)).toEqual(["Item B"]);
-    // The next page: React keeps the elements and changes their words. Before T-046 the selection moved to Item G.
+    // The next page: React keeps the elements and changes their words. Before the fix, the selection moved to Item G.
     await list("page", 1);
     await expect.poll(() => page.locator(ITEMS).nth(1).textContent()).toBe("Item G");
     await expect.poll(() => outlines(ITEMS)).toEqual(["hidden"]);
@@ -645,7 +645,7 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
     await list("page", 0);
     await expect.poll(() => outlines(ITEMS)).toEqual(["Item B"]);
     await expect.poll(async () => (await quick()).shows).toBe("visible");
-    // A sort keeps the elements too. Before T-046 the selection moved to Item N.
+    // A sort keeps the elements too. Before the fix, the selection moved to Item N.
     await list("sort", -1);
     await expect.poll(() => outlines(ITEMS)).toEqual(["hidden"]);
     await list("sort", 1);
@@ -703,7 +703,7 @@ describe.skipIf(!chrome)("selections and frames on lists (T-041, real Chrome)", 
     await page.waitForFunction(() => document.querySelector(".t046-item")?.textContent?.endsWith("·"));
     await idle();
     await page.mouse.move(5, 845);
-    // Before T-046 a frame outlined 30 items at most.
+    // Before the fix, a frame outlined 30 items at most.
     await expect.poll(() => o(".box.frame").count()).toBe(40);
     await skipAll();
   });

@@ -1,4 +1,4 @@
-// The wheel over the overlay's scroll areas (T-034, T-040). An area keeps
+// The wheel over the overlay's scroll areas. An area keeps
 // the wheel at its end with `overscroll-behavior: contain` (styles.ts), so
 // the page behind it does not scroll (B12). But Chrome then also stops the
 // wheel at an area that has nothing to scroll, such as the quick chat's

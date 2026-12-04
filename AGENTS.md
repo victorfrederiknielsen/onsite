@@ -25,7 +25,7 @@ Line: **"Onsite: design in your running app."**
 4. **TypeScript, strict.** ESM only. Imports between files in one package use the `.ts` extension. Packages import each other by name (`@onsite/core`).
 5. **The contracts are shared.** `packages/core/src/contracts.ts` holds types and constants only. Change it only through the lead.
 6. **Notes stay local.** Decisions (`work/adr/`) and tickets (`work/tickets/`) are optional notes in `work/`, which git ignores. Use them when they help. Nothing in the repository depends on them, and a clone does not have them.
-7. **Explain in the code and the commit.** Write why a change is needed in the commit message, and why code is shaped the way it is in a comment next to it. Some comments name a ticket or an ADR, such as "(T-039)": that note is in the author's local `work/`.
+7. **Explain in the code and the commit.** Write why a change is needed in the commit message, and why code is shaped the way it is in a comment next to it. Do not cite a ticket or an ADR in code: a clone does not have `work/`.
 8. **Commit after each working step.** Small commits with a plain message. Never publish to npm until the person says so.
 9. **Few runtime dependencies.** Each one lands in the person's dev server. Ask the lead before you add one.
 10. **Never change the app's layout.** Everything Onsite draws lives in its own layer, in a shadow root. Never set a style, class or attribute on the app's elements.
@@ -35,7 +35,7 @@ Line: **"Onsite: design in your running app."**
 
 - **Run:** one ask and the agent's work on it.
 - **Take:** a set of file overlays that a run wrote. It lives in the log, not on disk.
-- **Shown take:** a take that the app serves now. Each ask shows at most one of its takes, and the asks show theirs at the same time (ADR 0006). "Original" is the code on disk.
+- **Shown take:** a take that the app serves now. Each ask shows at most one of its takes, and the asks show theirs at the same time. "Original" is the code on disk.
 - **Keep:** write a take's files to disk. **Skip:** drop a take. **Undo:** put back the newest keep or skip.
 - **Stamp:** `data-onsite-src="<file>:<line>:<col>"` on each host JSX element, in dev only.
 - **Mark:** an element that a change touched, by stamp or CSS selector.
@@ -62,5 +62,5 @@ Line: **"Onsite: design in your running app."**
   4. It tags `v<version>` and pushes the tag.
 
   Add `-- --dry-run` to check everything without publishing or tagging.
-- The Vite 6 test run installs in `packages/vite/test/vite6` through the plugin's postinstall (ADR 0004). Update its lockfile with `npm i` in that folder.
+- The Vite 6 test run installs in `packages/vite/test/vite6` through the plugin's postinstall. Update its lockfile with `npm i` in that folder.
 - `npm run check:pack` packs the plugin, installs the tarball offline into a fresh Vite and React app, and checks the overlay, a stamp and a route. Run it before a publish.

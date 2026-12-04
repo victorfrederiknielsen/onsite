@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Takes as they land (T-028): one bar on the frame from the ask to the
+// Takes as they land: one bar on the frame from the ask to the
 // end. The fake server holds its scripted run between takes, so each stage
 // can be checked: the tags' states, [O] off then on, ✕ and ✓ off until the
 // shown take is ready, ⌥O, Left and Right over the ready takes only, ✕
@@ -84,7 +84,7 @@ afterEach(() => {
   fake.close();
 });
 
-describe("takes as they land (T-028)", () => {
+describe("takes as they land", () => {
   it("shows one bar from the ask, with a tag per take, and only the states change", async () => {
     await start();
     // The status line shows while the chat is open; with it closed, the bar has expand instead.
@@ -100,7 +100,7 @@ describe("takes as they land (T-028)", () => {
     expect(tag(2).getAttribute("aria-label")).toBe("Take 2 · a ring with the amount left · waits its turn");
     expect(off(original()) && original().classList.contains("wait")).toBe(true);
     expect(off(skip()) && off(keep())).toBe(true);
-    // [O] | 1 2 3 ✕ ✓ | note: the note icon is there from the ask on, off until a take has a note (T-030).
+    // [O] | 1 2 3 ✕ ✓ | note: the note icon is there from the ask on, off until a take has a note.
     expect($$(".framebar .frow > *").length).toBe(9);
     expect(off($(".framebar [data-frame-note]")!)).toBe(true);
 
@@ -238,7 +238,7 @@ describe("takes as they land (T-028)", () => {
     expect(o!.toast?.text).toContain("Kept Take 1");
   });
 
-  it("gives the panel's take bar the same states during the run (T-029)", async () => {
+  it("gives the panel's take bar the same states during the run", async () => {
     await start(["after-1", "after-2"]);
     o!.setOpen(true);
     await until(() => fake.waitsAt("after-1"));

@@ -1,4 +1,4 @@
-// The card of a take's note (T-030) in a real Chrome, with the fake agent.
+// The card of a take's note in a real Chrome, with the fake agent.
 // The agent writes a take with two options, a choice and a range, each a
 // value with a marker comment, and notes it with take_note. The card opens
 // on its own outside the frame. The test moves both options and sees the

@@ -2,7 +2,7 @@
 // Colours come from the --os-* tokens.
 
 /**
- * The four corner brackets (T-039). Each one is a 12-unit dash of one path
+ * The four corner brackets. Each one is a 12-unit dash of one path
  * round the square, 96 units long from the middle of its left edge, and
  * its offset puts it on its corner. The logo motion (logo.ts) moves a
  * bracket with its dash offset.
@@ -59,11 +59,11 @@ export const ICONS = {
   edit: icon('<path d="M4 20h4L19 9l-4-4L4 16z"/>', 14),
   trash: icon('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', 14),
   plus: icon('<path d="M12 5v14M5 12h14"/>', 14),
-  /** Two stacked sheets: a newer ask's take lies over this take's file (T-019). */
+  /** Two stacked sheets: a newer ask's take lies over this take's file. */
   layers: icon('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>', 12),
-  /** A sheet with a folded corner: your file as it is on disk (T-023). */
+  /** A sheet with a folded corner: your file as it is on disk. */
   original: icon('<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/>', 14),
-  // The composer's icons (T-025): lucide 0.469, at 16 px unless the call says otherwise.
+  // The composer's icons: lucide 0.469, at 16 px unless the call says otherwise.
   /** lucide arrow-up: send. */
   send: icon('<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>', 18),
   /** lucide list-plus: queue after the run that works. */
@@ -83,9 +83,9 @@ export const ICONS = {
   ),
   /** lucide square, filled: stop the run. */
   stop: icon('<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>', 16),
-  /** lucide x: skip the shown take, on the frame's bar (T-028). */
+  /** lucide x: skip the shown take, on the frame's bar. */
   skip: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 15, ' style="stroke-width:2.2"'),
-  /** lucide check: keep the shown take, on the frame's bar (T-028). */
+  /** lucide check: keep the shown take, on the frame's bar. */
   check: icon('<path d="M20 6 9 17l-5-5"/>', 15, ' style="stroke-width:2.2"'),
   /** lucide x, small: leave a chip out. */
   x: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 12),
@@ -96,7 +96,7 @@ export const ICONS = {
   ),
   /** lucide message-square: a comment chip. */
   commentChip: icon('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', 12),
-  /** A speech bubble with two lines: the note card of a take, on the frame's bar (T-030). */
+  /** A speech bubble with two lines: the note card of a take, on the frame's bar. */
   note: icon('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>', 16),
   /** A mouse with its left button pressed: a click. */
   mouse: icon(
@@ -105,9 +105,9 @@ export const ICONS = {
   ),
 };
 
-// ─── The panel's take bar (T-029) ──────────────────────────────────────
+// ─── The panel's take bar ──────────────────────────────────────
 
-/** The plain icons of the panel's take bar, as on T-028's bar: ✕ skips, ✓ keeps. lucide 0.469, at 16 px. */
+/** The plain icons of the panel's take bar, as on the frame's bar: ✕ skips, ✓ keeps. lucide 0.469, at 16 px. */
 export const BAR_ICONS = {
   /** lucide x: skip the chosen take. */
   skip: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 16),

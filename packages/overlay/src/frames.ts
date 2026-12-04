@@ -1,8 +1,8 @@
-// The frame of a run (T-012): the elements that a run works on carry a
+// The frame of a run: the elements that a run works on carry a
 // frame on the page while it works and after it, as long as one of its
 // takes is open. From the ask to the end, one bar on the main element
 // holds Original as [O], one tag per take, and Skip and Keep as icons
-// (T-028). Only the states change while the run works: a take's tag is
+//. Only the states change while the run works: a take's tag is
 // off until the agent notes the take, then it shows, keeps or skips it.
 // This file holds the model and the views; the page layer (layer.ts)
 // finds the elements and draws the frames.
@@ -27,7 +27,7 @@ import {
 } from "./words.ts";
 
 /**
- * The state of a take's tag on the bar (T-028). wait: the agent has not
+ * The state of a take's tag on the bar. wait: the agent has not
  * started it. writing: the agent writes it now. ready: it can show, keep
  * or skip. gone: it was skipped, or it never got a write before the run
  * ended. The tag of the take that the page shows is also pressed.
@@ -53,11 +53,11 @@ export interface FrameRun {
   run: RunId;
   /** The run works now. */
   running: boolean;
-  /** The ask waits in the queue: its place from 1, or 0 when it does not wait (T-016). */
+  /** The ask waits in the queue: its place from 1, or 0 when it does not wait. */
   queued: number;
   /** The run's open takes, by number. */
   takes: TakeView[];
-  /** One tag for each take that the ask asked for, by number (T-028). */
+  /** One tag for each take that the ask asked for, by number. */
   tags: TakeTag[];
   /** The stamps of the elements that the person selected for the ask. */
   selected: string[];
@@ -66,7 +66,7 @@ export interface FrameRun {
 }
 
 /**
- * True when a take is ready (T-028): the person can look at it, keep it or
+ * True when a take is ready: the person can look at it, keep it or
  * skip it. While its run works, a take is ready once the agent noted it;
  * after the run, every take is. The same rule as the core's takeReady
  * (core/src/fold.ts): the overlay gets only the core's contracts.
@@ -101,8 +101,8 @@ export function frameRuns(t: ThreadState): FrameRun[] {
 }
 
 /**
- * The tags of an ask's takes (T-028). The ask's count gives the number of
- * tags; a take with a higher number adds one, as in a log before T-028.
+ * The tags of an ask's takes. The ask's count gives the number of
+ * tags; a take with a higher number adds one, as in an older log.
  * While the run works, the tags take their names from the reply so far
  * (ThreadState.live.labels), and the take being written is the one that
  * the last write went into, while that take is not ready; else the first
@@ -161,8 +161,8 @@ export function takeOf(run: RunId, takes: TakeView[], id: TakeId): boolean {
 }
 
 /**
- * The takes that the page shows, one per run at most (T-019). A state from
- * a server before T-019 has no `showing`: its one shown take counts.
+ * The takes that the page shows, one per run at most. A state from
+ * an older server has no `showing`: its one shown take counts.
  */
 export const showingOf = (t: Pick<ThreadState, "shown" | "showing">): TakeId[] =>
   t.showing ?? (t.shown ? [t.shown] : []);
@@ -202,7 +202,7 @@ export function addMarks(into: Marks, from: Partial<Marks>) {
 
 /**
  * The run whose bar is open: the run the person opened, else the newest
- * run that works or is done (T-028: a run has its bar from the ask on).
+ * run that works or is done (a run has its bar from the ask on).
  * An ask that waits in the queue shows a tag. `chosen` is "" when the
  * person closed every bar, and undefined when they chose nothing since
  * the last ask.
@@ -227,9 +227,9 @@ export type BarSide = "above" | "below" | "left" | "right" | "inside";
  * fits does it go inside, at the bottom edge: the top of a drawer or card
  * holds its title and close button. It stays inside the viewport. With
  * `prefer` above or below, that side comes first while it fits, so a bar
- * keeps the side it opened on (T-028, T-032). A side that fits but covers
+ * keeps the side it opened on. A side that fits but covers
  * a box in `avoid`, such as another ask's element or a bar placed already,
- * gives way to the next side that fits and covers none (T-032).
+ * gives way to the next side that fits and covers none.
  */
 export function barSpot(
   el: Box,
@@ -251,7 +251,7 @@ export function barSpot(
     spots.sort((a, b) => Number(b.side === prefer) - Number(a.side === prefer));
   // An element too tall for the viewport and its bar: when the side it keeps has no room, the bar stops
   // at that edge of the viewport, over the element, as a sticky header does. It leaves with the element's
-  // other edge. So it does not jump beside the element when the page scrolls (T-042, B5).
+  // other edge. So it does not jump beside the element when the page scrolls (B5).
   const tall = el.height + size.h + g * 3 > v.h;
   if (tall && prefer === "above" && !spots[0]!.fits)
     return { left, top: Math.min(g, el.top + el.height - g - size.h), side: "above" };
@@ -269,7 +269,7 @@ export function barSpot(
 /** The width of expand at the end of the bar's row, with the row's gap: it shows only while the chat is closed. */
 export const BAR_EXPAND_W = 34;
 
-/** A bar or tag to place (T-032): its element's outline, and its size as drawn now. */
+/** A bar or tag to place: its element's outline, and its size as drawn now. */
 export interface BarAsk {
   /** The element's outline. */
   el: Box;
@@ -282,7 +282,7 @@ export interface BarAsk {
 }
 
 /**
- * Where a bar sits so its row of tags holds its place (T-032). The place
+ * Where a bar sits so its row of tags holds its place. The place
  * comes from the row alone, at its widest: the status line and expand come
  * and go without moving the tags. The status line goes on the side away
  * from the element (styles.ts): above the row when the bar sits above the
@@ -329,7 +329,7 @@ export function clearOf(b: Box, placed: Box[], v: Viewport): Box {
   return at;
 }
 
-/** One hold-Alt label to place (T-010). The boxes are the outlines, not the bare elements. */
+/** One hold-Alt label to place. The boxes are the outlines, not the bare elements. */
 export interface LabelAsk {
   /** The outline of the group's first element on screen: the label sits beside it. */
   anchor: Box;
@@ -432,9 +432,9 @@ export interface FrameActions {
   openChat(run: RunId): void;
   /** Cancels an ask that waits in the queue. */
   cancel(run: RunId): void;
-  /** Asks again, on the code on disk, for a stale take (T-014). */
+  /** Asks again, on the code on disk, for a stale take. */
   again(take: TakeView): void;
-  /** Opens or closes the cards of the takes' notes, for every bar (T-030). */
+  /** Opens or closes the cards of the takes' notes, for every bar. */
   toggleCard(): void;
 }
 
@@ -453,7 +453,7 @@ export function chosenTake(
   return takes.find((t) => showing.includes(t.id)) ?? takes.find((t) => t.id === picked.get(run)) ?? takes[0];
 }
 
-/** True when the run shows the original: the page shows none of its takes. Other runs may show theirs (T-019). */
+/** True when the run shows the original: the page shows none of its takes. Other runs may show theirs. */
 export const showsOriginal = (takes: TakeView[], showing: readonly TakeId[]) =>
   !takes.some((t) => showing.includes(t.id));
 
@@ -469,7 +469,7 @@ export interface SwitchView {
   asks: readonly RunId[];
   /** The chat (the panel) is open. While it is closed, the bar has no status line and has an expand icon. */
   chatOpen?: boolean;
-  /** The person has not closed the cards of the takes' notes (T-030): the note icon is pressed while a card shows. */
+  /** The person has not closed the cards of the takes' notes: the note icon is pressed while a card shows. */
   cardOpen?: boolean;
 }
 
@@ -533,15 +533,15 @@ export function renderFoldTag(f: FrameRun, act: FrameActions): HTMLElement {
   );
 }
 
-/** True when one of the run's takes is ready: [O] works from then on (T-028). */
+/** True when one of the run's takes is ready: [O] works from then on. */
 export const anyReady = (f: Pick<FrameRun, "tags">) => f.tags.some((t) => t.state === "ready");
 
-/** The take that the run shows, when its tag is ready: what ✕, ✓ and Enter act on (T-028). */
+/** The take that the run shows, when its tag is ready: what ✕, ✓ and Enter act on. */
 export function actTake(f: Pick<FrameRun, "tags">, showing: readonly TakeId[]): TakeView | undefined {
   return f.tags.find((t) => t.state === "ready" && t.take && showing.includes(t.take.id))?.take;
 }
 
-/** The ready takes of a run, by number: what Left and Right move between on the bar (T-028). */
+/** The ready takes of a run, by number: what Left and Right move between on the bar. */
 export const readyTakes = (f: Pick<FrameRun, "tags">): TakeView[] =>
   f.tags.flatMap((t) => (t.state === "ready" && t.take ? [t.take] : []));
 
@@ -549,9 +549,9 @@ export const readyTakes = (f: Pick<FrameRun, "tags">): TakeView[] =>
 const originalKey = () => (altKey() === "⌥" ? "⌥O" : "Alt+O");
 
 /**
- * The bar of a run (T-028), the same from the ask to the end: [O] for the
+ * The bar of a run, the same from the ask to the end: [O] for the
  * original, a thin divider, one tag per take, then ✕ Skip and ✓ Keep as
- * plain icons, a divider, the note icon (T-030), and expand while the chat
+ * plain icons, a divider, the note icon, and expand while the chat
  * is closed: `[O] | [1] [2]  ✕ ✓ | note expand`. Nothing in it comes or goes while the
  * run works; only the states change. Until the first take is ready, the
  * agent's step shows on its own line, which never changes the bar's
@@ -609,7 +609,7 @@ export function renderFrameBar(
         "aria-pressed": String(pressed),
         "aria-disabled": on ? null : "true",
         "aria-label": name,
-        // The take's note, when it has one, goes on its own line (T-024).
+        // The take's note, when it has one, goes on its own line.
         title: [name, on ? (take?.note ?? "") : ""].filter(Boolean).join("\n"),
         style: pulse !== undefined ? `animation-delay:-${Math.round(pulse)}ms` : null,
         "data-fkey": `tag:${f.run}:${t.no}`,
@@ -699,7 +699,7 @@ export function renderFrameBar(
       icon("skip"),
       icon("keep"),
       h("span", { class: "fsep", "aria-hidden": "true" }),
-      // The note icon opens and closes the card of the take's note (T-030). It is pressed while the card shows.
+      // The note icon opens and closes the card of the take's note. It is pressed while the card shows.
       h(
         "button",
         {
@@ -735,7 +735,7 @@ export function renderFrameBar(
   );
 }
 
-// ─── The card of a take's note (T-030) ──────────────────────────────────
+// ─── The card of a take's note ──────────────────────────────────
 
 /**
  * The take whose card the open bar shows, and whether its options are

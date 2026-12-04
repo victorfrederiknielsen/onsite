@@ -1,4 +1,4 @@
-// The overlay (T-004): one host element with a shadow root, appended to the
+// The overlay: one host element with a shadow root, appended to the
 // page's `html` element in a fixed position, so it never changes the app's
 // layout. It holds the dock, the panel and the page layer. It talks only
 // to the dev server: the routes under /__onsite/ and the server's events
@@ -147,8 +147,7 @@ function onScreen(r: DOMRect, v: Viewport): boolean {
 }
 
 /**
- * A selection's number and where its element sits in its list (T-041,
- * T-046): one spot for each length of the list (keepSpot), and the spot at
+ * A selection's number and where its element sits in its list: one spot for each length of the list (keepSpot), and the spot at
  * the last placement, to tell when the element shows another item.
  */
 interface PinMark {
@@ -159,7 +158,7 @@ interface PinMark {
   list: boolean;
 }
 
-/** How far up its item's box is, as a list longer than one showed: a list of one cannot tell (listSpot, T-046). */
+/** How far up its item's box is, as a list longer than one showed: a list of one cannot tell (listSpot). */
 const depthOf = (mark: PinMark) => (mark.spots.find((s) => s.count > 1) ?? mark.last)?.depth ?? 0;
 
 /** A drag of the dock, or of the panel by its header. */
@@ -217,7 +216,7 @@ const local = {
 export class Overlay {
   readonly host: HTMLElement;
   readonly shadow: ShadowRoot;
-  /** The style element of reduced motion's still fallbacks: on while reducedMotion() is true (T-039). */
+  /** The style element of reduced motion's still fallbacks: on while reducedMotion() is true. */
   private readonly reducedStyle: HTMLStyleElement;
   readonly ui: HTMLElement;
   readonly layer: PageLayer;
@@ -236,11 +235,11 @@ export class Overlay {
   model: string | undefined = undefined;
   /** The composer's default number of takes (Prefs.takes). */
   takes = 1;
-  /** The design base for new asks (Prefs.designBase); undefined for Off (T-027). */
+  /** The design base for new asks (Prefs.designBase); undefined for Off. */
   designBase: DesignBase | undefined = undefined;
-  /** How the logo moves while a run works (Prefs.working, T-039). The tab keeps it too, for the first render. */
+  /** How the logo moves while a run works (Prefs.working). The tab keeps it too, for the first render. */
   working: WorkingLogo = workingFrom(store.get("working"));
-  /** The Motion setting (Prefs.motion, T-039): reducedMotion() and `data-motion` follow it. The tab keeps it too. */
+  /** The Motion setting (Prefs.motion): reducedMotion() and `data-motion` follow it. The tab keeps it too. */
   motion: MotionPref = motionFrom(store.get("motion"));
 
   // The person's state in this tab.
@@ -268,7 +267,7 @@ export class Overlay {
   copied = false;
   /**
    * The toast that shows. Each toast has a new id. With the icon, the dock
-   * grows into a pill that holds it (T-037, pill.ts); a new toast gives the
+   * grows into a pill that holds it (pill.ts); a new toast gives the
    * pill its words. With the icon hidden, it slides in at the bottom centre.
    */
   toast: { text: string; undo?: ChangeId; id?: number } | null = null;
@@ -287,7 +286,7 @@ export class Overlay {
   private hoverBase: Element | null = null;
   /** The elements that ↑ left, newest last, so ↓ goes back down the same way. */
   private climbed: Element[] = [];
-  /** Where the pointer was at its last move on the page, with Alt held or not, for the hover after a scroll (T-034). */
+  /** Where the pointer was at its last move on the page, with Alt held or not, for the hover after a scroll. */
   private pointer: { x: number; y: number; alt: boolean; ours: boolean } | null = null;
   private rehoverId = 0;
   alt: "off" | "held" | "pinned" = "off";
@@ -305,16 +304,16 @@ export class Overlay {
   readonly picked = new Map<RunId, TakeId>();
   /** The run of the take that the person showed last: the panel's take switch shows its takes. */
   lastRun: RunId | "" = "";
-  /** The ask that the person moved the panel's take bar to (T-020); "" to follow the shown take. */
+  /** The ask that the person moved the panel's take bar to; "" to follow the shown take. */
   barAsk: RunId | "" = "";
   /**
-   * What the page showed before "Show the original everywhere" (T-023):
+   * What the page showed before "Show the original everywhere":
    * the shown takes in run order, and the take shown last. Null when there
    * is nothing to go back to.
    */
   beforeOriginal: { showing: TakeId[]; shown: TakeId | "" } | null = null;
   /**
-   * The person closed the cards of the takes' notes (T-030): with ✕ or
+   * The person closed the cards of the takes' notes: with ✕ or
    * Escape in a card, or the note icon. It holds for every bar until they
    * open a card again, and it lasts across reloads in the tab.
    */
@@ -330,9 +329,9 @@ export class Overlay {
   readonly hint: HTMLElement;
   /** Holds the toast while the icon is hidden. */
   readonly extras: HTMLElement;
-  /** The toast's pill at the dock (T-037). */
+  /** The toast's pill at the dock. */
   readonly pill: DockPill;
-  /** The logo's motion while a run works (T-039). */
+  /** The logo's motion while a run works. */
   readonly logo: LogoMotion;
   /** The dock's tooltip lives across renders. */
   readonly tipEl: HTMLElement;
@@ -354,7 +353,7 @@ export class Overlay {
   private threadScroll: { top: number; stick: boolean } | null = null;
   /** The next render keeps the thread's scroll as it is: a click in the panel never moves the thread. */
   private holdScroll = false;
-  /** The newest ask when the person sent one from the panel: the thread glides to the new ask when it shows (T-043). Null when none waits. */
+  /** The newest ask when the person sent one from the panel: the thread glides to the new ask when it shows. Null when none waits. */
   private sentAfter: string | null = null;
   /** The animation frame of the thread's glide to a new ask (glideDown), or 0. */
   private glide = 0;
@@ -364,18 +363,18 @@ export class Overlay {
   private quickWas = false;
   /**
    * Each selection: its number, the key of its outline, and where its
-   * element sits in its list, to find it again (T-033, T-041). A selection
+   * element sits in its list, to find it again. A selection
    * whose element is found again moves to the new element.
    */
   private readonly pinMarks = new WeakMap<Element, PinMark>();
   private nextPin = 1;
-  /** The quick chat hid while its text had the focus: the focus comes back with it (T-033). */
+  /** The quick chat hid while its text had the focus: the focus comes back with it. */
   private quickRefocus = false;
-  /** The side of its element that the quick chat opened on: it keeps that side while it fits (T-044). */
+  /** The side of its element that the quick chat opened on: it keeps that side while it fits. */
   private quickSide: { el: Element; side: QuickSpot["side"] } | null = null;
   private tipTimer = 0;
   private resizeTimer = 0;
-  /** While a resize has not rested: the anchor that the target check will choose then (T-042). */
+  /** While a resize has not rested: the anchor that the target check will choose then. */
   private resizeAnchor: DockAnchor | null = null;
   /** The timer of a snap that runs. The dock and the panel are not drawn again until it ends. */
   private snapTimer = 0;
@@ -416,12 +415,12 @@ export class Overlay {
     this.host = document.createElement(HOST_TAG);
     this.host.setAttribute("data-onsite-overlay", "");
     // The host itself takes no room. It sits at the document's top-left corner, so the page
-    // layer scrolls with the page (space.ts, ADR 0014); the dock, the panel and the rest are fixed.
+    // layer scrolls with the page (space.ts); the dock, the panel and the rest are fixed.
     // The browser's scroll anchoring never picks one of the overlay's boxes.
     this.host.style.cssText =
       "position:absolute;top:0;left:0;width:0;height:0;margin:0;padding:0;border:0;z-index:2147483647;display:block;overflow-anchor:none;";
     this.shadow = this.host.attachShadow({ mode: "open" });
-    // The still fallbacks follow the Motion setting: render turns them on and off (T-039).
+    // The still fallbacks follow the Motion setting: render turns them on and off.
     this.reducedStyle = h("style", { "data-reduced": "", media: "not all" }, reducedCss);
     this.shadow.append(h("style", null, css), this.reducedStyle);
     this.layer = new PageLayer(this.host, () => this.layerState(), {
@@ -452,7 +451,7 @@ export class Overlay {
         this.setTab("thread");
         this.setOpen(true);
       },
-      // The cards of the takes' notes (T-030).
+      // The cards of the takes' notes.
       toggleCard: () => this.setCardsClosed(!this.cardsClosed),
       closeCard: () => this.setCardsClosed(true),
       setOption: (take, option, value) => this.setOption(take, option, value),
@@ -460,9 +459,9 @@ export class Overlay {
       // After the draw that changed them: the panel checks its targets again.
       framesChanged: () => queueMicrotask(() => this.avoid()),
       // The quick chat follows its element as the page scrolls and changes. A selected
-      // element that React replaced is found again first: the draw then places again (T-033).
-      // The render also gives the chips their selection's element now (T-046).
-      // The hover follows the page under a pointer that stands still (rehover, T-046).
+      // element that React replaced is found again first: the draw then places again.
+      // The render also gives the chips their selection's element now.
+      // The hover follows the page under a pointer that stands still (rehover).
       positioned: () => {
         // A placement can come after destroy(): the overlay is off the page then, and renders nothing.
         if (this.refindPins() && this.host.isConnected) this.render();
@@ -475,7 +474,7 @@ export class Overlay {
     this.quickBox = h("div", { "data-quickbox": "" });
     this.hint = h("div", { class: "snaphint", hidden: true, "aria-hidden": "true", "data-snaphint": "" });
     this.extras = h("div", null);
-    // The pointer or the focus on the toast keeps it (T-037). The pill has the same hold for the focus (pill.ts).
+    // The pointer or the focus on the toast keeps it. The pill has the same hold for the focus (pill.ts).
     this.extras.addEventListener("pointerenter", () => this.holdToast("pointer", true));
     this.extras.addEventListener("pointerleave", () => this.holdToast("pointer", false));
     this.extras.addEventListener("focusin", () => this.holdToast("focus", true));
@@ -497,7 +496,7 @@ export class Overlay {
         this.refocusing = false;
       },
     });
-    // After a switch to Pulse during a run, the dot pulses once the brackets rest (T-049).
+    // After a switch to Pulse during a run, the dot pulses once the brackets rest.
     this.logo = new LogoMotion(this.shadow, undefined, () => this.render());
     setMotion(this.motion);
     this.tipEl = renderTip();
@@ -508,13 +507,13 @@ export class Overlay {
     const quickSpace = this.layer.space(this.quickBox, () => this.quickEl());
     this.ui.append(quickSpace, this.mover, this.hint, this.menu.el, this.extras, this.question.el, this.iconTip.el);
     this.shadow.append(this.layer.area, this.ui);
-    // An entrance plays once: its class goes when it ends, so a later change to the element cannot play it again (T-031).
+    // An entrance plays once: its class goes when it ends, so a later change to the element cannot play it again.
     const settle = (e: Event) => {
       if (e.target instanceof Element) e.target.classList.remove(...ENTRANCE);
     };
     this.ui.addEventListener("animationend", settle);
     this.ui.addEventListener("animationcancel", settle);
-    // The wheel over a part with nothing to scroll goes on to the page (T-040).
+    // The wheel over a part with nothing to scroll goes on to the page.
     this.cleanups.push(watchWheel(this.shadow));
     this.textarea = h("textarea", { rows: 1 });
     this.textarea.addEventListener("input", () => {
@@ -606,7 +605,7 @@ export class Overlay {
     const before = this.thread;
     this.thread = s;
     this.sayStale(before, s);
-    // Each shown take is its run's chosen take, wherever the switch came from (T-019).
+    // Each shown take is its run's chosen take, wherever the switch came from.
     for (const id of showingOf(s)) {
       const t = s.takes.find((x) => x.id === id);
       if (t) this.picked.set(t.of, t.id);
@@ -628,7 +627,7 @@ export class Overlay {
       JSON.stringify(before.takes.map(stateOf)) !== JSON.stringify(s.takes.map(stateOf));
     if (takesChanged && this.alt !== "off") void this.loadMarks();
     if (takesChanged) this.diff = null;
-    // A new run: its bar opens at once (T-028), in place of the bar the person chose.
+    // A new run: its bar opens at once, in place of the bar the person chose.
     if (s.running && s.running !== before.running) this.chosenBar = undefined;
     if (takesChanged || s.running !== before.running || writes(s) !== writes(before)) this.loadFrameMarksSoon();
     this.render();
@@ -640,7 +639,7 @@ export class Overlay {
    * The server showed the original for a run because its shown take went
    * stale: say why, once. The first state compares with the takes that
    * this tab showed before a reload, since a restart of the dev server
-   * reloads the page. Each run counts on its own (T-019).
+   * reloads the page. Each run counts on its own.
    */
   private sayStale(before: ThreadState, s: ThreadState) {
     const prev = this.stateSeen ? showingOf(before) : (store.get("shown") ?? "").split(" ").filter(Boolean);
@@ -729,8 +728,8 @@ export class Overlay {
     on("scroll", () => this.onScroll(), { capture: true, passive: true });
     on("resize", () => {
       // The dock and the panel keep their anchor; the target check waits until the resize rests.
-      // The page layer places at once, so the panel and the card move in the same frame (T-033).
-      // Until the resize rests, the card keeps off the place that the panel goes to then (panelBox, T-042).
+      // The page layer places at once, so the panel and the card move in the same frame.
+      // Until the resize rests, the card keeps off the place that the panel goes to then (panelBox).
       clearTimeout(this.resizeTimer);
       this.resizeTimer = window.setTimeout(() => {
         this.resizeAnchor = null;
@@ -746,7 +745,7 @@ export class Overlay {
       this.placePill();
       this.recheckScheme();
     });
-    // A CSS transition or keyframe animation moves elements with no change to the DOM: the layer follows it (T-033, T-041).
+    // A CSS transition or keyframe animation moves elements with no change to the DOM: the layer follows it.
     for (const type of [
       "transitionrun",
       "transitionend",
@@ -757,9 +756,9 @@ export class Overlay {
     ] as const)
       on(type, (e) => this.layer.follow(e), { capture: true, passive: true });
     const mo = new MutationObserver(() => this.layer.schedule());
-    // The whole page, with <head>, where a CSS update lands (T-033).
+    // The whole page, with <head>, where a CSS update lands.
     mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
-    // The overlay's own parts, such as the chips that a slider adds to the card of a take's note (T-033).
+    // The overlay's own parts, such as the chips that a slider adds to the card of a take's note.
     mo.observe(this.shadow, { subtree: true, childList: true, characterData: true });
     this.cleanups.push(() => mo.disconnect());
     // A slow safety net for layout changes that no event or observer names.
@@ -767,7 +766,7 @@ export class Overlay {
       if (this.layer.busy()) this.layer.schedule();
     }, 500);
     this.cleanups.push(() => clearInterval(t));
-    // With Motion at System, a change of the system's setting applies at once (T-039).
+    // With Motion at System, a change of the system's setting applies at once.
     try {
       const mql = matchMedia("(prefers-reduced-motion: reduce)");
       const change = () => this.render();
@@ -816,7 +815,7 @@ export class Overlay {
 
   /**
    * While the pointer picks, the hover takes the stamped element under the
-   * pointer now, also when the pointer stands still (B7, T-046). The page
+   * pointer now, also when the pointer stands still (B7). The page
    * moves under it on a scroll, a DOM change such as an item added at the
    * top of a list, or a motion: each placement of the layer checks again.
    * So an Alt-click selects the element that the hover box shows.
@@ -837,7 +836,7 @@ export class Overlay {
    * element inside it. So an element that the pointer cannot reach on its
    * own, such as a wrapper exactly the size of its child, can be selected.
    * Outside Select mode, the arrows need Alt. In a text field, the arrows
-   * stay with the field, also with Alt: Alt+↑ moves the caret there (T-041).
+   * stay with the field, also with Alt: Alt+↑ moves the caret there.
    * Returns true when it takes the key: also at the top or the bottom, so
    * the page does not scroll.
    */
@@ -905,12 +904,12 @@ export class Overlay {
    * element goes.
    */
   togglePin(el: Element) {
-    // A chip drawn before its selection was found again holds the old element: it names the same selection (T-041).
+    // A chip drawn before its selection was found again holds the old element: it names the same selection.
     const mark = this.pinMarks.get(el);
     const i = this.pins.findIndex((p) => p === el || (mark !== undefined && this.pinMarks.get(p) === mark));
     if (i >= 0) this.pins.splice(i, 1);
     else {
-      // The item of a gone selection takes that selection back, not a second one (T-046).
+      // The item of a gone selection takes that selection back, not a second one.
       const back = this.pins.findIndex((p) => !p.isConnected && this.ownItem(p, el));
       if (back >= 0) {
         const old = this.markOf(this.pins[back]!);
@@ -966,14 +965,14 @@ export class Overlay {
     return mark;
   }
 
-  /** Keeps the spot that a selection's element has now (keepSpot, T-046). */
+  /** Keeps the spot that a selection's element has now (keepSpot). */
   private noteSpot(mark: PinMark, now: ListSpot) {
     mark.spots = keepSpot(mark.spots, now);
     mark.last = now;
     if (now.count > 1) mark.list = true;
   }
 
-  /** True when a gone selection's item is the one of `el`: the same stamp and the same words of its own (T-046). */
+  /** True when a gone selection's item is the one of `el`: the same stamp and the same words of its own. */
   private ownItem(gone: Element, el: Element): boolean {
     const mark = this.pinMarks.get(gone);
     return (
@@ -984,7 +983,7 @@ export class Overlay {
   }
 
   /**
-   * Keeps each selection on its own item (T-033, T-041, T-046; ADR 0015).
+   * Keeps each selection on its own item.
    * While its element shows its item, the spot for the list's length now
    * follows it at each placement (noteSpot), such as after a sort; the
    * spots for other lengths stay. An element of a list whose own words and
@@ -1030,7 +1029,7 @@ export class Overlay {
 
   /**
    * The selected element that the quick chat sits beside: the first one
-   * that is on the page and laid out (T-041). A selection whose element is
+   * that is on the page and laid out. A selection whose element is
    * gone does not hold the quick chat away from the others.
    */
   private quickEl(): Element | undefined {
@@ -1046,7 +1045,7 @@ export class Overlay {
    * Puts the quick chat's card beside the first selected element that is
    * on the page (quick.ts, quickEl). It hides while no selected element is
    * there, or while that element is off screen, and comes back with it,
-   * with its text and its focus (T-033).
+   * with its text and its focus.
    */
   placeQuick() {
     const card = this.quickBox.firstElementChild as HTMLElement | null;
@@ -1081,13 +1080,13 @@ export class Overlay {
       h: card.offsetHeight || 80,
       tab: tab ? { w: tab.offsetWidth, h: tab.offsetHeight } : undefined,
     };
-    // The card of a take's note and the bars go first; the quick chat keeps off them as placed now (T-044).
+    // The card of a take's note and the bars go first; the quick chat keeps off them as placed now.
     const room = this.layer.quickRoom();
-    // It keeps the side it opened on beside this element while that side fits (T-044, B3-3).
+    // It keeps the side it opened on beside this element while that side fits (B3-3).
     const kept = this.quickSide && this.quickSide.el === el ? this.quickSide.side : undefined;
     const spot = quickSpot(frame, size, v, room(0), kept);
     if (!kept && el) this.quickSide = { el, side: spot.side };
-    // Held at the viewport's edge, it is fixed, so a scroll does not move it (space.ts, T-040).
+    // Held at the viewport's edge, it is fixed, so a scroll does not move it (space.ts).
     // The card and the bars move with the page too, unless they are fixed.
     card.style.position = held(spot.top, (dy) => quickSpot(lower(frame, dy), size, v, room(dy), kept).top)
       ? "fixed"
@@ -1102,7 +1101,7 @@ export class Overlay {
    * Fits the textarea to its text: one line at first, up to TEXT_MAX, then
    * it scrolls. It keeps the text's scroll. The composer grows into the
    * thread's view: a thread at its bottom stays at its bottom, and the end
-   * of the newest reply stays in view (T-043).
+   * of the newest reply stays in view.
    */
   private fitText() {
     const ta = this.textarea;
@@ -1158,7 +1157,7 @@ export class Overlay {
         // In the composer the wait is longer, so ⌥↵ (pin as comment) does not flash it.
         const wait = this.activeInside() === this.textarea ? ALT_WAIT_TYPING : ALT_WAIT;
         this.altTimer = window.setTimeout(() => this.altDown(), wait);
-        // In a text field, Alt is part of typing, as in Alt+↑ or Alt+E: no hover flashes (T-041).
+        // In a text field, Alt is part of typing, as in Alt+↑ or Alt+E: no hover flashes.
         if (!this.typing()) this.hoverUnder();
       }
       return;
@@ -1206,12 +1205,12 @@ export class Overlay {
         this.pins = [];
         this.hover = null;
       } else if (this.open && this.tab !== "thread" && this.isOurs(e)) {
-        // Changes and Export open over the thread: Escape goes back to it (T-029).
+        // Changes and Export open over the thread: Escape goes back to it.
         this.setTab("thread");
         this.textarea.focus();
         return;
       } else if (this.open && this.isOurs(e)) {
-        // The focus goes to the dock, not to the page, so Enter opens the panel again (T-049).
+        // The focus goes to the dock, not to the page, so Enter opens the panel again.
         this.setOpen(false);
         this.focusDock();
         return;
@@ -1223,9 +1222,9 @@ export class Overlay {
 
   /**
    * Alt went down: the hover box shows at once on the stamped element under
-   * the pointer, as a move of the pointer would show it (T-033). Over the
+   * the pointer, as a move of the pointer would show it. Over the
    * overlay's own parts, nothing is hovered. While a text field has the
-   * focus, Alt does not call this: the hover waits for a move (T-041).
+   * focus, Alt does not call this: the hover waits for a move.
    */
   private hoverUnder() {
     const p = this.pointer;
@@ -1384,7 +1383,7 @@ export class Overlay {
     store.set("motion", this.motion === "system" ? null : this.motion);
   }
 
-  /** Sets how the logo moves while a run works: Corner hops, Relay or Pulse (T-039). */
+  /** Sets how the logo moves while a run works: Corner hops, Relay or Pulse. */
   async setWorking(next: WorkingLogo) {
     const before = this.working;
     this.working = next;
@@ -1398,7 +1397,7 @@ export class Overlay {
     this.render();
   }
 
-  /** Sets the overlay's motion: System, Full or Reduced (T-039). It applies at once, everywhere in the overlay. */
+  /** Sets the overlay's motion: System, Full or Reduced. It applies at once, everywhere in the overlay. */
   async setMotionPref(next: MotionPref) {
     const before = this.motion;
     this.motion = next;
@@ -1462,7 +1461,7 @@ export class Overlay {
     this.open = open;
     store.set("open", open ? "1" : null);
     if (open) this.setTip(false);
-    // The menu opens over the open panel (T-035): it closes when the panel opens or closes.
+    // The menu opens over the open panel: it closes when the panel opens or closes.
     this.menu.close();
     // The panel takes over the quick chat's draft and selection.
     if (open) this.quick = false;
@@ -1529,7 +1528,7 @@ export class Overlay {
       this.setTip(false);
       this.menu.close();
       this.mover.classList.add("dragging");
-      // The toast's pill folds at once (T-037). After the snap, a toast that still shows grows again at the new place.
+      // The toast's pill folds at once. After the snap, a toast that still shows grows again at the new place.
       this.dropPill();
     }
     e.preventDefault();
@@ -1582,7 +1581,7 @@ export class Overlay {
    * "back" do not. Under reduced motion they jump.
    */
   private snapTo(next: DockAnchor, why: "person" | "avoid" | "back") {
-    // The toast's pill does not glide with the dock: it goes at once, and grows again at the new anchor (T-037).
+    // The toast's pill does not glide with the dock: it goes at once, and grows again at the new anchor.
     if (next !== this.anchor) this.dropPill();
     const els = [...this.mover.querySelectorAll<HTMLElement>(".dock, .panel")];
     const before = els.map((el) => el.getBoundingClientRect());
@@ -1598,7 +1597,7 @@ export class Overlay {
     this.drag = null;
     this.mover.style.transform = "";
     this.place();
-    // The card of a take's note moves off the panel's new place now, in the same frame (T-032).
+    // The card of a take's note moves off the panel's new place now, in the same frame.
     this.layer.position();
     this.recheckScheme();
     const moved = els.flatMap((el, i) => {
@@ -1609,7 +1608,7 @@ export class Overlay {
       return dx === 0 && dy === 0 ? [] : [{ el, dx, dy }];
     });
     // The panel that just opened pops in at its place. The dock does not glide
-    // across the page to it: it fades in there with the panel (T-035).
+    // across the page to it: it fades in there with the panel.
     const opening = this.mover.querySelector(".panel.opening") !== null;
     if (opening) for (const m of moved) if (m.el.matches(".dock")) m.el.classList.add("in");
     const moves = opening ? [] : moved;
@@ -1687,10 +1686,10 @@ export class Overlay {
   /**
    * The open panel's box at an anchor: where it ends up, not where a snap
    * or its opening animation shows it now. The card of a take's note keeps
-   * clear of this box, so it moves once when the panel moves (T-032). While
+   * clear of this box, so it moves once when the panel moves. While
    * a resize rests, the layer's state gives the anchor that the target check
    * will choose, so the card goes there at once and does not move again
-   * when the panel glides (T-042, B10).
+   * when the panel glides (B10).
    */
   private panelBox(at: DockAnchor = this.anchor): Box | null {
     const panel = this.ui.querySelector<HTMLElement>(".panel");
@@ -1736,12 +1735,12 @@ export class Overlay {
     };
     const panel = this.mover.querySelector<HTMLElement>(".panel");
     beside(panel, PANEL_W);
-    // One height for every view: the header stays in place while the thread grows or the view changes (T-035).
+    // One height for every view: the header stays in place while the thread grows or the view changes.
     if (panel) panel.style.height = `${panelHeight(a, v)}px`;
-    // The toast's pill lays out after the page layer, in placePill (T-045).
+    // The toast's pill lays out after the page layer, in placePill.
     beside(this.tipEl, TIP_W, TIP_GAP);
     if (this.menu.open) {
-      // With the panel open, the menu opens over it, under its ⋯ button, and the panel stays open (T-035).
+      // With the panel open, the menu opens over it, under its ⋯ button, and the panel stays open.
       const over = panel ? this.menuSpot(panel) : null;
       const m = this.menu.el;
       m.toggleAttribute("data-over", over !== null);
@@ -1759,9 +1758,9 @@ export class Overlay {
 
   /**
    * Lays the toast's pill out at the dock. It grows along the dock's row and
-   * stops at the open panel's edge (T-037). Where it can, it keeps off the
+   * stops at the open panel's edge. Where it can, it keeps off the
    * card of a take's note, the quick chat and the selected elements
-   * (T-045). It reads their boxes as they show now, so it lays out after
+   *. It reads their boxes as they show now, so it lays out after
    * the page layer has drawn or moved.
    */
   private placePill() {
@@ -1887,8 +1886,8 @@ export class Overlay {
   /**
    * The take that the next ask builds on, and the number of asks whose
    * shown takes serve the selected elements (base.ts, pickBase): the shown
-   * take that serves their files, else the take shown last (T-022). An ask
-   * that waits in the queue builds only on a take of a finished run (T-021).
+   * take that serves their files, else the take shown last. An ask
+   * that waits in the queue builds only on a take of a finished run.
    */
   basePick(): Base | undefined {
     return pickBase(
@@ -1902,7 +1901,7 @@ export class Overlay {
     return this.basePick()?.take;
   }
 
-  /** True when the composer can send: while a run works, the ask waits in the queue (T-016). */
+  /** True when the composer can send: while a run works, the ask waits in the queue. */
   canSend(): boolean {
     return !this.busy && !this.queueFull() && (this.draft.trim() !== "" || this.chosen.length > 0);
   }
@@ -1920,8 +1919,8 @@ export class Overlay {
 
   /**
    * With the panel open, the thread glides to the new ask when it shows,
-   * also when the person reads further up (T-043). That holds for an ask
-   * from Send, from a preset and from a take's card (T-049).
+   * also when the person reads further up. That holds for an ask
+   * from Send, from a preset and from a take's card.
    */
   private glideToNextAsk(sent: boolean) {
     this.sentAfter = sent && this.open ? this.lastAsk() : null;
@@ -1934,10 +1933,10 @@ export class Overlay {
    */
   async ask(message: string, count: number, comments: CommentId[] = []): Promise<boolean> {
     if (this.busy || this.queueFull()) return false;
-    // The context reads the selected elements now: one that React replaced is found first (T-033).
+    // The context reads the selected elements now: one that React replaced is found first.
     this.refindPins();
     const context = pageContext(this.pins, { host: this.host, scheme: this.pageScheme });
-    // The take that serves the selection, else the take shown last (T-022).
+    // The take that serves the selection, else the take shown last.
     // With none, the ask starts from the files on disk.
     const base = this.baseTake();
     this.glideToNextAsk(true);
@@ -1975,7 +1974,7 @@ export class Overlay {
     }
   }
 
-  /** Opens or closes the cards of the takes' notes, for every bar; the tab remembers it (T-030). */
+  /** Opens or closes the cards of the takes' notes, for every bar; the tab remembers it. */
   setCardsClosed(closed: boolean) {
     this.cardsClosed = closed;
     store.set("cards", closed ? "closed" : null);
@@ -1983,7 +1982,7 @@ export class Overlay {
   }
 
   /**
-   * Moves an option of a take from its card (T-030). Onsite rewrites the
+   * Moves an option of a take from its card. Onsite rewrites the
    * value in the take's file, and the page updates by HMR. No agent call.
    * Resolves false when the move did not land.
    */
@@ -1999,7 +1998,7 @@ export class Overlay {
   }
 
   /**
-   * Sends an ask from a take's card that refines the take (T-030): one
+   * Sends an ask from a take's card that refines the take: one
    * take, with the take as its base, on the elements that its ask
    * selected. It shows in the thread like any ask, and waits in the queue
    * while a run works. The composer's selection and draft stay as they are.
@@ -2052,8 +2051,8 @@ export class Overlay {
   /**
    * Original, apart from the takes: shows the code on disk for this run, or,
    * when the run shows the original, its chosen take again. Other runs keep
-   * what they show (T-019). While the run works, it goes back to a ready
-   * take: the chosen one when it is ready, else the first (T-028).
+   * what they show. While the run works, it goes back to a ready
+   * take: the chosen one when it is ready, else the first.
    */
   toggleOriginal(run: RunId) {
     const takes = this.openTakes().filter((t) => t.of === run);
@@ -2066,7 +2065,7 @@ export class Overlay {
   }
 
   /**
-   * ⌥O toggles the original for the open bar's ask (T-028): anywhere on
+   * ⌥O toggles the original for the open bar's ask: anywhere on
    * the page and in Onsite's composer, but not in the app's own text
    * fields, where it types as usual. It matches the O key, not the
    * character, so it works on every keyboard layout. Returns true when it
@@ -2114,7 +2113,7 @@ export class Overlay {
   /**
    * Shows a take for its run, or the original (for `run` when it is set,
    * else for every run), by HMR. The other runs keep what they show
-   * (T-019). The elements it switches get a short unblur.
+   *. The elements it switches get a short unblur.
    */
   async show(take: TakeId | "", run?: RunId) {
     if (this.busy) return;
@@ -2150,7 +2149,7 @@ export class Overlay {
     const wait = this.waitUpdate();
     try {
       const out = await this.client.call("POST show", take === "" && run ? { take, run } : { take });
-      // A server before T-019 answers no showing: its one take is all that shows.
+      // An older server answers no showing: its one take is all that shows.
       this.thread = { ...this.thread, shown: out.take, showing: out.showing ?? (out.take ? [out.take] : []) };
       if (out.files.length) {
         await wait;
@@ -2182,7 +2181,7 @@ export class Overlay {
   }
 
   /**
-   * What "Show the original everywhere" offers (T-023): "original" while
+   * What "Show the original everywhere" offers: "original" while
    * a take shows; "back" while every ask shows the original after a press
    * of it, and a take that showed before is still open and not stale; ""
    * when it offers nothing.
@@ -2330,7 +2329,7 @@ export class Overlay {
   }
 
   /**
-   * Pin as comment (T-018): pins the composer's text as a comment on the
+   * Pin as comment: pins the composer's text as a comment on the
    * first selected element. The text and the selection clear, the quick
    * chat closes, and the panel stays as it is.
    */
@@ -2465,7 +2464,7 @@ export class Overlay {
 
   /**
    * Builds the export's prompt before the Export view opens, so the view
-   * opens at its final height (T-031). It waits at most `ms`.
+   * opens at its final height. It waits at most `ms`.
    */
   async prepareExport(ms = 400) {
     clearTimeout(this.exportTimer);
@@ -2531,7 +2530,7 @@ export class Overlay {
 
   /**
    * One toast at a time, for 4 s (TOAST_MS). The dock grows into a pill
-   * that holds it (T-037); with the icon hidden, it shows at the bottom
+   * that holds it; with the icon hidden, it shows at the bottom
    * centre. While the pointer or the focus is on it, it stays.
    */
   showToast(text: string, undo?: ChangeId) {
@@ -2627,9 +2626,9 @@ export class Overlay {
     this.host.dataset.motion = reduced ? "reduce" : "full";
     const media = reduced ? "all" : "not all";
     if (this.reducedStyle.media !== media) this.reducedStyle.media = media;
-    // The logo moves while a run works, and settles on its corners when the run ends (T-039).
+    // The logo moves while a run works, and settles on its corners when the run ends.
     this.logo.update(Boolean(this.thread.running), this.working, reduced);
-    // With the icon hidden, the toast shows at the bottom centre, as before T-037.
+    // With the icon hidden, the toast shows at the bottom centre.
     if (this.hidden && this.pill.shows) this.pill.drop();
     if (this.drag || this.snapTimer) this.stale = true;
     else this.renderMover();
@@ -2650,9 +2649,9 @@ export class Overlay {
    * Draws the dock and the panel. The parts that stay stay on the page and
    * only change where they differ (dom.ts, morph), so the spinner turns on,
    * a selection in the thread holds and the thread keeps its scroll
-   * (T-031). The thread follows new lines while it is at the bottom. When
+   *. The thread follows new lines while it is at the bottom. When
    * the person reads further up, the line they read stays where it is
-   * (T-043). Changes and Export keep their scroll.
+   *. Changes and Export keep their scroll.
    */
   private renderMover() {
     this.stale = false;
@@ -2665,7 +2664,7 @@ export class Overlay {
     const view = this.open ? this.tab : "";
     const viewWas = this.viewWas;
     this.viewWas = view;
-    // Only the thread sticks to its bottom. A view that fits is at its bottom too, so a diff that opens would pull it down (T-043).
+    // Only the thread sticks to its bottom. A view that fits is at its bottom too, so a diff that opens would pull it down.
     const stick = !hold && (!body || (viewWas === "thread" && atEnd(body)));
     // The reader's place: the parts of the thread at the top of its view, to put back after the render.
     const reading = body && !stick && !hold && !this.glide && viewWas === "thread" && view === "thread";
@@ -2685,11 +2684,11 @@ export class Overlay {
         : tipKey
           ? `[data-tip-key="${CSS.escape(tipKey)}"]`
           : (handles.find((sel) => active?.matches(sel) && this.mover.contains(active)) ?? "");
-    // A control of the panel that a render drops, with no like: the focus goes to the textarea (T-038).
+    // A control of the panel that a render drops, with no like: the focus goes to the textarea.
     const inPanel = Boolean(active && before?.contains(active));
     const { selectionStart, selectionEnd } = this.textarea;
     const dock = this.hidden ? [] : renderDock(this);
-    // The toast's pill lies under the dock (T-037). It stays one element while it grows, shows and folds.
+    // The toast's pill lies under the dock. It stays one element while it grows, shows and folds.
     const pill = this.hidden ? null : this.pill.sync(this.toast ? renderToast(this) : null);
     morphChildren(this.mover, [...(pill ? [pill] : []), ...dock, this.open ? renderPanel(this, opening) : this.tipEl]);
     const panel = this.mover.querySelector<HTMLElement>(".panel");
@@ -2736,8 +2735,8 @@ export class Overlay {
   /**
    * Scrolls the thread to its bottom: a short glide, or a jump with
    * reduced motion. The glide aims at the bottom of each frame, so it
-   * follows a reply that grows meanwhile (T-043). A scroll of the person's
-   * own (the wheel, a touch, the scroll bar) stops it (T-049).
+   * follows a reply that grows meanwhile. A scroll of the person's
+   * own (the wheel, a touch, the scroll bar) stops it.
    */
   private glideDown(body: HTMLElement) {
     this.stopGlide();
@@ -2805,7 +2804,7 @@ export class Overlay {
       this.textarea.focus({ preventScroll: true });
       this.textarea.setSelectionRange(selectionStart, selectionEnd);
     } else if (inCard) {
-      // As in the panel (renderMover): the focus goes to the button's like, else to the textarea (T-038).
+      // As in the panel (renderMover): the focus goes to the button's like, else to the textarea.
       const like = tipKey ? card.querySelector<HTMLElement>(`[data-tip-key="${CSS.escape(tipKey)}"]`) : null;
       (like ?? (card.contains(this.textarea) ? this.textarea : null))?.focus({ preventScroll: true });
     }
@@ -2815,9 +2814,9 @@ export class Overlay {
 
   /**
    * Puts the reply so far in place, without a whole render. It has the
-   * final reply's paragraphs and lines (T-049). The paragraphs that stay
+   * final reply's paragraphs and lines. The paragraphs that stay
    * stay, and a text that grows takes only the new piece at its end
-   * (dom.ts, morph), so a selection in it holds (T-043). A thread at the
+   * (dom.ts, morph), so a selection in it holds. A thread at the
    * bottom follows it.
    */
   private renderLive() {
@@ -2867,7 +2866,7 @@ const stateOf = (t: TakeView) => `${t.id}:${t.state}`;
 /** True when a scroll box is at its bottom, or less than 24 px from it. A box that fits is at its bottom. */
 const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
 
-/** A part of the thread, and the distance from the top of the thread's view to its top (T-043). */
+/** A part of the thread, and the distance from the top of the thread's view to its top. */
 interface Place {
   /** The `data-key` of its turn, or of the line between turns. */
   line: string;

@@ -157,7 +157,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
 
   /**
    * The last update of each module that the plugin sent: when it went out,
-   * and whether a fetch of the module started since (T-036).
+   * and whether a fetch of the module started since.
    */
   const lastUpdate = new WeakMap<EnvironmentModuleNode, { at: number; fetching: boolean }>();
 
@@ -166,7 +166,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
    * right before their update goes out. `reloadModule`, and the modules that
    * the hotUpdate hook adds, get only an HMR invalidation. Vite then still
    * caches a transform that read the old code before the change and ends
-   * after it, and serves it for the update (T-036).
+   * after it, and serves it for the update.
    */
   const changing = (mods: Iterable<EnvironmentModuleNode>) => {
     if (!server) return;
@@ -180,7 +180,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
 
   /**
    * Waits until the page has fetched the last update of each module, before
-   * the next one goes out (T-036). The React plugin's code imports the module
+   * the next one goes out. The React plugin's code imports the module
    * itself, and Vite gives that import the URL of the newest update when it
    * transforms the module. So a page that fetches an update after the next
    * one went out gets the newer code too, runs it first and its own older
@@ -295,7 +295,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
   let round: { n: number; files: string[]; done: Promise<void> } = { n: 0, files: [], done: Promise.resolve() };
 
   /**
-   * The files that a keep, an undo or a recovery writes now (T-011). Vite's
+   * The files that a keep, an undo or a recovery writes now. Vite's
    * watcher sees each file on its own, so the hotUpdate hook holds their
    * updates; when the core has written them all, they go out in one round,
    * with the files of a switch that came meanwhile (`extra`).
@@ -353,7 +353,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
     // nothing new in view. The core sends reason "keep" before it writes any
     // file, and only when the kept take shows; when another take of its run
     // shows, it sends reason "show", and the plugin runs a normal round back
-    // to the original first. Other runs' takes stay served (T-019).
+    // to the original first. Other runs' takes stay served.
     if (e.reason === "keep" && keeping !== null && e.before.includes(keeping) && !e.showing.includes(keeping)) {
       serveShown(e.showing);
       pending.delete(keeping);
@@ -370,7 +370,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
     }
     // A file of a shown take changed on disk, and Vite handles that change
     // now (the watchChange hook waits for the core). The take's other files
-    // join that update, so the original lands in one round (T-014). When
+    // join that update, so the original lands in one round. When
     // more than one run's take went stale, each joins the same update.
     if (e.reason === "stale" && watching.size > 0 && (!batch || watching.has(batch.anchor))) {
       if (batch) {
@@ -393,7 +393,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
 
   const onWrote = (e: Extract<CoreEvent, { type: "wrote" }>) => {
     if (!core || !inScope(e.path)) return;
-    // The person moved an option (T-030): the page updates by HMR, and nothing flashes.
+    // The person moved an option: the page updates by HMR, and nothing flashes.
     if (e.by === "person") {
       if (!shown.ids.includes(e.take)) return;
       const changed = serveShown(shown.ids);
@@ -401,7 +401,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
       return;
     }
     // The marks come from the content that this write wrote, now, before a
-    // later write can shift its lines (fixes the T-196 rough edge).
+    // later write can shift its lines.
     const content = core.take(e.take)?.files.find((f) => f.path === e.path)?.after;
     const marks: Marks =
       typeof content === "string"
@@ -549,7 +549,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
         await c.deletePreset(r.id);
         return {};
       }),
-    // The person moved an option in a take's card (T-030): the core rewrites the value, HMR shows it.
+    // The person moved an option in a take's card: the core rewrites the value, HMR shows it.
     "POST option": (r) => withCore((c) => c.setOption(r)),
   };
 
@@ -670,7 +670,7 @@ export function createPlugin(opts: OnsiteOptions = {}, internal: Internal = {}):
         return b.mods;
       }
       // A file that a keep or an undo writes: its update waits for the
-      // change's one round (T-011).
+      // change's one round.
       const h = hold;
       if (h?.files.has(o.file)) {
         h.seen.add(o.file);

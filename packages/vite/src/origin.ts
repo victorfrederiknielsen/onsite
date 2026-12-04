@@ -1,6 +1,6 @@
 // The same-origin check of every route under /__onsite/. The trust boundary
-// is the dev server's own origin (ADR 0001): only its own page may call the
-// routes. Ported from Loupe (T-194, T-195).
+// is the dev server's own origin: only its own page may call the
+// routes.
 
 /** The request fields that the checks read. */
 export interface RequestLike {

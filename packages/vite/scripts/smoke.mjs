@@ -1,4 +1,4 @@
-// Proves the packed @useonsite/vite in a fresh app (T-006): `npm run check:pack`.
+// Proves the packed @useonsite/vite in a fresh app: `npm run check:pack`.
 //
 // It packs the plugin (scripts/pack.mjs), makes a small Vite and React app
 // in a temporary folder, installs the tarball there from the npm cache

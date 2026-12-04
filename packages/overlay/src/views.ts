@@ -1,7 +1,7 @@
 // The overlay's views, drawn from its state with plain DOM: the dock, and
 // the panel with its header, the thread, the Changes and Export views over
 // it, the take bar and the composer. Layout and copy follow the design
-// canvas ("Prototype") and the mock "Quiet panel" (T-029). Text from the
+// canvas ("Prototype") and the mock "Quiet panel". Text from the
 // server goes in as text, never as HTML.
 
 import type { ChangedFile, Entry } from "@onsite/core";
@@ -75,7 +75,7 @@ export function renderDock(o: Overlay): HTMLElement[] {
         blur: () => o.setTip(false),
       },
     },
-    // While a run works, the logo's brackets move round it, or its dot pulses (T-039, logo.ts).
+    // While a run works, the logo's brackets move round it, or its dot pulses (logo.ts).
     logoMark(26, 2.8, o.logo.pulse),
     // While a run works, the badge counts the runs that work and wait; after it, the takes to keep or skip.
     running && queued
@@ -142,7 +142,7 @@ export function renderTip(): HTMLElement {
 
 /**
  * The toast, if one shows: its words and Undo. They go in the dock's pill
- * (T-037, pill.ts), or at the bottom centre while the icon is hidden. Its
+ * (pill.ts), or at the bottom centre while the icon is hidden. Its
  * key is new for each toast, so a render keeps the one that shows and new
  * words fade in. The whole text stays in it for screen readers, also when
  * the pill shows only two lines.
@@ -165,7 +165,7 @@ export function renderToast(o: Overlay): HTMLElement | null {
 const VIEW_TITLE = { changes: "Changes", export: "Export" } as const;
 
 /**
- * The panel (T-029): one header row, the thread, the take bar and the
+ * The panel: one header row, the thread, the take bar and the
  * composer. Changes and Export open from the menu over the thread, with a
  * back arrow; Escape goes back too.
  */
@@ -185,7 +185,7 @@ export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
         )
       : null,
     view ? renderViewHead(o, view) : null,
-    // The body stays across renders and views, so the thread keeps its scroll (T-031).
+    // The body stays across renders and views, so the thread keeps its scroll.
     h(
       "div",
       { class: "body scroll", id: "os-view", role: view ? "region" : null, "aria-label": view || null },
@@ -319,7 +319,7 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
   const running = o.thread.running === ask.id;
   const many = ask.kind === "takes" || (reply?.takes?.length ?? 0) > 1;
   const steps = ask.steps ?? [];
-  // No chip for the selected elements: the frame on the page shows them (T-029). A comment has no frame.
+  // No chip for the selected elements: the frame on the page shows them. A comment has no frame.
   const chips = (ask.comments ?? []).map((id) =>
     h("span", { class: "chip-dark" }, `Comment ${commentNo(o, id) || "?"}`),
   );
@@ -347,7 +347,7 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
 
   const text = running ? (o.live?.run === ask.id ? o.live.text : "") : (reply?.text ?? "");
   // The live reply has the final reply's shape, so the end of the run moves no line,
-  // and the reply stays one element: a selection in it holds (T-049).
+  // and the reply stays one element: a selection in it holds.
   if (running) turn.append(h("div", { class: "reply", "data-live": "", "aria-live": "off" }, liveReply(text)));
   else if (text) turn.append(h("div", { class: "reply" }, renderReply(text)));
 
@@ -410,7 +410,7 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
 /**
  * The blocks of the reply so far: the same paragraphs, lines and code
  * blocks as the final reply (text.ts, renderReply), with the caret at the
- * end of the last block (T-049).
+ * end of the last block.
  */
 export function liveReply(text: string): Node[] {
   const blocks = [...renderReply(text).childNodes];
@@ -464,7 +464,7 @@ function renderChanges(o: Overlay): HTMLElement {
     );
     return view;
   }
-  // Each group, file and comment has a key: when one goes, the next does not take its place and its focus (T-038).
+  // Each group, file and comment has a key: when one goes, the next does not take its place and its focus.
   for (const g of groups) {
     view.append(
       h(
@@ -594,7 +594,7 @@ function renderFile(o: Overlay, f: ChangedFile): HTMLElement {
     card.append(takes);
     const d = o.diff?.path === f.path ? o.diff : null;
     if (d) {
-      // A key by take and file: another diff is a new element, so it opens at its top (T-043).
+      // A key by take and file: another diff is a new element, so it opens at its top.
       const pre = h("pre", {
         class: "diff scroll",
         "aria-label": `Diff of ${baseName(d.path)}`,
@@ -654,7 +654,7 @@ function renderExport(o: Overlay): HTMLElement {
   const chosen = o.exportChosen();
   const comments = openComments(o);
   const chosenComments = o.exportCommentsChosen();
-  // The view is as tall as the body, and the prompt shrinks to the room that is left: the buttons stay in view (styles.ts, T-043).
+  // The view is as tall as the body, and the prompt shrinks to the room that is left: the buttons stay in view (styles.ts).
   const view = h(
     "div",
     { class: "view export", style: "gap:12px", "data-key": "export" },
@@ -752,7 +752,7 @@ function renderExport(o: Overlay): HTMLElement {
 
 // ─── Take bar ──────────────────────────────────────────────────────────
 
-/** "‹ Ask 2 ›": moves the take bar to the previous or next ask with open takes (T-020). */
+/** "‹ Ask 2 ›": moves the take bar to the previous or next ask with open takes. */
 function renderAskStep(o: Overlay, k: number, text: string): HTMLElement {
   const step = (dir: -1 | 1) =>
     h(
@@ -774,7 +774,7 @@ function renderAskStep(o: Overlay, k: number, text: string): HTMLElement {
 
 /**
  * The take bar above the composer: the takes of one ask (Overlay.takeRun),
- * with the look of T-028's bar on the frame: `[O] | [1] [2]  ✕ ✓`. The
+ * with the look of the frame's bar: `[O] | [1] [2]  ✕ ✓`. The
  * tags are small squares with only the number. [O], the original, is a
  * toggle apart from the takes, after a thin divider. The shown take is
  * filled; while the ask shows the original, the chosen take keeps an
@@ -795,7 +795,7 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
   const ask = asks[k - 1];
   const showing = showingOf(o.thread);
   const original = showsOriginal(takes, showing);
-  // The run that works still writes its takes: its tags carry T-028's states.
+  // The run that works still writes its takes: its tags carry the frame bar's states.
   const working = run === o.thread.running;
   const reply = o.thread.entries.find((e) => e.id === run && e.who === "agent");
   const tags: TakeTag[] = ask ? takeTags(ask, o.thread, working, Boolean(reply?.stopped)) : [];
@@ -839,7 +839,7 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
         "aria-disabled": on ? null : "true",
         "aria-label": why ? `${name}, ${why}` : stale ? `${name}, ${STALE_TIP.toLowerCase()}` : tip,
         "data-tip": tip,
-        // The take's note, when it has one, is the tooltip's second line (T-024).
+        // The take's note, when it has one, is the tooltip's second line.
         "data-tip-more": on ? (x?.note ?? null) : null,
         "data-key": `ptag-${run}-${t.no}`,
         "data-tip-key": `ptag-${run}-${t.no}`,
@@ -848,7 +848,7 @@ function renderTakeBar(o: Overlay): HTMLElement | null {
         on: { click: () => on && void o.show(x.id) },
       },
       String(t.no),
-      // The spinner sits on the tag's corner: it never changes the tag's size (T-028).
+      // The spinner sits on the tag's corner: it never changes the tag's size.
       t.state === "writing" ? h("span", { class: "spin", "aria-hidden": "true" }) : null,
     );
   };
@@ -968,7 +968,7 @@ interface IconButton {
    * Names what the button does, and the ask it acts on when it has one,
    * such as "stop-r3". It is the button's data-key: a render never turns a
    * button into one with another key, so Send never becomes Stop under the
-   * focus (T-038).
+   * focus.
    */
   key: string;
   /**
@@ -982,7 +982,7 @@ interface IconButton {
 }
 
 /**
- * An icon button of the composer (T-025): only the icon, with no fill in
+ * An icon button of the composer: only the icon, with no fill in
  * any state. The aria-label names it. The tooltip (tooltip.ts) shows the
  * label, the shortcut keys and the more words. A button that cannot act
  * now is aria-disabled, not disabled: it keeps the focus, and its tooltip
@@ -1023,7 +1023,7 @@ function iconButton(b: IconButton): HTMLButtonElement {
  * file and the line.
  */
 function renderChips(o: Overlay): HTMLElement[] {
-  // The key names the element or the comment, so a chip never takes the place of another's chip (T-038).
+  // The key names the element or the comment, so a chip never takes the place of another's chip.
   const chip = (key: string, icon: string, text: string, where: string, leave: string, click: () => void) =>
     h(
       "span",
@@ -1066,7 +1066,7 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 const shownCount = new WeakMap<Overlay, number>();
 
 /**
- * The composer, in the panel and in the quick chat (T-025): version A
+ * The composer, in the panel and in the quick chat: version A
  * "Pill". A round box holds the text, which starts as one line and grows,
  * and icon buttons on the right: Takes, Pin as comment, Stop while a run
  * works, and Send, or Queue while a run works. There is no hint line: the
@@ -1076,7 +1076,7 @@ const shownCount = new WeakMap<Overlay, number>();
  * one target: two or more elements, or a chosen comment.
  */
 function renderComposer(o: Overlay): HTMLElement {
-  // The take that the ask builds on: the one that serves the selection, else the take shown last (T-022).
+  // The take that the ask builds on: the one that serves the selection, else the take shown last.
   const base = o.basePick();
   const running = Boolean(o.thread.running);
   const asks = o.thread.entries.filter((e) => e.who === "person").map((e) => e.id);
@@ -1091,7 +1091,7 @@ function renderComposer(o: Overlay): HTMLElement {
   const ta = o.textarea;
   if (ta.value !== o.draft) ta.value = o.draft;
   ta.rows = 1;
-  // Short hints, at most four words (T-029).
+  // Short hints, at most four words.
   ta.placeholder =
     o.mode === "select" ? "Click elements to mention them" : base ? `Refine ${lower(baseLabel)}` : "Say what to change";
   // With no chip on the card, the label still tells a screen reader what the ask is about.
@@ -1134,7 +1134,7 @@ function renderComposer(o: Overlay): HTMLElement {
   // A run works: Stop ends it, and a new ask waits its turn in the queue.
   // A comment starts no run, so Pin as comment works as usual.
   // Send, Queue and Stop are three nodes. Stop names its run: when a queued
-  // ask starts, its Stop is a new node, and the focus does not stay on it (T-038).
+  // ask starts, its Stop is a new node, and the focus does not stay on it.
   const stop = running
     ? iconButton({
         label: "Stop",
@@ -1181,7 +1181,7 @@ function renderComposer(o: Overlay): HTMLElement {
   const row = h(
     "div",
     { class: "prow" },
-    // The overlay puts its one textarea in this slot, so a render never moves it (T-031).
+    // The overlay puts its one textarea in this slot, so a render never moves it.
     h("label", { class: "field", "data-slot": "" }),
     h("div", { class: "tools" }, takes, pin, stop, send),
   );

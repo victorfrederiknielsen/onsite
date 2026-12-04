@@ -1,4 +1,4 @@
-// The composer's tooltip (T-025): one small label in the shadow root for
+// The composer's tooltip: one small label in the shadow root for
 // the composer's icon buttons and chips. It shows the label, the shortcut
 // keys and a second line with more words, from the element's data-tip,
 // data-tip-keys and data-tip-more. It shows on hover after a moment, and at

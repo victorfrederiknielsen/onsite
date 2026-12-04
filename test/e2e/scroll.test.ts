@@ -1,5 +1,5 @@
-// Scrolling with the overlay open (T-034), in a real Chrome with the fake
-// agent. The page layer is in page space (ADR 0014), so:
+// Scrolling with the overlay open, in a real Chrome with the fake
+// agent. The page layer is in page space, so:
 // - B1: an outline moves with the page in the same painted frame. Chrome
 //   scrolls on its compositor thread, so the check reads painted frames
 //   from Chrome's screencast, not DOM boxes (those never show the lag).

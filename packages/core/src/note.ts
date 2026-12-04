@@ -1,4 +1,4 @@
-// The check of a take's note card (T-024, T-030). The note is for a
+// The check of a take's note card. The note is for a
 // designer: a title, why the take helps, and a few points on what
 // changed, in plain words. The check cleans what it can and refuses the
 // rest with a plain reason, so the agent writes the note again.
@@ -76,7 +76,7 @@ function cleanField(v: unknown, name: string, min: number, max: number, hint: st
 const plain = (s: string) => s.replace(/\*\*/g, "");
 
 /**
- * Checks and cleans a take's note card (T-030). The title and the why
+ * Checks and cleans a take's note card. The title and the why
  * line are plain text; a point may hold `**bold**` for a lead word. A
  * point loses a list mark at its start. A refusal is an OnsiteError with
  * a reason that the agent reads.

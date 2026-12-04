@@ -66,7 +66,7 @@ import { baseName, fileOf, stampChip, stampWhere, takeName, takeRef } from "./wo
 
 /**
  * The most elements one stamp or selector marks. A frame on a list stamp
- * outlines every item of a list up to this long (T-046, ADR 0015): each
+ * outlines every item of a list up to this long: each
  * placement reads each outlined element's box, about 2 ms for 200.
  */
 export const MAX_PER_MARK = 200;
@@ -128,7 +128,7 @@ export function tagSpot(
  * Moves the label of a hover or flash box (.tag, .updated) by tagSpot, after
  * the box was placed. A label that the viewport's edge holds, as inside the
  * top of an element taller than the viewport, is fixed at its viewport
- * pixels (T-040). `scrolls` is false when the box itself stays put.
+ * pixels. `scrolls` is false when the box itself stays put.
  */
 function fitTag(d: { box: HTMLElement }, r: DOMRect, pad: number, scrolls: boolean) {
   const tag = d.box.querySelector<HTMLElement>(":scope > .tag, :scope > .updated");
@@ -163,7 +163,7 @@ const shows = (r: DOMRect) =>
 const hasBox = (r: DOMRect) => r.width > 0 || r.height > 0;
 
 /**
- * True when at least half of a box is inside the viewport (T-033). A bar
+ * True when at least half of a box is inside the viewport. A bar
  * or a card whose element went off screen stays while this holds, so it
  * scrolls away with the page in place of vanishing at once.
  */
@@ -176,7 +176,7 @@ export function mostlyOnScreen(b: Box, v: { w: number; h: number }): boolean {
 
 /**
  * Where a selected element sits in its list: the page's elements with its
- * stamp, in page order (T-041). The words of the items around it tell the
+ * stamp, in page order. The words of the items around it tell the
  * same list from another list with the same stamp, such as after a filter.
  */
 export interface ListSpot {
@@ -185,9 +185,9 @@ export interface ListSpot {
   place: number;
   /** How many elements have the stamp. */
   count: number;
-  /** The words of the item before it, of its own item and of the item after it: "" past an end of the list. A list of one keeps its own words too (T-046). */
+  /** The words of the item before it, of its own item and of the item after it: "" past an end of the list. A list of one keeps its own words too. */
   words: [string, string, string];
-  /** How many parents up from the element its item's box is (T-046). A list of one has no neighbours to tell: it uses the depth of a longer list. */
+  /** How many parents up from the element its item's box is. A list of one has no neighbours to tell: it uses the depth of a longer list. */
   depth: number;
 }
 
@@ -207,7 +207,7 @@ function stampList(stamp: string, host: Element | null): Element[] {
  * table row. So a badge's item names the row's customer, not only "Paid".
  * A box that holds another element of the list holds a neighbour too: the
  * list is in page order. An element with no neighbour, in a list of one,
- * would climb to the whole page: its box is `depth` parents up (T-046).
+ * would climb to the whole page: its box is `depth` parents up.
  */
 function itemBox(list: Element[], i: number, depth = 0): { words: string; depth: number } {
   const el = list[i];
@@ -233,9 +233,9 @@ function itemBox(list: Element[], i: number, depth = 0): { words: string; depth:
 const itemWords = (list: Element[], i: number, depth = 0) => itemBox(list, i, depth).words;
 
 /**
- * Where an element sits in its list now (T-041). Null for an element with
+ * Where an element sits in its list now. Null for an element with
  * no stamp or off the page. In a list of one, its item's box is `depth`
- * parents up: the depth that a longer list showed (T-046).
+ * parents up: the depth that a longer list showed.
  */
 export function listSpot(el: Element, host: Element | null, depth = 0): ListSpot | null {
   const stamp = el.getAttribute(SRC_ATTR);
@@ -243,17 +243,17 @@ export function listSpot(el: Element, host: Element | null, depth = 0): ListSpot
   const list = stampList(stamp, host);
   const place = list.indexOf(el);
   if (place < 0) return null;
-  // A list of one keeps its own words too: a list that a filter made that short is found again only by them (T-046).
+  // A list of one keeps its own words too: a list that a filter made that short is found again only by them.
   const own = itemBox(list, place, depth);
   const words: ListSpot["words"] = [itemWords(list, place - 1), own.words, itemWords(list, place + 1)];
   return { stamp, place, count: list.length, words, depth: own.depth };
 }
 
-/** The most spots that a selection keeps: one for each length of its list (T-046). */
+/** The most spots that a selection keeps: one for each length of its list. */
 export const SPOTS_MAX = 8;
 
 /**
- * A selection's spots with the spot that its element has now (T-046). A
+ * A selection's spots with the spot that its element has now. A
  * selection keeps one spot for each length of its list, newest first: the
  * spot for this length takes the place of the older one, and the spots for
  * other lengths stay. So a filter that narrows the list keeps the spot in
@@ -265,12 +265,12 @@ export function keepSpot(spots: readonly ListSpot[], now: ListSpot): ListSpot[] 
   return [now, ...same].slice(0, SPOTS_MAX);
 }
 
-/** Words with each run of digits as one sign, so a clock or a price that ticks keeps its item (T-046). */
+/** Words with each run of digits as one sign, so a clock or a price that ticks keeps its item. */
 const bare = (words: string) => words.replace(/\d+/g, "0");
 
 /**
  * True when a selected element that stayed on the page shows another item
- * now (T-046): its own words and the words of the items on both sides all
+ * now: its own words and the words of the items on both sides all
  * changed since `was`, its spot at the last placement, and it is at the
  * same place. React does that to a list keyed by index after a page change
  * or a sort: it keeps each element at its place and changes its words. An
@@ -292,8 +292,7 @@ export function otherItem(was: ListSpot, now: ListSpot): boolean {
 }
 
 /**
- * The element in the place of a selected one that left the page (T-033,
- * T-041, T-046). React puts such an element in place of the old one after
+ * The element in the place of a selected one that left the page. React puts such an element in place of the old one after
  * a write, a route change or a filter. It is the element at the same place
  * among the elements with the stamp, and only in the same list: the spot
  * for the list's length now, and the same words in its own item, or in the
@@ -341,7 +340,7 @@ const SCROLL_REST = 150;
 export interface LayerState {
   pageScheme: Scheme;
   hover: Element | null;
-  /** The selected elements, each with the number of its selection: the key of its outline (T-041). */
+  /** The selected elements, each with the number of its selection: the key of its outline. */
   pins: ReadonlyArray<{ el: Element; id: number }>;
   comments: CommentView[];
   /** The comments chosen for the next ask. */
@@ -350,7 +349,7 @@ export interface LayerState {
   openComment: string;
   takes: TakeView[];
   shown: TakeId | "";
-  /** The takes that the page shows, one per run at most (T-019). */
+  /** The takes that the page shows, one per run at most. */
   showing: TakeId[];
   /** The hold-Alt view: on, and why. */
   alt: "off" | "held" | "pinned";
@@ -359,7 +358,7 @@ export interface LayerState {
   altMenu: string;
   /** The panel's box at the place where it ends up, which cards keep clear of, or null when it is closed. */
   avoid: Box | null;
-  /** The dock's box at the place where it ends up, which the card of a take's note keeps clear of (T-044). */
+  /** The dock's box at the place where it ends up, which the card of a take's note keeps clear of. */
   dock?: Box | null;
   /** The runs that show a frame, oldest first. */
   frames: FrameRun[];
@@ -375,7 +374,7 @@ export interface LayerState {
   picked: ReadonlyMap<RunId, TakeId>;
   /** The runs in thread order, to name a take with its ask when a list holds more than one ask. */
   asks: RunId[];
-  /** The person has not closed the cards of the takes' notes (T-030). */
+  /** The person has not closed the cards of the takes' notes. */
   cardOpen: boolean;
 }
 
@@ -394,21 +393,21 @@ export interface LayerActions extends FrameActions, CardActions {
   positioned?(): void;
 }
 
-/** The kinds of a frame's control, in the order they are placed: the open bar first (T-032). */
+/** The kinds of a frame's control, in the order they are placed: the open bar first. */
 const CTL_KINDS = ["framebar", "frametag", "framefold", "framequeue"];
 
 /** A run's frame as drawn: its elements, the main element, and its tag or bar. */
 interface DrawnFrame {
   run: RunId;
   els: Element[];
-  /** The element that carries the bar; null while the frame's elements are gone (T-033). */
+  /** The element that carries the bar; null while the frame's elements are gone. */
   main: Element | null;
   ctl: HTMLElement;
   /** The run's bar is the open one. */
   open: boolean;
-  /** What finds the frame's elements while none is on the page: the layer draws again when one is back (T-033). */
+  /** What finds the frame's elements while none is on the page: the layer draws again when one is back. */
   again: Partial<Marks> | null;
-  /** The stamps of the ask's selected elements, and how many elements had them at the draw (T-041). */
+  /** The stamps of the ask's selected elements, and how many elements had them at the draw. */
   selected: string[];
   count: number;
 }
@@ -419,7 +418,7 @@ interface Drawn {
   pad: number;
   /** Placement relative to the element's box, for pins and labels. */
   at?: (r: DOMRect, box: HTMLElement) => { left: number; top: number } | null;
-  /** What the drawing shows, such as "pin:3" or "frame:r1:0": the next draw keeps the drawing with the same key (T-031). */
+  /** What the drawing shows, such as "pin:3" or "frame:r1:0": the next draw keeps the drawing with the same key. */
   key?: string;
 }
 
@@ -454,60 +453,60 @@ export class PageLayer {
   private readonly ctls = new Map<RunId, HTMLElement>();
   /** What the frames outlined at the last draw, to tell the overlay when that changes. */
   private framesKey = "";
-  /** The ready takes of each run at its last draw, and when each newly ready take became ready (T-028). */
+  /** The ready takes of each run at its last draw, and when each newly ready take became ready. */
   private readonly ready = new Map<RunId, Set<TakeId>>();
   private readonly readyAt = new Map<TakeId, number>();
   /**
    * The side, above or below, that each run's bar or tag opened on, with its
    * kind. It keeps that side while it fits, so a scroll or the status line
-   * does not move it to the other side for good (T-028, T-032).
+   * does not move it to the other side for good.
    */
   private readonly sides = new Map<RunId, { kind: string; side: BarSide }>();
   /**
    * The spot that the card of a take's note keeps: that spot, else that
-   * side, while it has room (T-032). It changes sides only after its side
-   * has had no room for a moment, and then keeps the new side (T-042).
+   * side, while it has room. It changes sides only after its side
+   * has had no room for a moment, and then keeps the new side.
    */
   private cardAt: CardMemory | null = null;
-  /** Places the card again when a hold ends (T-042). */
+  /** Places the card again when a hold ends. */
   private cardHoldTimer = 0;
-  /** Where the frame of the card's run was from its bar, at the last placement with its elements on screen (T-042). */
+  /** Where the frame of the card's run was from its bar, at the last placement with its elements on screen. */
   private cardGone: ({ run: RunId } & Box) | null = null;
-  /** Each bar and tag that shows, as placed last, and whether it stays put while the window scrolls (T-044). */
+  /** Each bar and tag that shows, as placed last, and whether it stays put while the window scrolls. */
   private barsPlaced: Array<{ box: Box; still: boolean }> = [];
   /** The elements each run's frame has outlined, so only new ones fade in. */
   private readonly seen = new Map<RunId, WeakSet<Element>>();
-  /** A draw runs because the frames no longer matched the page (T-033): its own placing does not check again. */
+  /** A draw runs because the frames no longer matched the page: its own placing does not check again. */
   private redrawing = false;
   /**
    * Where each run's bar or tag showed last, and the address of the page
-   * that its element belongs to (T-033). The open bar of a frame whose
+   * that its element belongs to. The open bar of a frame whose
    * elements are gone stays there while the page has that address.
    */
   private readonly lastAt = new Map<RunId, { left: number; top: number; url: string }>();
-  /** The stamp of the part of the page around each run's main element when its bar showed last (T-041, setGround). */
+  /** The stamp of the part of the page around each run's main element when its bar showed last (setGround). */
   private readonly ground = new Map<RunId, string>();
   /**
    * The page's address when the layer first saw each element that carries
-   * a bar (T-033). A route change sets the new address before the app
+   * a bar. A route change sets the new address before the app
    * takes the old page away: an element keeps the address it came with.
    */
   private readonly born = new WeakMap<Element, string>();
   /**
    * The card's place beside its frame when the frame was last on screen,
-   * and the card's size then (T-033). Off screen, the card keeps that place,
+   * and the card's size then. Off screen, the card keeps that place,
    * so it scrolls away with the page.
    */
   private cardOff: { run: RunId; dx: number; dy: number; w: number; h: number; narrow: boolean } | null = null;
-  /** A press in the card of a take's note holds the card in place until the pointer lets go (T-033). */
+  /** A press in the card of a take's note holds the card in place until the pointer lets go. */
   private cardHeld = false;
-  /** Places the drawings again when an element they outline, or the card, changes size (T-033). */
+  /** Places the drawings again when an element they outline, or the card, changes size. */
   private readonly sizes: ResizeObserver | null =
     typeof ResizeObserver === "function" ? new ResizeObserver(() => this.schedule()) : null;
   private readonly sized = new Set<Element>();
   /**
    * Places the drawings again, in the same frame, when the page's root or
-   * body changes size, such as a collapse by a CSS transition (T-040). So a
+   * body changes size, such as a collapse by a CSS transition. So a
    * page space never holds the document at its old size while something
    * shows. With nothing shown, the spaces take no size and this does nothing.
    */
@@ -518,13 +517,13 @@ export class PageLayer {
         })
       : null;
   private readonly pageSized = new WeakSet<Element>();
-  /** The lane of each sticky container that holds a drawn element (space.ts, T-040). */
+  /** The lane of each sticky container that holds a drawn element (space.ts). */
   private readonly lanes = new Map<Element, Lane>();
-  /** Until when the layer places its drawings on every frame, while a CSS transition of the app runs (T-033). */
+  /** Until when the layer places its drawings on every frame, while a CSS transition of the app runs. */
   private followUntil = 0;
   private followId = 0;
   /**
-   * The card of the open bar's take (T-030). It lasts across draws while
+   * The card of the open bar's take. It lasts across draws while
    * its take and its content stay, so a slider that the person drags and
    * the words in the refine line survive a state update.
    */
@@ -532,7 +531,7 @@ export class PageLayer {
   /**
    * The drawings of the last draw, by key, while a draw runs. The draw
    * takes again each one that it still needs and removes the rest, so a
-   * drawing's entrance plays only when it is new (T-031).
+   * drawing's entrance plays only when it is new.
    */
   private pool = new Map<string, Drawn>();
   /**
@@ -549,7 +548,7 @@ export class PageLayer {
   ) {
     this.root = h("div", { class: "page", "data-layer": "page", "aria-live": "off" });
     // A slider that the person drags in the card stays under the pointer: the card
-    // keeps its place while the pointer is down in it, even when it grows (T-033).
+    // keeps its place while the pointer is down in it, even when it grows.
     this.root.addEventListener("pointerdown", (e) => {
       if (!this.takeCard?.el.contains(e.target as Node)) return;
       this.cardHeld = true;
@@ -581,7 +580,7 @@ export class PageLayer {
    * Draws every lasting drawing from the overlay's state. A drawing that
    * the last draw made and this one needs again stays on the page and only
    * changes where it differs (dom.ts, morph), so it does not blink and its
-   * entrance does not play again (T-031).
+   * entrance does not play again.
    */
   draw() {
     const s = this.read();
@@ -593,7 +592,7 @@ export class PageLayer {
     this.held = new Map();
     for (const d of this.drawn) {
       if (d.box === this.hoverBox || !d.key) continue;
-      // Two drawings with one key: the older one goes, so no outline stays behind (T-041).
+      // Two drawings with one key: the older one goes, so no outline stays behind.
       const twin = this.pool.get(d.key);
       if (twin && twin.box !== d.box) twin.box.remove();
       this.pool.set(d.key, d);
@@ -618,7 +617,7 @@ export class PageLayer {
 
     s.pins.forEach((p, i) => {
       const box = h("div", { class: "box pinned" }, h("span", { class: "pinno" }, String(i + 1)));
-      // By selection, not by element: two selections never share one outline, and none is left behind (T-041).
+      // By selection, not by element: two selections never share one outline, and none is left behind.
       this.keep(`pin:${p.id}`, { el: p.el, box, pad: 4 });
     });
     if (s.hover && !s.pins.some((p) => p.el === s.hover)) {
@@ -687,10 +686,10 @@ export class PageLayer {
    * are not outlined; the hold-Alt view does that. An ask with no selection
    * frames one element, the first one its takes change, to carry the bar.
    * While the run works, the border moves. The main element carries the
-   * run's bar from the ask on (T-028); a run whose bar is closed shows its
+   * run's bar from the ask on; a run whose bar is closed shows its
    * step while it works, and a small tag after it. The open bar's take
    * shows the card of its note outside the frame, unless the person closed
-   * the cards (T-030).
+   * the cards.
    */
   private drawFrames(s: LayerState) {
     let card: { run: RunId; take: TakeView; off: boolean } | undefined;
@@ -705,14 +704,14 @@ export class PageLayer {
         const live = s.liveMarks.get(f.run);
         if (live) addMarks(m.all, live);
         els = findMarked(m.all, this.host).slice(0, 1);
-        // No element is on the page now: the layer looks for one on each place, and draws again when one is back (T-033).
+        // No element is on the page now: the layer looks for one on each place, and draws again when one is back.
         if (els.length === 0) again = { stamps: [...f.selected, ...m.all.stamps], selectors: m.all.selectors };
       }
       const main = els[0] ?? null;
       if (main && !this.born.has(main)) this.born.set(main, location.href);
       if (!main) {
         // React may be putting a new element in place of the frame's one: the outlines stay, hidden, until it is back.
-        // The bar or tag stays too; positionFrames says where it shows (T-033).
+        // The bar or tag stays too; positionFrames says where it shows.
         for (const [key, d] of this.pool) {
           if (!key.startsWith(`frame:${f.run}:`)) continue;
           this.pool.delete(key);
@@ -745,7 +744,7 @@ export class PageLayer {
         this.drawn.push({ key, el, box, pad: 4 });
       });
       const pulses = this.pulses(f);
-      // A run has its bar from the ask on (T-028). A run whose bar is closed
+      // A run has its bar from the ask on. A run whose bar is closed
       // shows its step while it works, and a small tag after it.
       const ctl = this.keepCtl(
         f.run,
@@ -790,7 +789,7 @@ export class PageLayer {
   }
 
   /**
-   * Puts the card of a take's note on the page, or takes it away (T-030).
+   * Puts the card of a take's note on the page, or takes it away.
    * The card that shows stays when its take and its content stay; it only
    * gets the take's newer values.
    */
@@ -817,7 +816,7 @@ export class PageLayer {
 
   /**
    * The takes of a run that became ready a moment ago, with the time since
-   * then (T-028): their tags pulse once. A take that was ready at the
+   * then: their tags pulse once. A take that was ready at the
    * run's first draw, such as after a reload, does not pulse. Nothing
    * pulses with reduced motion.
    */
@@ -897,7 +896,7 @@ export class PageLayer {
    * key. ⌥O works outside the bar too (overlay.ts).
    */
   frameKey(e: KeyboardEvent): boolean {
-    // Escape in the card of a take's note closes it, as its ✕ does (T-030).
+    // Escape in the card of a take's note closes it, as its ✕ does.
     if (e.key === "Escape" && this.takeCard && e.composedPath().includes(this.takeCard.el)) {
       this.act.closeCard();
       return true;
@@ -911,7 +910,7 @@ export class PageLayer {
     if (!f) return false;
     const take = chosenTake(f.run, f.takes, s.showing, s.picked);
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      // Only the ready takes: a take that is not ready is passed over (T-028).
+      // Only the ready takes: a take that is not ready is passed over.
       const at = take?.no ?? 0;
       const ready = readyTakes(f);
       const next = e.key === "ArrowLeft" ? ready.findLast((t) => t.no < at) : ready.find((t) => t.no > at);
@@ -989,7 +988,7 @@ export class PageLayer {
 
   private drawCard(el: Element, c: CommentView, no: number, s: LayerState, last: HTMLElement | null) {
     const chosen = s.chosen.includes(c.id);
-    // Each ask numbers its takes from 1: the card names the ask when more than one ask has takes (T-020).
+    // Each ask numbers its takes from 1: the card names the ask when more than one ask has takes.
     const take = s.takes.find((t) => t.id === c.take);
     const listed = s.takes.filter((t) => t.state === "open" || t.state === "kept");
     const on = !c.take ? "on the original" : `on ${take ? takeRef(take, listed, s.asks) : takeName(c.takeNo ?? 0)}`;
@@ -1078,7 +1077,7 @@ export class PageLayer {
    * The versions of what a group of takes changed: Original and each take.
    * The page shows the newest run's shown take of the group, so that one
    * is checked. Original hides every shown take of the group in one press
-   * (T-023): each ask with a take in the group shows the original.
+   *: each ask with a take in the group shows the original.
    */
   private versionMenu(takes: TakeId[], s: LayerState): HTMLElement {
     const views = takes
@@ -1093,7 +1092,7 @@ export class PageLayer {
           type: "button",
           role: "menuitemradio",
           "aria-checked": String(id === current),
-          // By take, and Original by its group: the menu of another group never keeps this item (T-038).
+          // By take, and Original by its group: the menu of another group never keeps this item.
           "data-key": id ? `v-${id}` : `v-orig-${takes.join(",")}`,
           on: {
             click: (e) => {
@@ -1121,10 +1120,10 @@ export class PageLayer {
    * page before this runs again. An element's box is the part of it that its
    * scroll areas show (B6). A drawing of an element that stays put while the
    * window scrolls is fixed, and so is a part that the viewport's edge holds
-   * (T-040). A page space where nothing shows takes no size.
+   *. A page space where nothing shows takes no size.
    */
   position() {
-    // An element that a frame outlines left the page, or a gone one is back: draw again now, in this frame (T-033).
+    // An element that a frame outlines left the page, or a gone one is back: draw again now, in this frame.
     if (!this.redrawing && this.framesStale()) {
       this.redrawing = true;
       try {
@@ -1165,7 +1164,7 @@ export class PageLayer {
     };
     /**
      * True when an element stays put while the window scrolls and its drawings are fixed. An element
-     * in a sticky container is not: its drawings go in the container's lane, which sticks with it (T-040).
+     * in a sticky container is not: its drawings go in the container's lane, which sticks with it.
      */
     const stays = (el: Element) => {
       const s = seatOf(el);
@@ -1176,9 +1175,9 @@ export class PageLayer {
       const r = rect(el);
       return dy === 0 || stays(el) ? r : new DOMRect(r.left, r.top + dy, r.width, r.height);
     };
-    /** The parts that the viewport's edge holds: they are fixed while it does (T-040). */
+    /** The parts that the viewport's edge holds: they are fixed while it does. */
     const hold = new Set<HTMLElement>();
-    // Every box is read before the first write: a read after a write would lay the page out again, once per outline (T-046).
+    // Every box is read before the first write: a read after a write would lay the page out again, once per outline.
     for (const d of [...this.drawn, ...this.temp]) rect(d.el);
     for (const d of [...this.drawn, ...this.temp]) {
       const r = rect(d.el);
@@ -1231,7 +1230,7 @@ export class PageLayer {
       (el) => (el?.isConnected ? seatOf(el).sticky : undefined),
     );
     // The quick chat places itself here: each space then knows whether anything in it shows. It comes after the
-    // bars and the card, and keeps off their boxes from this pass (quickRoom, T-044).
+    // bars and the card, and keeps off their boxes from this pass (quickRoom).
     this.act.positioned?.();
     for (const s of this.spaces) {
       const el = s.anchor?.();
@@ -1244,8 +1243,8 @@ export class PageLayer {
   /**
    * Fixes each drawing of an element that stays put while the window
    * scrolls, as in a fixed container (space.ts), and each part in `hold`,
-   * which the viewport's edge holds (T-040). The drawings of an element in
-   * a sticky container go in that container's lane (T-040). The other
+   * which the viewport's edge holds. The drawings of an element in
+   * a sticky container go in that container's lane. The other
    * drawings scroll with the page. All keep the same viewport pixels, so a
    * switch between them does not move a drawing.
    */
@@ -1383,14 +1382,14 @@ export class PageLayer {
    * placeBar), or beside the first element that shows when the main one
    * does not. The open bar goes first, then the tags of runs that work,
    * the folded bars and the queued asks; the newest first in each. So a
-   * tag that appears never moves an open bar (T-032). Each one keeps off
+   * tag that appears never moves an open bar. Each one keeps off
    * the elements of the other asks and the ones placed before it when it
    * has room, and keeps the side it opened on, above or below, while that
    * side fits. When React has put new elements in place of a frame's
    * elements, position() finds them again by stamp first, in the same
-   * frame (T-033). A frame whose elements are gone keeps its open bar at
+   * frame. A frame whose elements are gone keeps its open bar at
    * its last place (placeGone). A bar that the viewport's edge holds goes
-   * in `hold` (T-040).
+   * in `hold`.
    */
   private positionFrames(
     rect: (el: Element) => DOMRect,
@@ -1430,7 +1429,7 @@ export class PageLayer {
     for (const f of [...this.frames].reverse().sort((a, b) => rank(a) - rank(b))) {
       if (!f.main) {
         this.placeGone(f, placed, bars);
-        // It keeps its place in the viewport: the scroll must not move it (T-040).
+        // It keeps its place in the viewport: the scroll must not move it.
         if (!f.ctl.hidden) {
           hold.add(f.ctl);
           const at = bars.get(f.run);
@@ -1438,7 +1437,7 @@ export class PageLayer {
         }
         continue;
       }
-      // Off screen, the bar stays beside the main element while most of it is on screen (T-033).
+      // Off screen, the bar stays beside the main element while most of it is on screen.
       const on = [f.main, ...f.els].find((x) => x.isConnected && shows(rect(x)));
       const el = on ?? (f.main.isConnected && hasBox(rect(f.main)) ? f.main : undefined);
       f.ctl.hidden = !el;
@@ -1475,7 +1474,7 @@ export class PageLayer {
       }
       // The bar's status line sits on the side away from the element (styles.ts), so the row of tags stays put.
       f.ctl.dataset.side = at.side;
-      // The side it opened on, above or below, stays while it fits (T-032).
+      // The side it opened on, above or below, stays while it fits.
       if (kept?.kind !== kind) {
         if (at.side === "above" || at.side === "below") this.sides.set(f.run, { kind, side: at.side });
         else this.sides.delete(f.run);
@@ -1490,7 +1489,7 @@ export class PageLayer {
         this.setGround(f.run, f.main);
       }
     }
-    // The quick chat keeps off the bars that show (T-044).
+    // The quick chat keeps off the bars that show.
     const shown = new Set(this.frames.flatMap((f) => (f.ctl.hidden ? [] : [bars.get(f.run)])));
     this.barsPlaced = placed.filter((b) => shown.has(b)).map((box) => ({ box, still: still.has(box) }));
     this.positionCard(rect, bars, v, { rect: rectAt, placed: placedAt, others: othersAt, still, hold });
@@ -1498,7 +1497,7 @@ export class PageLayer {
 
   /**
    * The stamp of the nearest stamped element around a bar's main element
-   * (T-041): the part of the page that the bar belongs to, such as a modal's
+   *: the part of the page that the bar belongs to, such as a modal's
    * header or the page's head. None: the bar's element has none around it.
    */
   private setGround(run: RunId, main: Element) {
@@ -1509,7 +1508,7 @@ export class PageLayer {
 
   /**
    * True while the part of the page around a gone frame's main element is
-   * still on the page, found by its stamp (T-041). A take that removes the
+   * still on the page, found by its stamp. A take that removes the
    * element leaves it; a modal that closes or a new page takes it away.
    */
   private grounded(run: RunId): boolean {
@@ -1518,9 +1517,9 @@ export class PageLayer {
   }
 
   /**
-   * The bar of a frame whose elements are gone (T-033). The open bar stays
+   * The bar of a frame whose elements are gone. The open bar stays
    * at its last place while the page has the same address and the part of
-   * the page around its element is still there (T-041), so Keep, Skip and
+   * the page around its element is still there, so Keep, Skip and
    * [O] stay in reach, such as when the shown take removed the element.
    * On another page, after a modal closes, and for a tag, it hides until an
    * element is back.
@@ -1538,10 +1537,10 @@ export class PageLayer {
   }
 
   /**
-   * True when the frames no longer match the page (T-033): an element that
+   * True when the frames no longer match the page: an element that
    * a frame outlines left it, or an element of a frame whose elements were
    * all gone is back. Also when the number of elements with the selected
-   * stamps changed (T-041): a list that a filter made shorter grows again,
+   * stamps changed: a list that a filter made shorter grows again,
    * with new elements and the old ones in place. A draw then finds the
    * elements again by stamp.
    */
@@ -1554,7 +1553,7 @@ export class PageLayer {
     );
   }
 
-  /** Watches the size of each element that the layer outlines, and of the card (T-033), and of the page (T-040). */
+  /** Watches the size of each element that the layer outlines, and of the card, and of the page. */
   private watchSizes() {
     for (const el of [document.documentElement, document.body]) {
       if (!el || !this.pageSize || this.pageSized.has(el)) continue;
@@ -1584,11 +1583,11 @@ export class PageLayer {
    * where it covers the least. It keeps clear of every bar and tag in
    * `placed`, of the frames of the other asks, of the panel and of the
    * dock, and keeps the side it opened on while that side has room
-   * (T-032). While the page scrolls, it keeps the side where it is, and
-   * holds its place for a moment when that side has no room (T-042). The
+   *. While the page scrolls, it keeps the side where it is, and
+   * holds its place for a moment when that side has no room. The
    * frame is the selected elements' box, 4 px around them, as drawn. When
    * the shown take removed them, it is their last place beside the bar.
-   * A card that the viewport's edge holds goes in `near.hold` (T-040).
+   * A card that the viewport's edge holds goes in `near.hold`.
    */
   private positionCard(
     rect: (el: Element) => DOMRect,
@@ -1617,7 +1616,7 @@ export class PageLayer {
     const shown = f && !f.ctl.hidden ? f.els.filter((x) => x.isConnected && shows(rect(x))) : [];
     const bar = bars.get(c.run) ?? null;
     const pad = 4;
-    /** The frame if the page were `dy` pixels lower (T-040). */
+    /** The frame if the page were `dy` pixels lower. */
     let frameAt: ((dy: number) => Box) | null = null;
     if (shown.length > 0) {
       frameAt = (dy) => {
@@ -1636,7 +1635,7 @@ export class PageLayer {
       if (bar) this.cardGone = { run: c.run, ...fb, left: fb.left - bar.left, top: fb.top - bar.top };
     } else if (f && !f.main && !f.ctl.hidden && bar) {
       // The take removed the frame's elements, and the bar stays at its last place (placeGone): the card
-      // goes beside the element's last place, else beside the bar (T-042, A2-8). The bar is fixed, so is this.
+      // goes beside the element's last place, else beside the bar (A2-8). The bar is fixed, so is this.
       const g = this.cardGone?.run === c.run ? this.cardGone : null;
       const fb = g ? { ...g, left: bar.left + g.left, top: bar.top + g.top } : { ...bar };
       frameAt = () => fb;
@@ -1647,7 +1646,7 @@ export class PageLayer {
     const s = this.read();
     /**
      * What the card keeps clear of, if the page were `dy` pixels lower. The panel and the dock stay put. The
-     * quick chat is not in it: the card goes first, and the quick chat keeps off the card (T-044).
+     * quick chat is not in it: the card goes first, and the quick chat keeps off the card.
      */
     const roomAt = (dy: number): CardRoom => ({
       bars: near.placed(dy),
@@ -1676,7 +1675,7 @@ export class PageLayer {
     const scrolling = this.root.classList.contains("scrolling");
     const card = { run: c.run, take: c.take, now: performance.now(), frame: frameBox, scrolling };
     const prefer = keptSpot(this.cardAt, card);
-    /** The card's spot if the page were `dy` pixels lower (T-040). */
+    /** The card's spot if the page were `dy` pixels lower. */
     const spot = (dy: number) => {
       const b = bar && !near.still.has(bar) ? lower(bar, dy) : bar;
       return cardSpot(frameAt!(dy), b, size, v, roomAt(dy), { ...(prefer ? { prefer } : {}), heightAt });
@@ -1703,7 +1702,7 @@ export class PageLayer {
     c.el.style.left = `${at.left}px`;
     c.el.style.top = `${at.top}px`;
     c.el.dataset.side = at.side;
-    // Off screen, the card keeps this place beside the frame (cardOffScreen, T-033).
+    // Off screen, the card keeps this place beside the frame (cardOffScreen).
     const w = at.width ?? Math.min(size.w, v.w);
     const h = c.el.offsetHeight || size.h;
     this.cardOff = {
@@ -1716,14 +1715,14 @@ export class PageLayer {
     };
   }
 
-  /** True when the card of a take's note is fixed: the viewport's edge holds it, or its element stays put (T-040). */
+  /** True when the card of a take's note is fixed: the viewport's edge holds it, or its element stays put. */
   cardFixed(): boolean {
     return this.takeCard?.el.style.position === "fixed";
   }
 
   /**
    * The card of a take's note as placed last, in viewport pixels, or null
-   * (T-042, T-044): the quick chat keeps off it. It comes from the card's
+   *: the quick chat keeps off it. It comes from the card's
    * style, not its box on screen: in position(), the page spaces are fit
    * after the quick chat is placed, so the box on screen is still off by
    * the scroll since the last fit.
@@ -1739,7 +1738,7 @@ export class PageLayer {
 
   /**
    * What the quick chat keeps off, if the page were `dy` pixels lower
-   * (T-044): the bars and tags that show and the card of a take's note, as
+   *: the bars and tags that show and the card of a take's note, as
    * placed in this frame. The card and the bars are placed before the
    * quick chat (position()), so the quick chat never reads a box from an
    * earlier frame. A part that stays put while the window scrolls does not
@@ -1756,7 +1755,7 @@ export class PageLayer {
   }
 
   /**
-   * The card of a frame whose elements are all off screen (T-033). It keeps
+   * The card of a frame whose elements are all off screen. It keeps
    * its place beside the frame from when the frame was on screen, so it
    * scrolls away with the page, and it shows while most of it is on screen.
    * While it shows, its frame's bar shows too.
@@ -1793,8 +1792,7 @@ export class PageLayer {
   }
 
   /**
-   * Follows a CSS transition or keyframe animation of the app (T-033,
-   * T-041). Both move elements with no change to the DOM, such as a lift
+   * Follows a CSS transition or keyframe animation of the app. Both move elements with no change to the DOM, such as a lift
    * on :hover or a drawer that slides in. While one runs that can move a
    * drawing (moves), the layer places its drawings on every frame until it
    * ends; when any one ends, once more. A motion that moves no drawing is
@@ -1816,7 +1814,7 @@ export class PageLayer {
   }
 
   /**
-   * True when the motion of an element can move a drawing (T-041): the
+   * True when the motion of an element can move a drawing: the
    * element is one that the layer draws on, or holds one, such as a drawer
    * that slides in. The elements that a gone frame or a gone selection
    * looks for count too: the drawer brings them back. Any other element
@@ -1849,7 +1847,7 @@ export class PageLayer {
     clearTimeout(this.scrollTimer);
     this.scrollTimer = window.setTimeout(() => {
       this.root.classList.remove("scrolling");
-      // The card of a take's note may go back to the spot it opened on, once, when the scroll rests (T-042).
+      // The card of a take's note may go back to the spot it opened on, once, when the scroll rests.
       if (this.cardAt && this.cardAt.cur !== this.cardAt.at) this.schedule();
     }, SCROLL_REST);
     this.schedule();
@@ -1912,7 +1910,7 @@ export class PageLayer {
 
   private addTemp(d: Drawn, ms: number) {
     // React may put a new element in place of this one while the flash or the unblur plays,
-    // as a take switch does: the drawing goes on there, found by its stamp and place (T-031).
+    // as a take switch does: the drawing goes on there, found by its stamp and place.
     const stamp = d.el.getAttribute(SRC_ATTR);
     const nth = stamp ? sameStamp(stamp).indexOf(d.el) : -1;
     let live = true;
@@ -1943,7 +1941,7 @@ function sameStamp(stamp: string): Element[] {
 
 /**
  * How long the CSS transitions, or the CSS keyframe animations, of an
- * element still run, in milliseconds, with their delay (T-041). The layer
+ * element still run, in milliseconds, with their delay. The layer
  * follows each one to its end. An endless animation counts one round: the
  * layer does not place on every frame for good.
  */
@@ -1996,7 +1994,7 @@ const NOT_PROPS = new Set(["offset", "computedOffset", "easing", "composite"]);
 
 /**
  * True when a CSS transition or keyframe animation can move other
- * elements (T-041): it changes a property other than the PAINT_ONLY ones,
+ * elements: it changes a property other than the PAINT_ONLY ones,
  * such as a height or a margin.
  */
 function shiftsLayout(el: Element, e: TransitionEvent | AnimationEvent): boolean {

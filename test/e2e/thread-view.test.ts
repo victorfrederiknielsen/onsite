@@ -1,5 +1,5 @@
 // The thread shows what the person works on, and the panel's views fit
-// their buttons, in a real Chrome (T-043). The empty state sits in the
+// their buttons, in a real Chrome. The empty state sits in the
 // middle of the body. A reader keeps their line when a run's steps fold. A
 // thread at its bottom stays there while the draft grows. A new ask glides
 // into view. A selection in the streaming reply holds. In Changes, an
@@ -113,7 +113,7 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
     await page.keyboard.press("Shift+Enter");
     await page.keyboard.type("Line 5 of a draft");
     await sleep(200);
-    // Before T-043 the composer grew 88 px over the end of the newest turn.
+    // Before the fix, the composer grew 88 px over the end of the newest turn.
     expect((await scroll()).gap).toBeLessThanOrEqual(1);
     expect(await end()).toBeGreaterThanOrEqual(0);
     await o("[data-panel] textarea").fill("");
@@ -152,7 +152,7 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
     await idle();
     await sleep(300);
     expect(await o(".panel .step").count()).toBe(0);
-    // Before T-043 the line moved 154 px up.
+    // Before the fix, the line moved 154 px up.
     expect(Math.abs((await lineTop("Sentence 3:"))! - read)).toBeLessThan(2);
   });
 
@@ -169,7 +169,7 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
     const { gap } = await scroll();
     app.agent.open("sent");
     await idle();
-    // Before T-043 the new ask stayed out of view, about 700 px below the body.
+    // Before the fix, the new ask stayed out of view, about 700 px below the body.
     expect(asked.y).toBeGreaterThanOrEqual(body.y);
     expect(asked.y + asked.height).toBeLessThanOrEqual(body.y + body.height);
     // At the bottom now: the run's text follows.
@@ -191,7 +191,7 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
     await gate("word");
     await sleep(300);
     const word = await page.evaluate((h) => {
-      // The live reply has paragraphs (T-049): the text is in its first one.
+      // The live reply has paragraphs: the text is in its first one.
       const t = document.querySelector(h)!.shadowRoot!.querySelector(".panel [data-live] p")!.firstChild as Text;
       const i = t.data.indexOf("heading");
       const r = document.createRange();
@@ -219,9 +219,9 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
     const ended = await selected();
     expect(first).toBe("heading");
     expect(live).toContain("Now the labels.");
-    // Before T-043 each new piece of text dropped the selection.
+    // Before the fix, each new piece of text dropped the selection.
     expect(after).toBe("heading");
-    // Before T-049 the end of the run dropped it: the live reply became a new element.
+    // Before the fix, the end of the run dropped it: the live reply became a new element.
     expect(await o(".panel [data-live]").count()).toBe(0);
     expect(ended).toBe("heading");
   });
@@ -269,9 +269,9 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
     const other = await o(".panel .diff").evaluate((p) => ({ top: p.scrollTop, text: p.textContent ?? "" }));
     await o("[data-back]").click();
     await sleep(200);
-    // Before T-043 the view jumped to its bottom: the row moved 108 px up.
+    // Before the fix, the view jumped to its bottom: the row moved 108 px up.
     expect(Math.abs(moved)).toBeLessThan(1);
-    // Before T-043 the other diff kept the scroll of the first one.
+    // Before the fix, the other diff kept the scroll of the first one.
     expect(first.top).toBe(120);
     expect(other.text).not.toBe(first.text);
     expect(other.top).toBe(0);
@@ -290,7 +290,7 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
     await page.keyboard.press("Escape");
     await sleep(300);
     expect(await o(".panel .vhead").count()).toBe(0);
-    // Before T-043 Copy prompt sat 52 px below the body's bottom.
+    // Before the fix, Copy prompt sat 52 px below the body's bottom.
     expect(copy.y).toBeGreaterThanOrEqual(body.y);
     expect(copy.y + copy.height).toBeLessThanOrEqual(body.y + body.height);
     // The prompt loads a little slower: Escape comes in while Export waits for it.
@@ -310,7 +310,7 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
       if (views.at(-1)) await o("[data-back]").click();
     }
     await page.unroute("**/__onsite/export");
-    // Before T-043 Export opened after the Escape.
+    // Before the fix, Export opened after the Escape.
     expect(views).toEqual([0, 0]);
     expect(await o("[data-panel]").count()).toBe(1);
     expect(errors).toEqual([]);

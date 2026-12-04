@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Finding an element again by its stamp (T-033), only in the same list (T-041), and the "mostly on screen" rule.
+// Finding an element again by its stamp, only in the same list, and the "mostly on screen" rule.
 import { beforeEach, describe, expect, it } from "vitest";
 import { foundAgain, keepSpot, listSpot, mostlyOnScreen, otherItem, SPOTS_MAX } from "./layer.ts";
 
@@ -97,7 +97,7 @@ describe("foundAgain", () => {
   });
 });
 
-describe("a selection's spots (T-046)", () => {
+describe("a selection's spots", () => {
   beforeEach(() => {
     document.body.innerHTML = "<main></main>";
     cards(1, 2, 3, 4);

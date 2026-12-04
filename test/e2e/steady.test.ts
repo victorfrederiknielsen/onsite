@@ -1,4 +1,4 @@
-// The panel updates in place while a run streams, in a real Chrome (T-031).
+// The panel updates in place while a run streams, in a real Chrome.
 // A sampler in the page reads the thread's scroll on every animation
 // frame. While the reply streams and the thread is at the bottom, it stays
 // at the bottom on every frame. The panel and the spinner stay the same
@@ -148,7 +148,7 @@ describe.skipIf(!chrome)("the panel while a run streams (real Chrome, fake agent
     await o("[data-panel] [data-takes]").click();
     expect(await scrollTop()).toBe(read);
     // The run ends and its steps fold. The person read the steps, with the reply below them. The reply
-    // stays in view: it moves up only where the folded steps leave no room above it (T-043). The thread
+    // stays in view: it moves up only where the folded steps leave no room above it. The thread
     // does not jump to the bottom.
     const reply = () =>
       page.evaluate((h) => {

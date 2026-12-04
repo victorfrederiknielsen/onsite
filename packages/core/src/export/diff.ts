@@ -105,7 +105,7 @@ export function fileStat(f: FileChange): FileStat {
 /**
  * The lines of after that differ from before: all but the lines they share
  * at the start and at the end. From > to means the write only removed
- * lines, before line `from`. Port of Loupe's changedLines.
+ * lines, before line `from`.
  */
 export function changedLines(before: string, after: string): LineRange {
   const a = before.split("\n");
