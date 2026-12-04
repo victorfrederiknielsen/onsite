@@ -4,6 +4,7 @@ export { OnsiteError, STATUS } from "./errors.ts";
 export { countLines, diffLines, type Edit, splitLines, unifiedDiff } from "./export/diff.ts";
 export { type FenceKind, fence, nonce, strip } from "./fence.ts";
 export { labels, STOPPED_REASON, takeReady } from "./fold.ts";
+export { jpegSize, LOOK_FILE, type Looker } from "./looks.ts";
 export { cardText, cleanCard } from "./note.ts";
 export { checkValue, cleanOptions, marker, stripMarks, valueText, writeOption } from "./options.ts";
 export { BUILTIN_PRESETS } from "./presets.ts";

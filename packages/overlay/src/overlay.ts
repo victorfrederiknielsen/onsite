@@ -15,6 +15,8 @@ import type {
   DockAnchor,
   ExportResponse,
   FlashEvent,
+  LookEvent,
+  LookShot,
   Marks,
   MotionPref,
   OptionValue,
@@ -78,7 +80,9 @@ import {
   stampedAbove,
   stampedBelow,
 } from "./layer.ts";
+import { Lightbox } from "./lightbox.ts";
 import { LogoMotion, motionFrom, workingFrom } from "./logo.ts";
+import { takeLook } from "./look.ts";
 import { MENU_W, SettingsMenu } from "./menu.ts";
 import { DockPill } from "./pill.ts";
 import { Question } from "./question.ts";
@@ -417,6 +421,14 @@ export class Overlay {
   private recheckScheme: () => void = () => {};
   private update: { promise: Promise<void>; done: () => void } | null = null;
   private flashes: Promise<void> = Promise.resolve();
+  /** The full view of a look's picture. */
+  readonly lightbox = new Lightbox();
+  /** The HMR updates that Vite started to apply and has not applied yet. */
+  private updating = 0;
+  /** The looks that wait for the updates in flight. */
+  private updated: Array<() => void> = [];
+  /** The looks of this tab, one after the other. */
+  private looking: Promise<void> = Promise.resolve();
   private readonly updateWait: number;
   private readonly cleanups: Array<() => void> = [];
 
@@ -517,7 +529,16 @@ export class Overlay {
     this.iconTip = new IconTip(this.ui);
     // The quick chat sits beside its element, so it scrolls with the page too (space.ts).
     const quickSpace = this.layer.space(this.quickBox, () => this.quickEl());
-    this.ui.append(quickSpace, this.mover, this.hint, this.menu.el, this.extras, this.question.el, this.iconTip.el);
+    this.ui.append(
+      quickSpace,
+      this.mover,
+      this.hint,
+      this.menu.el,
+      this.extras,
+      this.question.el,
+      this.iconTip.el,
+      this.lightbox.el,
+    );
     this.shadow.append(this.layer.area, this.ui);
     // An entrance plays once: its class goes when it ends, so a later change to the element cannot play it again.
     const settle = (e: Event) => {
@@ -579,6 +600,10 @@ export class Overlay {
       },
       flash: (e) => this.onFlash(e),
       afterUpdate: () => this.afterUpdate(),
+      beforeUpdate: () => {
+        this.updating++;
+      },
+      look: (e) => this.onLook(e),
       error: (e) => this.showToast(`Onsite did not answer: ${e.message}`),
     });
     try {
@@ -716,10 +741,57 @@ export class Overlay {
   private afterUpdate() {
     this.update?.done();
     this.update = null;
+    this.updating = Math.max(0, this.updating - 1);
+    if (this.updating === 0) for (const go of this.updated.splice(0)) go();
     this.recheckScheme();
     this.layer.draw();
     if (this.alt !== "off") void this.loadMarks();
     this.loadFrameMarksSoon();
+  }
+
+  // ─── Looks ───────────────────────────────────────────────────────────
+
+  /**
+   * The core asks for a look: this tab draws the page and answers, one look
+   * at a time. An overlay in a frame, such as the app inside another page,
+   * never answers: the top page is what the person sees.
+   */
+  private onLook(e: LookEvent) {
+    if (window.top !== window.self) return;
+    this.looking = this.looking.then(() => this.answerLook(e)).catch(() => undefined);
+  }
+
+  /**
+   * Draws the page for a look and posts the pictures. A hidden tab says so
+   * and draws nothing. Before it draws, the updates in flight land, and
+   * React renders them. When the drawing fails, the tab does not answer:
+   * the core's wait ends the look.
+   */
+  private async answerLook(e: LookEvent) {
+    if (document.visibilityState === "hidden") {
+      await this.client.call("POST look", { id: e.id, skipped: "hidden" }).catch(() => undefined);
+      return;
+    }
+    if (this.updating > 0) {
+      await Promise.race([new Promise<void>((ok) => this.updated.push(ok)), sleep(2000)]);
+    }
+    await sleep(60);
+    await frame();
+    await frame();
+    let pictures: Awaited<ReturnType<typeof takeLook>>;
+    try {
+      pictures = await takeLook({ host: this.host, home: this.shadow }, e.stamps);
+    } catch (err) {
+      console.warn("Onsite could not draw the page for the agent:", err);
+      return;
+    }
+    // Another tab may have answered first: the core then refuses this answer.
+    await this.client.call("POST look", { id: e.id, ...pictures }).catch(() => undefined);
+  }
+
+  /** Opens a look's picture in the full view. */
+  openShot(shots: readonly LookShot[], at: number, from?: HTMLElement | null) {
+    this.lightbox.open(shots, at, from);
   }
 
   // ─── Page events ─────────────────────────────────────────────────────
@@ -1151,8 +1223,8 @@ export class Overlay {
   }
 
   private onKey(e: KeyboardEvent) {
-    // An open question takes Escape, Enter and Tab first.
-    if (this.question.key(e)) {
+    // The full view of a picture takes its keys first, then an open question.
+    if (this.lightbox.key(e) || this.question.key(e)) {
       e.preventDefault();
       e.stopPropagation();
       return;

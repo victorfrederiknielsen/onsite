@@ -40,6 +40,19 @@ describe("log", () => {
     b.log.close();
   });
 
+  it("reads back an option move after a restart, also as the last line", () => {
+    const dir = app();
+    const file = path.join(dir, ".onsite", "log.jsonl");
+    const a = Log.open(file);
+    a.log.append("shown", { take: "" });
+    a.log.append("tuned", { take: "t1", option: "speed", value: 320, path: "src/App.tsx", content: "x" });
+    a.log.close();
+    const b = Log.open(file);
+    expect(b.events.map((e) => e.type)).toEqual(["shown", "tuned"]);
+    b.log.close();
+    expect(readFileSync(file, "utf8").trim().split("\n")).toHaveLength(2);
+  });
+
   it("drops a torn last line, cuts it from the file, and appends after it", () => {
     const dir = app();
     const file = path.join(dir, ".onsite", "log.jsonl");

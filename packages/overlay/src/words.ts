@@ -173,8 +173,9 @@ export function staleToast(t: TakeView): string {
   return `${takeName(t.no)} was made on an older version of ${fileNames(t.stale ?? [])}, so Onsite shows the original.`;
 }
 
-/** One step line: "Read ProjectCard.tsx", "ProjectCard.tsx · lines 21–27". */
+/** One step line: "Read ProjectCard.tsx", "ProjectCard.tsx · lines 21–27", "Looked at the page". */
 export function stepText(s: StepView, manyTakes: boolean): string {
+  if (s.tool === "page_look") return lookText(s);
   if (s.tool === "src_read") return `Read ${baseName(s.path)}`;
   if (s.tool === "src_list") return `Listed ${s.path || "the source folder"}`;
   let lines = "";
@@ -185,6 +186,19 @@ export function stepText(s: StepView, manyTakes: boolean): string {
   }
   const take = manyTakes && s.take ? ` · ${takeName(s.take)}` : "";
   return `${baseName(s.path)}${lines}${take}`;
+}
+
+/** A look's step line: "Looked at the page", or why it has no picture. */
+export function lookText(s: StepView): string {
+  if (s.missed) return `Looked at the page: no picture, ${s.missed.charAt(0).toLowerCase()}${s.missed.slice(1)}`;
+  return "Looked at the page";
+}
+
+/** The name of a look's picture, for its thumbnail and the full view: "The window", "Element 2". */
+export function shotName(kind: "page" | "element", file: string): string {
+  if (kind === "page") return "The window";
+  const n = /-el(\d+)\.jpg$/.exec(file)?.[1];
+  return n ? `Element ${n}` : "An element";
 }
 
 /** "9.4 s" from two ISO times, or "". */

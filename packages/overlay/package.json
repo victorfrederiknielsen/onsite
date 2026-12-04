@@ -12,5 +12,8 @@
   },
   "dependencies": {
     "@onsite/core": "0.0.0"
+  },
+  "devDependencies": {
+    "modern-screenshot": "^4.7.0"
   }
 }

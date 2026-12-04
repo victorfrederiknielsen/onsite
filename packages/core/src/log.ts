@@ -14,19 +14,23 @@ export interface Opened {
   fresh: boolean;
 }
 
-const TYPES: ReadonlySet<string> = new Set<LogType>([
-  "asked",
-  "step",
-  "wrote",
-  "noted",
-  "took",
-  "failed",
-  "changing",
-  "changed",
-  "shown",
-  "comment",
-  "resolved",
-]);
+// A record over every LogType, so a new event type that is not listed here fails the type check.
+const TYPE_LIST: Record<LogType, true> = {
+  asked: true,
+  step: true,
+  wrote: true,
+  noted: true,
+  tuned: true,
+  took: true,
+  failed: true,
+  changing: true,
+  changed: true,
+  shown: true,
+  comment: true,
+  resolved: true,
+  looked: true,
+};
+const TYPES: ReadonlySet<string> = new Set(Object.keys(TYPE_LIST));
 
 function isEvent(v: unknown): v is LogEvent {
   if (typeof v !== "object" || v === null) return false;

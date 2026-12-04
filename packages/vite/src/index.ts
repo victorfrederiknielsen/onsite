@@ -15,6 +15,7 @@ declare module "vite" {
     "onsite:state": WsEvents["onsite:state"];
     "onsite:text": WsEvents["onsite:text"];
     "onsite:flash": WsEvents["onsite:flash"];
+    "onsite:look": WsEvents["onsite:look"];
   }
 }
 

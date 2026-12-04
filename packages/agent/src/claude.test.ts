@@ -1,4 +1,9 @@
-import type { McpSdkServerConfigWithInstance, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  McpSdkServerConfigWithInstance,
+  Options,
+  SDKMessage,
+  SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
@@ -80,10 +85,16 @@ const success = (result = "done") =>
  * tools, as the model would call them, and yields SDK messages.
  */
 function stubQuery(script: (o: Options, mcp: () => Promise<Client>) => AsyncGenerator<SDKMessage>) {
-  const seen: { options?: Options; prompt?: string; closed: boolean } = { closed: false };
+  const seen: {
+    options?: Options;
+    prompt?: string;
+    stream?: AsyncIterable<SDKUserMessage>;
+    closed: boolean;
+  } = { closed: false };
   const query: QueryFn = ({ prompt, options }) => {
     seen.options = options;
-    seen.prompt = prompt;
+    if (typeof prompt === "string") seen.prompt = prompt;
+    else seen.stream = prompt;
     let client: Promise<Client> | undefined;
     const mcp = () => {
       client ??= connect(options);

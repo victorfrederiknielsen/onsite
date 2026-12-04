@@ -15,6 +15,8 @@ export interface CoreInput {
   src: string[];
   /** The model for the agent, from the plugin's options. */
   model?: string | undefined;
+  /** How many pages can answer a look now: the dev server's WebSocket clients. */
+  pages?: () => number;
 }
 
 /**
@@ -43,5 +45,6 @@ export function makeCore(o: CoreInput): Promise<OnsiteCore> {
     designPackages: (base) => installedOf(o.root, basePackages(base)),
     version: pluginVersion(),
     ...(o.model ? { model: o.model } : {}),
+    ...(o.pages ? { pages: o.pages } : {}),
   });
 }
