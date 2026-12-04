@@ -106,7 +106,9 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
   });
 
   it("streams paragraphs and list lines, and the end of the run moves no line, at the bottom and scrolled up", async () => {
+    // The first ask makes a take, so the later messages go on in its chat. An ask with no take would end there.
     await ask("Tell me about the form", [
+      { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Add a customer</h1>" } },
       { text: `About the form. ${"It has four fields and two buttons. ".repeat(14)}` },
     ]);
     for (const [run, steps] of [

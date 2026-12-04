@@ -2416,11 +2416,18 @@ export class Overlay {
   /**
    * The ask that the composer sends to now: the quick chat's ask when the
    * person chose to refine one there, else the ask whose chat the panel
-   * shows. "" starts a new ask.
+   * shows, while that ask goes on. "" starts a new ask.
+   *
+   * An ask goes on while it has a take that is not kept or skipped, or a
+   * run that works or waits. A message in the chat of a finished ask, or of
+   * an ask that made no take, is something new: it starts a new ask.
    */
   target(): RunId | "" {
     if (this.quick) return this.quickAsk;
-    return this.open && this.selectedAsk() ? this.askId : "";
+    const a = this.open ? this.selectedAsk() : undefined;
+    if (!a || a.state === "done") return "";
+    if (a.state === "working" || a.state === "waiting") return a.id;
+    return (this.frames().find((f) => f.ask === a.id)?.takes.length ?? 0) > 0 ? a.id : "";
   }
 
   /** The take that a message to an ask refines: the take that the ask shows, once it is ready. */

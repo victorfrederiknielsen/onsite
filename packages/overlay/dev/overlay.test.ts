@@ -2063,6 +2063,27 @@ describe("the panel's asks", () => {
     expect(off("[data-takes]")).toBe(false);
   });
 
+  it("starts a new ask from the chat of an ask that made no take, and opens the new ask's chat", async () => {
+    const s = twoAsks();
+    s.entries.push(
+      { id: "r3", at, who: "person", kind: "ask", text: "Describe the page" },
+      { id: "r3", at, who: "agent", kind: "ask", text: "It is a list of projects." },
+    );
+    mount(s);
+    o!.setAsk("r3");
+    o!.setOpen(true);
+    await until(() => $(".turn") !== null);
+    expect($(".head h2")?.textContent).not.toBe("Asks");
+    expect(o!.target()).toBe("");
+    expect(o!.textarea.placeholder).toBe("Start a new ask");
+    type("Redesign this page");
+    await o!.send();
+    await until(() => fake.asks.length === 1);
+    expect(fake.asks[0]?.ask).toBeUndefined();
+    await until(() => o!.askId !== "r3" && o!.askId !== "");
+    expect($$(".turn .ask").map((x) => x.textContent)).toEqual(["Redesign this page"]);
+  });
+
   it("opens an ask made on another page there first, and opens it after the load", async () => {
     localStorage.setItem("onsite:routes", JSON.stringify({ r1: "/elsewhere?tab=2" }));
     mount(twoAsks());

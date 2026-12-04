@@ -1083,7 +1083,9 @@ function renderComposer(o: Overlay): HTMLElement {
         ? refines
           ? `Refine ${lower(refineName)}`
           : "Ask for new takes"
-        : "Say what to change";
+        : o.askId
+          ? "Start a new ask"
+          : "Say what to change";
   // What Send does: in an ask, the next version or new takes; for a new ask, the take it builds on.
   const sendWhat = target
     ? refines

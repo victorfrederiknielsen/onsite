@@ -96,8 +96,17 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
   });
 
   it("keeps a thread at its bottom while the draft grows and shrinks", async () => {
+    // The first ask makes a take, so the later messages go on in its chat. An ask with no take would end there.
     for (const a of [0, 1])
       await ask(`Tell me about the form, part ${a}`, [
+        ...(a === 0
+          ? [
+              {
+                tool: "src_edit",
+                input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Add a customer</h1>" },
+              } as ScriptStep,
+            ]
+          : []),
         { text: `About the form, part ${a}. ${"It has four fields and two buttons. ".repeat(12)}` },
       ]);
     await scrollTo("bottom");
@@ -228,6 +237,10 @@ describe.skipIf(!chrome)("the thread in view (real Chrome, fake agent)", () => {
 
   it("keeps the clicked row in place when a diff opens in Changes, and opens another diff at its top", async () => {
     const notes = (name: string) => Array.from({ length: 40 }, (_, k) => `      {/* ${name} note ${k} */}`).join("\n");
+    // The earlier tests' take goes, so Changes holds only this test's takes. Then a new ask, from the list.
+    for (const t of (await state()).takes.filter((x) => x.state === "open"))
+      await route(page, "POST", "skip", { take: t.id });
+    if (await o("[data-back-list]").count()) await o("[data-back-list]").click();
     await ask("Rename the heading", [
       {
         tool: "src_edit",
