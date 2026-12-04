@@ -35,7 +35,7 @@ export const deckCss = `
 .ui.docked [data-toast] > .toast { position: absolute; bottom: 76px; max-width: calc(100% - 24px); }
 .dhead { cursor: default; touch-action: auto; gap: 4px; padding: 8px 6px 8px 8px; min-height: 52px; }
 .dhead .dtitle { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 13px; font-weight: 600; color: var(--os-ink); }
+  font-size: 14.5px; font-weight: 600; color: var(--os-ink); }
 .dhead .dtitle.quiet { color: var(--os-muted); font-weight: 500; }
 .dhead .dgrow { flex: 1 1 auto; }
 `;

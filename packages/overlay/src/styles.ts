@@ -784,6 +784,43 @@ button.tmtitle:focus-visible { outline: 2px solid var(--os-accent); outline-offs
 .sfold:hover { color: var(--os-ink); }
 .sfold:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; border-radius: 4px; }
 .step.fold { min-height: 24px; }
+/* The chat panel's text, 1 px larger than the rules above give, so the chat reads easily. Only the panel: the
+   page's labels, the quick chat, the menu and the toast keep their sizes. Where a rule sets a line height in pixels,
+   it grows too; elsewhere the line height follows the size. The side-by-side panel is a .panel too. */
+.panel { font-size: 14px; }
+.panel .ask, .panel .comment .text { font-size: 14px; line-height: 20px; }
+.panel .reply { font-size: 14.5px; line-height: 22px; }
+.panel .reply code { font-size: 13px; }
+.panel .reply pre, .panel .diff, .panel .prompt { font-size: 12.5px; line-height: 18px; }
+.panel .empty, .panel .note { font-size: 14px; line-height: 21px; }
+.panel .step, .panel .sfold, .panel .status, .panel .system, .panel .meta, .panel .fdir, .panel .add, .panel .del { font-size: 13px; }
+.panel .fname, .panel .check, .panel .afirst { font-size: 13.5px; }
+.panel .check { line-height: 19px; }
+.panel .comment .where, .panel .astate, .panel .hsum, .panel .covered { font-size: 12.5px; }
+.panel .group h3, .panel .new, .panel .note-no, .panel .rchip, .panel .chip-dark { font-size: 12px; }
+.panel .htitle h2 { font-size: 14.5px; }
+/* The header has five icons and the larger title: the icons sit closer, and the grip gives up room, so a short
+   title, such as "New customer", and the run's time still fit at the panel's width. */
+.panel .head { gap: 2px; }
+.panel .head .hwhen { padding-left: 6px; }
+.panel .head .grip { min-width: 12px; }
+.panel .vhead h2, .panel .atitle { font-size: 14px; }
+.panel .hback { font-size: 13.5px; }
+.panel .htime { font-size: 13px; }
+.panel .tbar .again, .panel .ttab, .panel .tver, .panel .tvno, .panel .tvmade { font-size: 13px; }
+/* A tab is as wide pressed (bold) as not: no control of the take bar moves when the shown take changes. */
+.panel .ttab { min-width: 28px; font-variant-numeric: tabular-nums; }
+.panel .tvno, .panel .tvtitle { line-height: 19px; }
+.panel .tvmade { line-height: 17px; }
+.panel .tvtitle { font-size: 14px; }
+.panel .tmsg, .panel .tmtitle { font-size: 14px; }
+.panel .tmsum, .panel .tmpoints, .panel .tmstate, .panel .tmbtn, .panel .tmsg h4, .panel .tmsg .op output,
+.panel .tmsg .choices button { font-size: 13px; }
+.panel .tmsg .op { font-size: 13.5px; }
+.panel .tmno, .panel .tmver { font-size: 12px; }
+.panel .chip { font-size: 12.5px; }
+.panel .ib.labelled { font-size: 13px; }
+.panel .ib.labelled .tbadge, .panel .pill .chip.rchip, .panel .pill .chip.ochip { font-size: 12px; }
 /* The question card (question.ts): asks before a stale take shows */
 .question { position: fixed; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 10px; background: var(--os-panel);
   border: 1px solid var(--os-line); box-shadow: var(--os-shadow); color: var(--os-ink); pointer-events: auto; z-index: 1;
