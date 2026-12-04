@@ -440,7 +440,7 @@ export class FakeOnsite {
         throw refuse(409, "busy", `${MAX_QUEUE} asks wait already.`);
       const run = this.id("r");
       // In an ask that shows a take, the run refines it: one take, its next version. A base in
-      // the ask, as from a take's card while the ask shows the original, makes a version too.
+      // the ask while the ask shows the original makes a version too.
       const shown = parent ? this.shownByRun.get(parent.id) : undefined;
       const inAsk = (id: string | undefined) => id !== undefined && this.open(id) && this.askOf(id) === parent?.id;
       const base = parent ? (inAsk(shown) ? shown : inAsk(req.base) ? req.base : undefined) : undefined;
@@ -692,7 +692,7 @@ export class FakeOnsite {
       this.presets.splice(i, 1);
       return {};
     },
-    // The person moved an option in a take's card: the core would rewrite the value in the take's file.
+    // The person moved an option of a take: the core would rewrite the value in the take's file.
     "POST option": (req: OptionRequest): OptionResponse => {
       this.moves.push({ ...req });
       const take = this.state.takes.find((t) => t.id === req.take && t.state === "open");

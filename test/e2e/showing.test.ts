@@ -88,19 +88,21 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
     const [first, second] = (await state()).showing;
     expect(first?.endsWith("-1") && second?.endsWith("-1")).toBe(true);
 
-    // The newest ask is selected and its card is open: Original for that ask brings back its
-    // button, and the heading of the first ask stays.
-    const card = o(".tcard");
-    await card.waitFor();
+    // The newest ask's label opens its chat: Original in its take bar brings back its button, and the
+    // heading of the first ask stays.
+    const card = o("[data-takebar]");
+    const secondAsk = (await state()).asks[1]!.id;
+    await o(`[data-flabel="${secondAsk}"]`).click();
+    await expect.poll(() => card.getAttribute("data-takebar")).toBe(secondAsk);
     await card.getByRole("button", { name: "Original", exact: true }).click();
     await save("Save customer");
     await expect.poll(async () => (await state()).showing).toEqual([first]);
     expect(await page.textContent("h1")).toBe("Add a customer");
 
-    // The first ask's label opens its card: toggle its Original.
+    // The first ask's label opens its chat: toggle its Original.
     const firstAsk = (await state()).asks[0]!.id;
     await o(`[data-flabel="${firstAsk}"]`).click();
-    await expect.poll(() => card.getAttribute("data-tcard")).toBe(firstAsk);
+    await expect.poll(() => card.getAttribute("data-takebar")).toBe(firstAsk);
     await card.getByRole("button", { name: "Original", exact: true }).click();
     await h1("New customer");
     await expect.poll(async () => (await state()).showing).toEqual([]);
@@ -136,6 +138,9 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
   });
 
   it("builds a new ask on the take of the selected element's ask, not on the take shown last", async () => {
+    // The labels opened the chat: close it, so the next ask goes from the quick chat.
+    if (await o("[data-panel]").count()) await o("[data-close]").click();
+    await expect.poll(() => o("[data-panel]").count()).toBe(0);
     // Both asks show their take again; the second ask's take shows last.
     const [first, second] = (await state()).takes.map((t) => t.id);
     await route(page, "POST", "show", { take: second });

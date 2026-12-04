@@ -61,7 +61,7 @@ describe.skipIf(!chrome)("the panel while a run streams (real Chrome, fake agent
           gap: body ? body.scrollHeight - body.scrollTop - body.clientHeight : null,
           top: body ? body.scrollTop : null,
           panel: id(root.querySelector(".panel")),
-          spin: id(root.querySelector(".panel .status .spin")),
+          spin: id(root.querySelector(".panel .tmsg .spin")),
         });
         w.__raf = requestAnimationFrame(tick);
       };

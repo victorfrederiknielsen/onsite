@@ -87,9 +87,9 @@ describe.skipIf(!chrome)("a stale take (real Chrome, fake agent)", () => {
       ] as const);
 
     await o("[data-dock]").click();
-    // The ask has one take: Original in its card goes back to it.
-    if (!(await o(".tcard").count())) await o(".flabel").click();
-    const button = o(".tcard [data-original]");
+    // The ask has one take: Original in its take bar goes back to it.
+    if (!(await o("[data-takebar]").count())) await o(".flabel").click();
+    const button = o("[data-takebar] [data-original]");
     await button.click();
     await card.waitFor();
     expect((await card.textContent())?.trim()).toContain(

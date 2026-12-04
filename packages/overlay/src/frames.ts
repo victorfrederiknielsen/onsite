@@ -1,8 +1,8 @@
 // The frame of an ask: the elements that an ask works on carry a frame
 // on the page while a run of the ask works or waits, and after it, as
 // long as one of its takes is open. Each frame has one small label at its
-// top-left corner with the ask's title. The take's card (card.ts) holds
-// the controls. This file holds the model of an ask's takes, versions and
+// top-left corner with the ask's title. The take bar in the ask's chat
+// (takebar.ts) holds the controls. This file holds the model of an ask's takes, versions and
 // tabs, and where labels sit; the page layer (layer.ts) finds the
 // elements and draws the frames.
 
@@ -21,14 +21,14 @@ import type { Box, Viewport } from "./dock.ts";
 import { baseName, liveStepText } from "./words.ts";
 
 /**
- * The state of a take's tab in the card. wait: the agent has not
+ * The state of a take's tab in the take bar. wait: the agent has not
  * started it. writing: the agent writes it now. ready: it can show, keep
  * or skip. gone: it was skipped, or it never got a write before the run
  * ended.
  */
 export type TagState = "wait" | "writing" | "ready" | "gone";
 
-/** One take of an ask, as a tab of its card: every version of the take is in it. */
+/** One take of an ask, as a tab of its take bar: every version of the take is in it. */
 export interface TakeTab {
   /** The take's number within its ask. */
   no: number;
@@ -49,6 +49,8 @@ export interface TakeTab {
   step?: string;
   /** A run writes the next version of this take now: the tab stays ready, with a spinner. */
   busy?: boolean;
+  /** The run that makes the take's newest version, or will make it: the chat shows its take message in that run's turn. */
+  run?: RunId;
 }
 
 /** One ask that shows a frame. */
@@ -217,7 +219,7 @@ export function askTabs(
     const live = t.live?.find((l) => l.run === run)?.labels ?? [];
     const off = Math.min(...[...expect].filter(([, r]) => r === run).map(([n]) => n)) - 1;
     const label = (take ?? vers.at(-1))?.label || (run === running ? live[no - off - 1] : undefined) || undefined;
-    const tab: TakeTab = { no, state: "wait", versions: open, ...(label ? { label } : {}) };
+    const tab: TakeTab = { no, state: "wait", versions: open, run, ...(label ? { label } : {}) };
     if (ready.length) {
       tab.state = "ready";
       const shown = ready.find((x) => x.id === a.shown);
@@ -260,7 +262,7 @@ export function askTabs(
 }
 
 /**
- * The tab that the card stands for: the tab of the take that the ask
+ * The tab that the take bar stands for: the tab of the take that the ask
  * shows, else of the take of the ask that the person showed last, else
  * the first ready tab, else the first tab.
  */
@@ -274,6 +276,24 @@ export function chosenTab(f: Pick<FrameAsk, "tabs" | "shown" | "takes">, picked?
     f.tabs.find((x) => x.state === "ready") ??
     f.tabs[0]
   );
+}
+
+/**
+ * Which take an ask shows, for its frame's label: the take's number when
+ * the ask has two takes or more, and its version when the take has two
+ * versions or more, such as "1 · v2", "2" or "v3". Null when the ask
+ * shows the original, or when neither part says anything.
+ */
+export function shownTag(f: Pick<FrameAsk, "tabs" | "takes" | "shown">): { text: string; spoken: string } | null {
+  const t = f.takes.find((x) => x.id === f.shown);
+  if (!t) return null;
+  const no = f.tabs.length > 1;
+  const version = f.takes.filter((x) => x.line === t.line).length > 1;
+  if (!no && !version) return null;
+  return {
+    text: [no ? String(t.no) : "", version ? `v${t.version}` : ""].filter(Boolean).join(" · "),
+    spoken: [no ? `take ${t.no}` : "", version ? `version ${t.version}` : ""].filter(Boolean).join(", "),
+  };
 }
 
 /**
@@ -329,7 +349,7 @@ export function addMarks(into: Marks, from: Partial<Marks>) {
   for (const s of from.selectors ?? []) if (!into.selectors.includes(s)) into.selectors.push(s);
 }
 
-/** The space between the viewport's edge and a label or a card that keeps off it, and between placed boxes, in pixels. */
+/** The space between the viewport's edge and a label that keeps off it, and between placed boxes, in pixels. */
 export const BAR_GAP = 8;
 
 /** The space between a frame's outline and its label, in pixels. */

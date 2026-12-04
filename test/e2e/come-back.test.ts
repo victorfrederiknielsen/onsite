@@ -13,7 +13,6 @@ const KPI = "src/components/dashboard/KpiCard.tsx";
 const KPI_A = "<a className={`kpi kpi-${tone}`} href={href}>";
 // biome-ignore lint/suspicious/noTemplateCurlyInString: JSX source in the card's file, not a template.
 const KPI_DIV = "<div className={`kpi kpi-${tone}`}>";
-const INVOICES = "src/pages/Invoices.tsx";
 /** The second stat on the invoice list: "Overdue". */
 const STAT = "section.stats > .stat:nth-child(2)";
 
@@ -250,71 +249,5 @@ describe.skipIf(!chrome)("frames and the selection come back (real Chrome)", () 
     expect(await o("[data-quick] textarea").inputValue()).toBe("Rename overdue");
     await page.keyboard.press("Escape");
     await expect.poll(() => o("[data-quick]").count()).toBe(0);
-  });
-
-  it("keeps the card and the label while most of the card is on screen, after the element left it (B3)", async () => {
-    await start("/invoices", STAT);
-    app.script({
-      steps: [
-        {
-          tool: "src_edit",
-          input: {
-            path: INVOICES,
-            old: '<span className="muted">Overdue</span>',
-            new: '<span className="muted">Past due</span>',
-          },
-        },
-        {
-          tool: "take_note",
-          input: {
-            title: "Plain label",
-            why: "Past due is plainer than overdue.",
-            points: ["**Past due** label", "Same number", "Same colour"],
-          },
-        },
-      ],
-      reply: "Done.",
-    });
-    // The stat's number: a short element beside a tall card.
-    const number = `${STAT} strong`;
-    await page.click(number, { modifiers: ["Alt"] });
-    await typeQuick("Plainer label");
-    await o("[data-quick] [data-send]").click();
-    await idle();
-    await o(".tcard").waitFor();
-    await page.mouse.move(5, 845);
-    /** What shows after a scroll to `y`, and how much of the card is inside the viewport. */
-    const at = (y: number) =>
-      page.evaluate(
-        ([h, sel, top]) =>
-          new Promise<{ el: number; seen: number; card: boolean; label: boolean }>((ok) => {
-            scrollTo(0, top as number);
-            requestAnimationFrame(() =>
-              requestAnimationFrame(() => {
-                const root = document.querySelector(h as string)!.shadowRoot!;
-                const card = root.querySelector<HTMLElement>(".tcard")!;
-                const label = root.querySelector<HTMLElement>(".flabel")!;
-                const c = card.getBoundingClientRect();
-                const seen = (Math.min(c.bottom, innerHeight) - Math.max(c.top, 0)) / c.height;
-                const el = document.querySelector(sel as string)!.getBoundingClientRect().bottom;
-                ok({ el, seen, card: !card.hidden, label: !label.hidden });
-              }),
-            );
-          }),
-        [HOST, number, y] as const,
-      );
-    const top0 = await at(0);
-    expect(top0.card && top0.label).toBe(true);
-    // Just past the point where the element left the screen: the card is mostly on screen, so it stays.
-    const off = await at(top0.el + 5);
-    expect(off.el).toBeLessThan(0);
-    expect(off.seen).toBeGreaterThan(0.5);
-    expect(off).toMatchObject({ card: true, label: true });
-    // Further: most of the card is off screen, so the card and the label hide.
-    const gone = await at(top0.el + 400);
-    expect(gone.seen).toBeLessThan(0.5);
-    expect(gone).toMatchObject({ card: false, label: false });
-    await page.evaluate(() => scrollTo(0, 0));
-    await skipAll();
   });
 });

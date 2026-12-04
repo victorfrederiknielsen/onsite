@@ -94,20 +94,22 @@ describe.skipIf(!chrome)("the side-by-side page (real Chrome, fake agent)", () =
     const st = await state();
     expect(st.entries[0]?.selection?.[0]?.src).toMatch(/^src\/pages\/Customers\.tsx:\d+:\d+$/);
     expect(readFileSync(join(app.root, FILE), "utf8")).toContain("<h1>New customer</h1>");
-    // The new ask's chat: its header goes back to the list of asks, names the ask, and holds the take's
-    // controls: Original, Skip and Keep. One take: no tabs, and one version: no version.
-    await deck("[data-deck-head] [data-original]").waitFor();
+    // The new ask's chat: its header goes back to the list of asks and names the ask. The take bar under it
+    // holds the take's controls, as on a normal page: Original, Skip and Keep. One take: no tabs, and one
+    // version: no version.
+    await deck("[data-takebar] [data-original]").waitFor();
     expect(await deck("[data-deck-head] [data-back-list]").count()).toBe(1);
     expect(await deck("[data-deck-head] .dtitle").textContent()).toBe(st.asks[0]?.title);
-    expect(await deck("[data-deck-head] [data-card-keep]").count()).toBe(1);
-    expect(await deck("[data-deck-head] [data-card-skip]").count()).toBe(1);
-    expect(await deck("[data-deck-head] [data-take-tab]").count()).toBe(0);
-    expect(await deck("[data-deck-head] [data-version]").count()).toBe(0);
-    // The frame draws the ask's frame and label on its element. Its card does not repeat the controls.
+    expect(await deck("[data-deck-head] [data-original]").count()).toBe(0);
+    expect(await deck("[data-takebar] [data-keep]").count()).toBe(1);
+    expect(await deck("[data-takebar] [data-skip]").count()).toBe(1);
+    expect(await deck("[data-takebar] [data-take-tab]").count()).toBe(0);
+    expect(await deck("[data-takebar] [data-version]").count()).toBe(0);
+    // The frame draws the ask's frame and label on its element, and no card.
     await app$().locator(`${HOST} .flabel`).first().waitFor();
-    await app$().locator(`${HOST} .tcard`).first().waitFor();
-    expect(await app$().locator(`${HOST} .tcard [data-original]`).count()).toBe(0);
-    expect(await app$().locator(`${HOST} .tcard [data-card-keep]`).count()).toBe(0);
+    expect(await app$().locator(`${HOST} .tcard`).count()).toBe(0);
+    expect(await app$().locator(`${HOST} [data-original]`).count()).toBe(0);
+    expect(await app$().locator(`${HOST} [data-keep]`).count()).toBe(0);
   });
 
   it("works the keys with the focus in the column or in the frame", async () => {
@@ -204,8 +206,8 @@ describe.skipIf(!chrome)("the side-by-side page (real Chrome, fake agent)", () =
     expect(app.agent.calls.at(-1)!.ask.look?.text).toContain("800 × 500 CSS px");
   });
 
-  it("keeps the take from the chat's header, and says so in the column", async () => {
-    await deck("[data-deck-head] [data-card-keep]").click();
+  it("keeps the take from the chat's take bar, and says so in the column", async () => {
+    await deck("[data-takebar] [data-keep]").click();
     await expect.poll(() => readFileSync(join(app.root, FILE), "utf8")).toContain("<h1>Add a customer</h1>");
     const toast = deck("[data-toast] .toast");
     await toast.waitFor();

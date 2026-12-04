@@ -173,8 +173,8 @@ export interface PillBox extends Box {
  * the dock's row limits its height, and a panel on the dock's row limits
  * its width.
  *
- * `parts` are the other parts that the pill keeps off: the card of
- * a take's note, the quick chat and the selected elements. A part on the
+ * `parts` are the other parts that the pill keeps off: the quick chat
+ * and the selected elements. A part on the
  * pill's row, on its side, stops it PILL_GAP short of the part. A part that
  * reaches the dock leaves the pill the dock's size.
  */

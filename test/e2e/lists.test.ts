@@ -446,12 +446,8 @@ describe.skipIf(!chrome)("selections and frames on lists (real Chrome)", () => {
     await page.keyboard.press("Control+Enter");
     await page.waitForFunction(() => document.querySelector(".modal h2")?.textContent?.endsWith("!"));
     await idle();
-    // The new ask is selected, and its card opens. Escape in the card closes it, so it covers nothing of the
-    // modal; the ask stays selected, and its label shows.
-    await o(".tcard").waitFor();
-    await o(".tcard").focus();
-    await page.keyboard.press("Escape");
-    await expect.poll(() => o(".tcard").count()).toBe(0);
+    // The new ask is selected. No card covers the modal: only its label shows.
+    expect(await o(".tcard").count()).toBe(0);
     expect(await page.locator(".modal").count()).toBe(1);
     await page.mouse.move(5, 845);
     const label = () =>

@@ -1,8 +1,8 @@
-// The take's controls in the side-by-side page's chat header, in a real
-// Chrome with the fake agent: with two takes, the header has their tabs;
-// a message to the ask makes the take's next version, and the header's
-// version opens the list of versions under it. The card in the frame does
-// not repeat these controls. Offline: nothing leaves this machine.
+// The take's controls in the side-by-side page's take bar, under the chat's
+// header, in a real Chrome with the fake agent: with two takes, the bar has
+// their tabs; a message to the ask makes the take's next version, and the
+// bar's version opens the list of versions under it. The frame shows no
+// card. Offline: nothing leaves this machine.
 
 import type { ThreadState } from "@onsite/core";
 import type { Browser, FrameLocator, Locator, Page } from "playwright-core";
@@ -49,12 +49,12 @@ describe.skipIf(!chrome)("the take's controls in the side-by-side page (real Chr
     await deck("[data-send]").click();
     await idle();
     await h1("Take one");
-    // Two takes: the header has their tabs, and no version yet.
-    await expect.poll(() => deck("[data-deck-head] [data-take-tab]").count()).toBe(2);
-    expect(await deck("[data-deck-head] [data-version]").count()).toBe(0);
-    await deck("[data-deck-head] [data-take-tab='2']").click();
+    // Two takes: the take bar has their tabs, and no version yet.
+    await expect.poll(() => deck("[data-takebar] [data-take-tab]").count()).toBe(2);
+    expect(await deck("[data-takebar] [data-version]").count()).toBe(0);
+    await deck("[data-takebar] [data-take-tab='2']").click();
     await h1("Take two");
-    await deck("[data-deck-head] [data-take-tab='1']").click();
+    await deck("[data-takebar] [data-take-tab='1']").click();
     await h1("Take one");
 
     // A message in the ask's chat refines the take that shows: its version 2.
@@ -65,18 +65,18 @@ describe.skipIf(!chrome)("the take's controls in the side-by-side page (real Chr
     await deck("[data-send]").click();
     await h1("Take one, again");
     await idle();
-    await expect.poll(() => deck("[data-deck-head] [data-version]").textContent()).toBe("v2");
-    // The version opens the list under the header: newest first, with the message that made each one.
-    await deck("[data-deck-head] [data-version]").click();
+    await expect.poll(() => deck("[data-takebar] [data-version]").textContent()).toBe("v2");
+    // The version opens the list under the take bar: newest first, with the message that made each one.
+    await deck("[data-takebar] [data-version]").click();
     const items = deck("[role=listbox] [role=option]");
     await expect.poll(() => items.count()).toBe(2);
     expect(await items.nth(0).locator(".tvmade").textContent()).toBe("Again");
     expect(await items.nth(1).locator(".tvmade").textContent()).toBe("The first take");
     await items.nth(1).click();
     await h1("Take one");
-    await expect.poll(() => deck("[data-deck-head] [data-version]").textContent()).toBe("v1");
-    // The card in the frame shows no controls of its own: the chat's header has them.
-    expect(await app$().locator(`${HOST} .tcard [data-original]`).count()).toBe(0);
+    await expect.poll(() => deck("[data-takebar] [data-version]").textContent()).toBe("v1");
+    // The frame shows no card and no controls of its own: the chat's take bar has them.
+    expect(await app$().locator(`${HOST} [data-original]`).count()).toBe(0);
     expect(await app$().locator(`${HOST} .flabel`).count()).toBe(1);
   });
 });

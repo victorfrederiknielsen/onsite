@@ -1,9 +1,8 @@
 // Placement that holds in a real Chrome, with the fake agent. The
-// page records, on every frame, where the layer puts each frame's label
-// and the card: their style left and top, which the entrance animations
-// do not touch, and the card's side. The tests change the page around
-// them, such as an option that widens the element, a second ask, and the
-// panel that opens and closes, and check that they stay put.
+// page records, on every frame, where the layer puts each frame's label:
+// its style left and top, which the entrance animations do not touch.
+// The tests change the page around the labels, such as a second ask and
+// the panel that opens and closes, and check that they stay put.
 
 import type { FakeAgent, Script } from "@onsite/agent";
 import type { ThreadState } from "@onsite/core";
@@ -24,7 +23,7 @@ async function atGate(agent: FakeAgent, gate: string) {
 }
 
 /**
- * Starts the record in the page: on each frame, for each label and card,
+ * Starts the record in the page: on each frame, for each label,
  * "left,top,width side" as the layer set it, or "hidden".
  */
 function record(host: string) {
@@ -35,8 +34,8 @@ function record(host: string) {
   const tick = () => {
     if (w.__stop) return;
     const row: Record<string, string> = {};
-    for (const el of root.querySelectorAll<HTMLElement>(".flabel, .tcard")) {
-      const ask = el.dataset.flabel ?? el.dataset.tcard ?? "";
+    for (const el of root.querySelectorAll<HTMLElement>(".flabel")) {
+      const ask = el.dataset.flabel ?? "";
       const at = `${el.style.left},${el.style.top},${el.style.width} ${el.dataset.side ?? ""}`;
       row[`${el.classList[0]}:${ask}`] = el.hidden ? "hidden" : at;
     }
@@ -64,7 +63,7 @@ async function recorded(page: Page): Promise<Record<string, string[]>> {
   return out;
 }
 
-/** The values of one kind of part, such as "tcard", whatever its ask. */
+/** The values of one kind of part, such as "flabel", whatever its ask. */
 const only = (at: Record<string, string[]>, kind: string) =>
   Object.entries(at)
     .filter(([k]) => k.startsWith(`${kind}:`))
@@ -142,70 +141,6 @@ describe.skipIf(!chrome)("placement that holds (real Chrome, fake agent)", () =>
     await settled(o("[data-quick]"));
     await o("[data-quick] [data-send]").click();
   }
-
-  it("keeps the card right of the button while an option widens it, and in place while Original shows the code on disk (A1, A2)", async () => {
-    // A tall window: the card is not pushed up from the viewport's bottom, so only the width matters.
-    await open("/customers/new", { width: 1280, height: 960 });
-    const save = page.locator("#root button[type=submit]");
-    await ask(
-      {
-        steps: [
-          {
-            tool: "src_edit",
-            input: {
-              path: FORM,
-              old: ">Save customer<",
-              new: '><span style={{ letterSpacing: "0px" /* onsite:space */ }}>Save customer</span><',
-            },
-          },
-          {
-            tool: "take_note",
-            input: {
-              ...NOTE,
-              options: [
-                { id: "space", label: "Spacing", kind: "range", min: 0, max: 6, step: 1, unit: "px", default: 0 },
-              ],
-            },
-          },
-        ],
-        reply: "Done.",
-      },
-      save,
-      "Try spacing",
-    );
-    // The new ask is selected: its card shows.
-    await o(".tcard").waitFor();
-    await idle();
-    await page.waitForTimeout(300);
-    const before = (await box(save)).width;
-    // 3 px letter spacing in one move: the button grows.
-    await o('.tcard input[data-option="space"]').fill("3");
-    const space = async () => (await route<ThreadState>(page, "GET", "state")).takes[0]?.options?.[0]?.value;
-    await expect.poll(space, { timeout: 10_000 }).toBe(3);
-    await expect.poll(async () => (await box(save)).width, { timeout: 10_000 }).toBeGreaterThan(before + 30);
-    await page.waitForTimeout(500);
-    const grown = await box(save);
-    // The card sits right of the grown button, off its label.
-    let c = await box(o(".tcard"));
-    expect(c.left).toBeGreaterThanOrEqual(grown.left + grown.width);
-    expect(overlaps(c, await box(o(".flabel")))).toBe(false);
-    await page.evaluate(record, HOST);
-    // Original shows the code on disk, then the take again: the button shrinks and grows back.
-    await o(".tcard [data-original]").click();
-    await expect.poll(async () => (await box(save)).width).toBe(before);
-    await page.waitForTimeout(300);
-    await o(".tcard [data-original]").click();
-    await expect.poll(async () => (await box(save)).width).toBe(grown.width);
-    await page.waitForTimeout(300);
-    const at = await recorded(page);
-    // While its controls were pressed, the card stayed where it was.
-    const card = only(at, "tcard");
-    expect(moves(card), JSON.stringify(at)).toEqual([]);
-    expect(card[0]).toMatch(/ right$/);
-    c = await box(o(".tcard"));
-    expect(c.left).toBeGreaterThanOrEqual(grown.left + grown.width);
-  });
-
   it("keeps the working ask's label in place when a second ask queues next to it, and keeps the labels apart (A6, A6b)", async () => {
     await open("/customers/new", { width: 1280, height: 960 });
     const save = page.locator("#root button[type=submit]");
@@ -224,13 +159,8 @@ describe.skipIf(!chrome)("placement that holds (real Chrome, fake agent)", () =>
     await atGate(app.agent, "a");
     await o(".flabel").waitFor();
     const first = await o(".flabel").getAttribute("data-flabel");
-    // The working ask's card opens beside the button, over the Clear button: Escape in it closes it.
-    await o(".tcard").waitFor();
-    await page.evaluate((h) => {
-      const card = document.querySelector(h)!.shadowRoot!.querySelector(".tcard")!;
-      card.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
-    }, HOST);
-    await expect.poll(() => o(".tcard").count()).toBe(0);
+    // No card covers the Clear button.
+    expect(await o(".tcard").count()).toBe(0);
     await page.waitForTimeout(300);
     await page.evaluate(record, HOST);
     await ask(
@@ -252,42 +182,7 @@ describe.skipIf(!chrome)("placement that holds (real Chrome, fake agent)", () =>
     app.agent.open("a");
     await idle();
   });
-
-  it("places the card once when the panel opens, against the panel's final place (C6)", async () => {
-    await open("/dashboard", { width: 1280, height: 860 });
-    const h2 = page.locator("h2", { hasText: "Recent activity" });
-    await ask(
-      {
-        steps: [
-          {
-            tool: "src_edit",
-            input: {
-              path: "src/pages/Dashboard.tsx",
-              old: "<h2>Recent activity</h2>",
-              new: "<h2>Latest activity</h2>",
-            },
-          },
-          { tool: "take_note", input: NOTE },
-        ],
-        reply: "Renamed the heading.",
-      },
-      h2,
-      "Rename this heading",
-    );
-    await o(".tcard").waitFor();
-    await page.waitForTimeout(400);
-    await page.evaluate(record, HOST);
-    await o("[data-dock]").click();
-    await o("[data-panel]").waitFor();
-    await page.waitForTimeout(800);
-    const at = await recorded(page);
-    // At most one move: from where it was to where it stays.
-    expect(moves(moves(only(at, "tcard"))), JSON.stringify(at)).toEqual([]);
-    // The card is off the panel, as the panel ends up.
-    expect(overlaps(await box(o(".tcard")), await box(o("[data-panel]")))).toBe(false);
-  });
-
-  it("keeps the label above the heading, and the card in place, when the chat opens and closes (A5)", async () => {
+  it("keeps the label above the heading when the chat opens and closes (A5)", async () => {
     // A short window, scrolled so the heading sits near the top: the label still fits above it.
     await open("/customers/new", { width: 1280, height: 520 }, 54);
     await ask(
@@ -313,9 +208,6 @@ describe.skipIf(!chrome)("placement that holds (real Chrome, fake agent)", () =>
     app.agent.open("read");
     await idle();
     await page.waitForTimeout(400);
-    // The card is where it opened when the chat closes.
-    const opened = only(await recorded(page), "tcard");
-    await page.evaluate(record, HOST);
     await o("[data-panel] [data-close]").click();
     await expect.poll(() => o("[data-panel]").count()).toBe(0);
     await page.waitForTimeout(400);
@@ -325,49 +217,5 @@ describe.skipIf(!chrome)("placement that holds (real Chrome, fake agent)", () =>
     // The label sits above the heading.
     const h1 = await box(page.locator("h1"));
     expect((await box(o(".flabel"))).top + (await box(o(".flabel"))).height).toBeLessThanOrEqual(h1.top);
-    expect(moves(only(at, "tcard")), JSON.stringify({ opened, at })).toEqual([]);
-  });
-
-  it("keeps the card in the strip left of a form that fills the window when the chat opens and closes (A8)", async () => {
-    // A form that fills a short window: the card goes in the strip left of it, over the sidebar.
-    await open("/customers/new", { width: 1280, height: 400 }, 200);
-    const form = page.locator("form.form");
-    const f = await box(form);
-    app.script({
-      steps: [
-        { tool: "src_read", input: { path: FORM } },
-        { gate: "read" },
-        { tool: "src_edit", input: { path: FORM, old: ">Save customer<", new: ">Create customer<" } },
-        { tool: "take_note", input: NOTE },
-      ],
-      reply: "Done.",
-    });
-    // The chat is open first, so the card opens with the panel in place.
-    await o("[data-dock]").click();
-    await o("[data-panel]").waitFor();
-    await page.waitForTimeout(400);
-    // Alt-click the form's own padding, not a field in it: the panel takes the element. Send from the panel.
-    await page.keyboard.down("Alt");
-    await page.mouse.click(f.left + 6, f.top + f.height / 2);
-    await page.keyboard.up("Alt");
-    await expect.poll(() => o(".composer .chip").count()).toBe(1);
-    await o("[data-panel] textarea").fill("Clearer");
-    await o("[data-panel] [data-send]").click();
-    await atGate(app.agent, "read");
-    await o(".flabel").waitFor();
-    app.agent.open("read");
-    await idle();
-    await page.waitForTimeout(400);
-    await page.evaluate(record, HOST);
-    await o("[data-panel] [data-close]").click();
-    await expect.poll(() => o("[data-panel]").count()).toBe(0);
-    await page.waitForTimeout(400);
-    const at = await recorded(page);
-    // The card opened in the strip left of the form, and stayed there when the chat closed.
-    const card = only(at, "tcard");
-    expect(moves(card), JSON.stringify(at)).toEqual([]);
-    expect(card[0]).toMatch(/ left$/);
-    expect(overlaps(await box(o(".tcard")), await box(form))).toBe(false);
-    expect(moves(only(at, "flabel")), JSON.stringify(at)).toEqual([]);
   });
 });

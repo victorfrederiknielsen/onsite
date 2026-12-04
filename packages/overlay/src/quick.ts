@@ -56,16 +56,14 @@ export type Obstacle = Box & { weight?: number };
 export const QUICK_REACH = 120;
 
 /**
- * How much a covered pixel counts when the quick chat has no clear spot
- *. A covered bar or tag loses its buttons, such as Keep and Skip.
- * A covered card of a take's note loses a few lines of text.
+ * How much a covered pixel of a frame's label counts when the quick chat
+ * has no clear spot: a covered label cannot be read or clicked.
  */
-export const QUICK_COVER = { bar: 4, card: 1 };
+export const QUICK_COVER = { bar: 4 };
 
-/** What the quick chat keeps off: every bar and tag, and the card of a take's note, as placed in this frame. */
+/** What the quick chat keeps off: every frame's label, as placed in this frame. */
 export interface QuickRoom {
   bars: Box[];
-  card: Box | null;
 }
 
 /** The area that two boxes share, in square pixels. */
@@ -202,11 +200,10 @@ export function spotNear(
  * the card keeps a small gap and lines up with the frame's left edge. Beside
  * and inside, the tab stays on top and the card keeps a small gap.
  *
- * It keeps off every bar and tag and the card of a take's note in `room`
- *. The card goes first: the layer places it, then the
- * quick chat keeps off it. When no spot is clear, the quick chat covers
- * the least, and a bar counts more than the card (QUICK_COVER). `prefer`
- * is the side it opened on (spotNear).
+ * It keeps off every frame's label in `room`. The labels go first: the
+ * layer places them, then the quick chat keeps off them. When no spot is
+ * clear, the quick chat covers the least (QUICK_COVER). `prefer` is the
+ * side it opened on (spotNear).
  */
 export function quickSpot(
   frame: Box,
@@ -216,10 +213,7 @@ export function quickSpot(
   prefer?: QuickSpot["side"],
 ): QuickSpot {
   const tab = size.tab;
-  const avoid: Obstacle[] = [
-    ...(room.bars ?? []).map((b) => ({ ...b, weight: QUICK_COVER.bar })),
-    ...(room.card ? [{ ...room.card, weight: QUICK_COVER.card }] : []),
-  ];
+  const avoid: Obstacle[] = (room.bars ?? []).map((b) => ({ ...b, weight: QUICK_COVER.bar }));
   const spot = spotNear(
     frame,
     size,

@@ -56,7 +56,7 @@ describe("the wheel over the overlay's scroll areas", () => {
 
   it("names the thread, the card's body, the Export prompt, the diffs and the composer's text", () => {
     expect(SCROLL_AREAS.split(",").map((s) => s.trim())).toEqual(
-      expect.arrayContaining([".body", ".tcard .tcb", ".prompt", ".diff", ".pill textarea"]),
+      expect.arrayContaining([".body", ".prompt", ".diff", ".pill textarea"]),
     );
   });
 });

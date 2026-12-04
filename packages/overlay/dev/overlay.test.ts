@@ -97,12 +97,12 @@ describe("the overlay", () => {
     expect(fake.asks[0]?.title).toBe("ProjectCard");
     expect(o!.askId).toBe(ask.id);
     expect($(".head h2")?.textContent).toBe("ProjectCard");
-    await until(() => $(".tcard [data-take-tab]") !== null);
+    await until(() => $("[data-takebar] [data-take-tab]") !== null);
     // Each ask numbers its takes from 1; Original is a toggle apart from them.
-    expect($$(".tcard [data-take-tab]").map((b) => b.textContent)).toEqual(["1", "2"]);
-    expect($(".tcard [data-original]")).not.toBeNull();
-    expect($(".tcard [data-card-keep]")?.getAttribute("aria-label")).toBe("Keep take 1");
-    expect($(".tcard [data-card-skip]")?.getAttribute("aria-label")).toBe("Skip take 1");
+    expect($$("[data-takebar] [data-take-tab]").map((b) => b.textContent)).toEqual(["1", "2"]);
+    expect($("[data-takebar] [data-original]")).not.toBeNull();
+    expect($("[data-takebar] [data-keep]")?.getAttribute("aria-label")).toBe("Keep take 1");
+    expect($("[data-takebar] [data-skip]")?.getAttribute("aria-label")).toBe("Skip take 1");
     expect($(".status")?.textContent).toContain("Takes 1 and 2");
     expect(o!.count).toBe(1);
   });
@@ -297,8 +297,8 @@ describe("the overlay", () => {
     o!.togglePin(document.querySelector("h1")!);
     const PIN = "[data-panel] [data-pin-comment]";
     const pin = () => $(PIN) as HTMLButtonElement;
-    // An icon only, named by its aria-label and its tooltip.
-    expect(pin().textContent).toBe("");
+    // In the panel, an icon and a short label, named by its aria-label and its tooltip.
+    expect(pin().textContent).toBe("Comment");
     expect(named(PIN)).toBe("Pin as comment");
     expect(pin().dataset.tip).toBe("Pin as comment");
     expect(pin().querySelector("svg")).not.toBeNull();
@@ -311,9 +311,10 @@ describe("the overlay", () => {
     o!.textarea.dispatchEvent(new Event("input"));
     expect(off(PIN)).toBe(false);
     expect(more(PIN)).toContain("Pins on Projects");
-    // Pin as comment sits left of Send.
-    const acts = [...$("[data-panel] .tools")!.children];
-    expect(acts.indexOf(pin())).toBe(acts.indexOf($("[data-panel] [data-send]")!) - 1);
+    // Pin as comment sits right of Takes, in the toolbar under the text; Send is at the toolbar's other end.
+    const acts = [...$("[data-panel] .ptools")!.children];
+    expect(acts.indexOf(pin())).toBe(acts.indexOf($("[data-panel] [data-takes]")!) + 1);
+    expect(acts.at(-1)).toBe($("[data-panel] [data-send]"));
     pin().click();
     await until(() => fake.state.comments.length === 1 && !o!.busy);
     expect(fake.state.comments[0]).toMatchObject({
@@ -371,7 +372,7 @@ describe("the overlay", () => {
     expect(keys("[data-send]")).toBe(mac() ? "⌘ ↵" : "Ctrl ↵");
     expect(more("[data-send]")).toBe("Waits its turn: it starts when the run before it ends");
     // The order: Takes, Pin as comment, Stop, Queue.
-    expect($$("[data-panel] .tools > button").map((b) => b.getAttribute("aria-label"))).toEqual([
+    expect($$("[data-panel] .ptools > button").map((b) => b.getAttribute("aria-label"))).toEqual([
       "Takes to make: 1",
       "Pin as comment",
       "Stop",
@@ -895,7 +896,7 @@ describe("the open panel keeps its header in place", () => {
   });
 });
 
-describe("the card's header", () => {
+describe("the take bar", () => {
   const at = "2026-11-28T10:00:00Z";
   /** Two asks: r1 with takes 1 and 2, r2 with take 1. Each ask numbers its takes from 1. */
   const twoAsks = (): ThreadState => {
@@ -922,56 +923,75 @@ describe("the card's header", () => {
     s.showing = ["r1-2"];
     return s;
   };
-  const card = () => $(".tcard");
-  const nums = () => $$(".tcard [data-take-tab]").map((b) => b.textContent);
-  /** Selects an ask, as a click on its label does, and waits for its card. */
+  const bar = () => $("[data-takebar]");
+  const nums = () => $$("[data-takebar] [data-take-tab]").map((b) => b.textContent);
+  /** Selects an ask, as a click on its label does, and waits for its chat with its take bar. */
   const select = async (ask: string) => {
     await until(() => $(`[data-flabel="${ask}"]`) !== null);
     $(`[data-flabel="${ask}"]`)!.click();
-    await until(() => card()?.getAttribute("data-tcard") === ask);
+    await until(() => bar()?.getAttribute("data-takebar") === ask);
   };
 
   it("shows the selected ask's takes as tabs 1, 2, with Original apart", async () => {
     mount(twoAsks());
     await select("r1");
     expect(nums()).toEqual(["1", "2"]);
-    expect($(".tcard [data-original]")?.getAttribute("aria-pressed")).toBe("false");
-    expect($(".tcard [data-take-tab='2']")?.getAttribute("aria-pressed")).toBe("true");
-    expect(named(".tcard [data-card-keep]")).toBe("Keep take 2");
-    // The card is the focus, so its keys work at once.
-    expect(o!.shadow.activeElement).toBe(card());
+    expect($("[data-takebar] [data-original]")?.getAttribute("aria-pressed")).toBe("false");
+    expect($("[data-takebar] [data-take-tab='2']")?.getAttribute("aria-pressed")).toBe("true");
+    expect(named("[data-takebar] [data-keep]")).toBe("Keep take 2");
+    // The take bar sits right under the chat's header, and the page has no card.
+    expect(bar()?.previousElementSibling?.hasAttribute("data-head")).toBe(true);
+    expect($(".tcard")).toBeNull();
+    // The chat opens with the focus in its composer.
+    await until(() => o!.shadow.activeElement === o!.textarea);
   });
 
-  it("has the header's look: Original as an icon, the tabs, a divider, and plain ✕ and ✓ icons", async () => {
+  it("has the bar's look: Original as an icon, the tabs, a divider, and plain ✕ and ✓ icons", async () => {
     mount(twoAsks());
     await select("r1");
-    const kids = () => [...$(".tcard .tch")!.children].map((el) => el.className.split(" ")[0]);
+    const kids = () => [...bar()!.children].map((el) => el.className.split(" ")[0]);
     expect(kids()).toEqual(["tib", "ttabs", "tgrow", "tsep", "fib", "fib"]);
-    const orig = $(".tcard [data-original]")!;
+    const orig = $("[data-takebar] [data-original]")!;
     expect(orig.textContent).toBe("");
     expect(orig.querySelector("svg")).not.toBeNull();
     expect(orig.title).toContain("Original: your code on disk");
     // ✕ and ✓: only an icon, no text, no fill; the name is in the tooltip.
-    for (const sel of ["[data-card-skip]", "[data-card-keep]"]) {
-      expect($(`.tcard ${sel}`)?.textContent).toBe("");
-      expect($(`.tcard ${sel}`)?.classList.contains("btn")).toBe(false);
+    for (const sel of ["[data-skip]", "[data-keep]"]) {
+      expect($(`[data-takebar] ${sel}`)?.textContent).toBe("");
+      expect($(`[data-takebar] ${sel}`)?.classList.contains("btn")).toBe(false);
     }
-    expect($(".tcard [data-card-keep]")?.title).toBe("Keep take 2: write it to your files");
+    expect($("[data-takebar] [data-keep]")?.title).toBe("Keep take 2: write it to your files");
     expect(css).toMatch(/\.ttab\[aria-pressed="true"\] \{[^}]*background: var\(--os-surface\)/);
     expect(css).toMatch(/\.fib\.keep \{[^}]*color: var\(--os-add\)/);
     // An ask with one take has no tabs, and one version has no version.
     await select("r2");
     expect(kids()).toEqual(["tib", "tgrow", "tsep", "fib", "fib"]);
-    expect($(".tcard [data-version]")).toBeNull();
+    expect($("[data-takebar] [data-version]")).toBeNull();
+  });
+
+  it("has no take bar while the ask has no ready take", async () => {
+    const s = emptyState();
+    s.entries = [
+      { id: "r1", at, who: "person", kind: "ask", text: "Bigger heading", selection: [{ src: PAGE_STAMPS.title }] },
+    ];
+    s.running = ["r1"];
+    mount(s);
+    await until(() => $("[data-flabel='r1']") !== null);
+    $("[data-flabel='r1']")!.click();
+    await until(() => $("[data-view='chat']") !== null);
+    expect(bar()).toBeNull();
+    // The planned take shows in the chat at once.
+    await until(() => $("[data-take-msg='1']") !== null);
+    expect($("[data-take-msg='1'] .tmstate")?.textContent).toBe("Being written");
   });
 
   it("keeps a skipped take in its place, struck through and off", async () => {
     mount(twoAsks());
     await select("r1");
-    $(".tcard [data-card-skip]")!.click();
+    $("[data-takebar] [data-skip]")!.click();
     await until(() => fake.state.takes.find((t) => t.id === "r1-2")?.state === "skipped" && !o!.busy);
-    await until(() => $(".tcard [data-take-tab='2']")?.classList.contains("gone") === true);
-    const two = $(".tcard [data-take-tab='2']")!;
+    await until(() => $("[data-takebar] [data-take-tab='2']")?.classList.contains("gone") === true);
+    const two = $("[data-takebar] [data-take-tab='2']")!;
     expect(nums()).toEqual(["1", "2"]);
     expect(two.getAttribute("aria-disabled")).toBe("true");
     expect(two.getAttribute("aria-pressed")).toBe("false");
@@ -984,72 +1004,130 @@ describe("the card's header", () => {
   it("toggles Original and back to the chosen take, which stays marked", async () => {
     mount(twoAsks());
     await select("r1");
-    $(".tcard [data-original]")!.click();
+    $("[data-takebar] [data-original]")!.click();
     await until(() => fake.state.showing.length === 0);
-    await until(() => $(".tcard [data-original]")?.getAttribute("aria-pressed") === "true");
+    await until(() => $("[data-takebar] [data-original]")?.getAttribute("aria-pressed") === "true");
     // Original shows: take 2 stays chosen, with a quiet mark, and Keep is off.
-    expect($(".tcard [data-take-tab='2']")?.classList.contains("chosen")).toBe(true);
-    expect($(".tcard [data-card-keep]")?.getAttribute("aria-disabled")).toBe("true");
-    $(".tcard [data-original]")!.click();
+    expect($("[data-takebar] [data-take-tab='2']")?.classList.contains("chosen")).toBe(true);
+    expect($("[data-takebar] [data-keep]")?.getAttribute("aria-disabled")).toBe("true");
+    $("[data-takebar] [data-original]")!.click();
     await until(() => fake.state.shown === "r1-2");
     // Take 1, then Original, then back: the toggle goes back to take 1.
-    $(".tcard [data-take-tab='1']")!.click();
+    $("[data-takebar] [data-take-tab='1']")!.click();
     await until(() => fake.state.shown === "r1-1");
-    $(".tcard [data-original]")!.click();
+    $("[data-takebar] [data-original]")!.click();
     await until(() => fake.state.showing.length === 0);
-    $(".tcard [data-original]")!.click();
+    $("[data-takebar] [data-original]")!.click();
     await until(() => fake.state.shown === "r1-1");
   });
 
-  it("shows one card at a time: the selected ask's; each ask has its own label with its title", async () => {
+  it("shows the selected ask's take bar only; each ask has its own label with its title and its take", async () => {
     mount(twoAsks());
     await until(() => $$("[data-flabel]").length === 2);
-    expect($$("[data-flabel]").map((l) => l.textContent)).toEqual(["ProjectCard", "Bigger heading"]);
+    // Ask r1 has two takes and shows take 2: its label says so. Ask r2 has one take with one version.
+    expect($$("[data-flabel]").map((l) => l.textContent)).toEqual(["ProjectCard 2", "Bigger heading"]);
     expect($("[data-flabel='r1']")?.dataset.state).toBe("ready");
     await select("r2");
-    expect($$(".tcard")).toHaveLength(1);
+    expect($$("[data-takebar]")).toHaveLength(1);
+    expect($("[data-flabel='r2']")?.getAttribute("aria-expanded")).toBe("true");
+    expect($("[data-flabel='r1']")?.getAttribute("aria-expanded")).toBe("false");
     await select("r1");
-    expect($$(".tcard")).toHaveLength(1);
-    // A click on the frame's edge selects its ask too.
+    expect($$("[data-takebar]")).toHaveLength(1);
+    // A click on the frame's edge selects its ask too, and opens its chat.
     await until(() => $(`[data-frame="r2"] .fedge`) !== null);
     $(`[data-frame="r2"] .fedge`)!.click();
-    await until(() => card()?.getAttribute("data-tcard") === "r2");
-    // No ask numbers anywhere: the labels and the card name asks by their titles.
+    await until(() => bar()?.getAttribute("data-takebar") === "r2");
+    expect(o!.selectedAsk()?.id).toBe("r2");
+    // No ask numbers anywhere: the labels and the chat name asks by their titles.
     expect(o!.shadow.textContent).not.toMatch(/Ask \d|ask \d/);
+  });
+
+  it("opens the chat from a label while the panel is closed", async () => {
+    mount(twoAsks());
+    expect(o!.open).toBe(false);
+    await until(() => $("[data-flabel='r2']") !== null);
+    $("[data-flabel='r2']")!.click();
+    await until(() => o!.open && bar()?.getAttribute("data-takebar") === "r2");
+    expect($("[data-view='chat']")).not.toBeNull();
+    expect($("[data-head] h2")?.textContent).toBe("Bigger heading");
   });
 
   it("makes the next version with a refine, and lists the versions; ↑ and ↓ step them", async () => {
     mount(twoAsks());
     await select("r1");
-    const input = $(".tcard [data-card-refine]") as HTMLInputElement;
-    input.value = "Tighter";
-    $(".tcard [data-card-send]")!.click();
+    // The composer says what the message refines.
+    expect($("[data-refine-chip]")?.textContent).toBe("Refine · Take 2");
+    o!.textarea.value = "Tighter";
+    o!.textarea.dispatchEvent(new Event("input"));
+    await o!.send();
     await until(() => fake.asks.length === 1);
-    expect(fake.asks[0]).toMatchObject({ ask: "r1", base: "r1-2", count: 1 });
+    expect(fake.asks[0]).toMatchObject({ ask: "r1", message: "Tighter" });
     // The run makes version 2 of take 2, and the ask shows it.
     await until(() => fake.state.takes.length === 4 && o!.thread.running.length === 0 && !o!.busy);
     const v2 = fake.state.takes.at(-1)!;
     expect(v2).toMatchObject({ no: 2, version: 2, line: "r1-2" });
-    await until(() => $(".tcard [data-version]")?.textContent === "v2");
+    await until(() => $("[data-takebar] [data-version]")?.textContent === "v2");
     expect(nums()).toEqual(["1", "2"]);
+    expect($("[data-flabel='r1']")?.textContent).toBe("ProjectCard 2 · v2");
+    expect($("[data-refine-chip]")?.textContent).toBe("Refine · Take 2 v2");
     // The list: newest first, with its title, the message that made it, and a check on the one that shows.
-    $(".tcard [data-version]")!.click();
-    await until(() => $$(".tcard [role=option]").length === 2);
-    const items = $$(".tcard [role=option]");
+    $("[data-takebar] [data-version]")!.click();
+    await until(() => $$(".tvlist [role=option]").length === 2);
+    const items = $$(".tvlist [role=option]");
     expect(items.map((x) => x.querySelector(".tvno")?.textContent)).toEqual(["v2", "v1"]);
-    expect(items[0]!.querySelector(".tvmade")?.textContent).toBe("Refine take 2. Tighter");
+    expect(items[0]!.querySelector(".tvmade")?.textContent).toBe("Tighter");
     expect(items[1]!.querySelector(".tvmade")?.textContent).toBe("The first take");
     expect(items.map((x) => x.getAttribute("aria-selected"))).toEqual(["true", "false"]);
     items[1]!.click();
     await until(() => fake.state.shown === "r1-2" && !o!.busy);
-    await until(() => $(".tcard [data-version]")?.textContent === "v1");
-    expect($$(".tcard [role=option]")).toHaveLength(0);
+    await until(() => $("[data-takebar] [data-version]")?.textContent === "v1");
+    expect($$(".tvlist [role=option]")).toHaveLength(0);
     // ↑ goes to the newer version, ↓ to the older one.
-    card()!.focus();
-    card()!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, composed: true }));
+    const key = (k: string) =>
+      bar()!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true }));
+    bar()!.querySelector<HTMLElement>("[data-original]")!.focus();
+    key("ArrowUp");
     await until(() => fake.state.shown === v2.id && !o!.busy);
-    card()!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, composed: true }));
+    key("ArrowDown");
     await until(() => fake.state.shown === "r1-2" && !o!.busy);
+  });
+
+  it("asks for new takes once the person drops the refine chip", async () => {
+    mount(twoAsks());
+    await select("r1");
+    expect(o!.textarea.placeholder).toBe("Refine take 2");
+    expect(off("[data-panel] [data-takes]")).toBe(true);
+    $("[data-refine-drop]")!.click();
+    await until(() => $("[data-refine-chip]") === null);
+    expect(o!.textarea.placeholder).toBe("Ask for new takes");
+    expect(off("[data-panel] [data-takes]")).toBe(false);
+    o!.setCount(2);
+    o!.textarea.value = "Two more ideas";
+    o!.textarea.dispatchEvent(new Event("input"));
+    await o!.send();
+    await until(() => fake.asks.length === 1);
+    // The ask shows the original first, so the run makes new takes, numbered after the ask's last take.
+    expect(fake.asks[0]).toMatchObject({ ask: "r1", message: "Two more ideas", count: 2 });
+    await until(() => o!.thread.running.length === 0 && fake.state.takes.length === 5 && !o!.busy);
+    expect(
+      fake.state.takes
+        .filter((t) => t.of !== "r1" && t.of !== "r2")
+        .map((t) => [t.no, t.version])
+        .sort(),
+    ).toEqual([
+      [3, 1],
+      [4, 1],
+    ]);
+  });
+
+  it("brings the refine chip back when another take shows", async () => {
+    mount(twoAsks());
+    await select("r1");
+    $("[data-refine-drop]")!.click();
+    await until(() => $("[data-refine-chip]") === null);
+    $("[data-takebar] [data-take-tab='1']")!.click();
+    await until(() => fake.state.shown === "r1-1" && !o!.busy);
+    await until(() => $("[data-refine-chip]")?.textContent === "Refine · Take 1");
   });
 
   it("names takes by their ask's title in the Changes and Export views when several asks have takes", async () => {
@@ -1121,11 +1199,11 @@ describe("a stale take", () => {
   const card = () => $("[data-question]");
   const key = (k: string, target: Element = o!.shadow.activeElement ?? o!.host) =>
     target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true }));
-  /** Selects ask r1 and waits for its card. */
+  /** Selects ask r1 and waits for its chat with its take bar. */
   const openCard = async () => {
     await until(() => o!.frames().length > 0);
     o!.selectAsk("r1");
-    await until(() => $(".tcard") !== null);
+    await until(() => $("[data-takebar]") !== null);
   };
 
   // No native dialog anywhere: a call to one fails the test.
@@ -1179,13 +1257,13 @@ describe("a stale take", () => {
     s.takes[0]!.stale = ["src/pages/Invoices.tsx"];
     mount(s);
     await openCard();
-    const one = $(".tcard [data-take-tab='1']")!;
+    const one = $("[data-takebar] [data-take-tab='1']")!;
     expect(one.classList.contains("stale")).toBe(true);
     expect(one.title).toContain("Older code");
-    expect($(".tcard [data-take-tab='2']")!.classList.contains("stale")).toBe(false);
+    expect($("[data-takebar] [data-take-tab='2']")!.classList.contains("stale")).toBe(false);
     expect(css).toMatch(/\.ttab\.stale \{[^}]*opacity/);
     // Take 2 is not stale: no Ask again.
-    expect($(".tcard [data-card-again]")).toBeNull();
+    expect($("[data-takebar] [data-again]")).toBeNull();
 
     // The person says no: nothing changes.
     one.click();
@@ -1197,15 +1275,15 @@ describe("a stale take", () => {
     expect(fake.state.shown).toBe("r1-2");
 
     // The person says yes: the take shows.
-    $(".tcard [data-take-tab='1']")!.click();
+    $("[data-takebar] [data-take-tab='1']")!.click();
     await until(() => card() !== null);
     $("[data-question-yes]")!.click();
     await until(() => fake.state.shown === "r1-1");
     expect(card()).toBeNull();
 
     // Ask again starts a new run with the take's ask.
-    await until(() => $(".tcard [data-card-again]") !== null);
-    $(".tcard [data-card-again]")!.click();
+    await until(() => $("[data-takebar] [data-again]") !== null);
+    $("[data-takebar] [data-again]")!.click();
     await until(() => fake.state.entries.filter((e) => e.who === "person").length === 2);
     expect(fake.state.entries.at(-1)?.text).toBe("Two ideas for the invoices");
     await until(() => o!.toast !== null);
@@ -1217,7 +1295,7 @@ describe("a stale take", () => {
     s.takes[0]!.stale = ["src/pages/Invoices.tsx"];
     mount(s);
     await openCard();
-    const one = () => $(".tcard [data-take-tab='1']")!;
+    const one = () => $("[data-takebar] [data-take-tab='1']")!;
     /** The person moves the focus to take 1 and presses it, as with the keyboard. */
     const press = async () => {
       one().focus();
@@ -1271,7 +1349,7 @@ describe("a stale take", () => {
     mount(s);
     o!.picked.set("r1", "r1-2");
     await openCard();
-    $(".tcard [data-original]")!.click();
+    $("[data-takebar] [data-original]")!.click();
     await until(() => card() !== null);
     expect(card()!.textContent).toContain("Take 2 was made on an older version of Invoices.tsx.");
     $("[data-question-yes]")!.click();
@@ -1335,24 +1413,24 @@ describe("two asks that show a take each", () => {
     return s;
   };
   const pressed = (sel: string) => $(sel)?.getAttribute("aria-pressed");
-  /** Selects an ask, as a click on its label does, and waits for its card. */
+  /** Selects an ask, as a click on its label does, and waits for its take bar. */
   const select = async (ask: string) => {
     await until(() => $(`[data-flabel="${ask}"]`) !== null);
     $(`[data-flabel="${ask}"]`)!.click();
-    await until(() => $(".tcard")?.getAttribute("data-tcard") === ask);
+    await until(() => $("[data-takebar]")?.getAttribute("data-takebar") === ask);
   };
 
-  it("shows each ask's own take in its card, with its own Original, and names the ask that covers a file", async () => {
+  it("shows each ask's own take in its take bar, with its own Original, and names the ask that covers a file", async () => {
     mount(both());
     await select("r2");
-    expect(pressed(".tcard [data-original]")).toBe("false");
-    expect($(".tcard [data-covered]")).toBeNull();
+    expect(pressed("[data-takebar] [data-original]")).toBe("false");
+    expect($("[data-takebar] [data-covered]")).toBeNull();
     // Ask 1 shows its take 2 at the same time: its Original is off too.
     await select("r1");
-    expect(pressed(".tcard [data-original]")).toBe("false");
-    expect(pressed(".tcard [data-take-tab='2']")).toBe("true");
+    expect(pressed("[data-takebar] [data-original]")).toBe("false");
+    expect(pressed("[data-takebar] [data-take-tab='2']")).toBe("true");
     // Ask 2's take holds styles.css, so the page shows ask 2's version of it. The note names the ask by its title.
-    const note = $(".tcard [data-covered]")!;
+    const note = $("[data-takebar] [data-covered]")!;
     expect(note.getAttribute("aria-label")).toBe("Bigger title holds styles.css");
     expect(note.title).toBe(
       "Bigger title holds styles.css. styles.css shows Take 1 of Bigger title, which is newer. Show the original for Bigger title to see Take 2's version.",
@@ -1362,33 +1440,33 @@ describe("two asks that show a take each", () => {
   it("toggles Original for one ask and leaves the other ask's take", async () => {
     mount(both());
     await select("r1");
-    $(".tcard [data-original]")!.click();
+    $("[data-takebar] [data-original]")!.click();
     await until(() => fake.state.showing.join() === "r2-1" && !o!.busy);
-    expect(pressed(".tcard [data-original]")).toBe("true");
+    expect(pressed("[data-takebar] [data-original]")).toBe("true");
     // Take 2 stays chosen, so the toggle goes back to it.
-    expect($(".tcard [data-take-tab='2']")?.classList.contains("chosen")).toBe(true);
-    expect($(".tcard [data-covered]")).toBeNull();
+    expect($("[data-takebar] [data-take-tab='2']")?.classList.contains("chosen")).toBe(true);
+    expect($("[data-takebar] [data-covered]")).toBeNull();
     // Ask 2 still shows its take.
     await select("r2");
-    expect(pressed(".tcard [data-original]")).toBe("false");
+    expect(pressed("[data-takebar] [data-original]")).toBe("false");
     // Back on ask 1: Original again brings take 2 back, next to ask 2's take.
     await select("r1");
-    $(".tcard [data-original]")!.click();
+    $("[data-takebar] [data-original]")!.click();
     await until(() => fake.state.showing.join() === "r1-2,r2-1" && !o!.busy);
     // A take of ask 1 switches ask 1 only.
-    $(".tcard [data-take-tab='1']")!.click();
+    $("[data-takebar] [data-take-tab='1']")!.click();
     await until(() => fake.state.showing.join() === "r1-1,r2-1" && !o!.busy);
   });
 
   it("keeps one ask's take and leaves the other ask's take shown", async () => {
     mount(both());
     await select("r1");
-    $(".tcard [data-card-keep]")!.click();
+    $("[data-takebar] [data-keep]")!.click();
     await until(() => fake.state.takes[1]?.state === "kept");
     expect(fake.state.takes.map((t) => t.state)).toEqual(["aside", "kept", "open"]);
     expect(fake.state.showing).toEqual(["r2-1"]);
-    // Ask 1 is done: its label and its card go. Ask 2 keeps its label.
-    await until(() => $("[data-flabel='r1']") === null && $(".tcard") === null);
+    // Ask 1 is done: its label and its take bar go. Ask 2 keeps its label.
+    await until(() => $("[data-flabel='r1']") === null && $("[data-takebar]") === null);
     expect($("[data-flabel='r2']")).not.toBeNull();
   });
 
@@ -1499,17 +1577,17 @@ describe("the frame of an ask", () => {
   const frames = (run = "r1") => $$(`.box.frame[data-frame="${run}"]`);
   const framed = (run = "r1") => frames(run).length;
   const label = (ask = "r1") => $(`[data-flabel="${ask}"]`);
-  const card = () => $(".tcard");
-  /** A take's tab in the card, by the take's name: "Take 2" finds "Take 2 · a ring". */
+  const card = () => $("[data-takebar]");
+  /** A take's tab in the take bar, by the take's name: "Take 2" finds "Take 2 · a ring". */
   const seg = (name: string) =>
-    $$(".tcard [data-take-tab]").find((b) => b.getAttribute("aria-label")?.split(" · ")[0] === name);
+    $$("[data-takebar] [data-take-tab]").find((b) => b.getAttribute("aria-label")?.split(" · ")[0] === name);
   const key = (el: HTMLElement, k: string) =>
     el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true }));
-  /** Selects an ask, as a click on its label does, and waits for its card. */
+  /** Selects an ask, as a click on its label does, and waits for its take bar. */
   const select = async (ask = "r1") => {
     await until(() => label(ask) !== null);
     label(ask)!.click();
-    await until(() => card()?.getAttribute("data-tcard") === ask);
+    await until(() => o!.selectedAsk()?.id === ask && $("[data-view='chat']") !== null);
   };
 
   /** A run on the budget, finished with `n` open takes, the first one shown. */
@@ -1568,15 +1646,15 @@ describe("the frame of an ask", () => {
     expect(l.title).toBe("ProjectCard, working: Reading ProjectCard.tsx");
     // The label sits at the outline's top-left outside corner: 4 px out, then the gap.
     expect(l.style.left).toBe("96px");
-    // The card shows the step while the run works.
+    // The take message in the chat shows the step while the run works.
     await select("r7");
-    expect($(".tcard .tstep")?.textContent).toBe("Reading ProjectCard.tsx");
+    expect($("[data-take-msg='1'] .tmstep")?.textContent).toBe("Reading ProjectCard.tsx");
     // A new step: the same label, with the new step. Its fade-in does not play again.
     const next = structuredClone(fake.state);
     next.entries[0]!.steps!.push({ tool: "src_read", path: "src/data.ts" });
     next.seq += 5;
     hot.emit("onsite:state", next);
-    await until(() => $(".tcard .tstep")?.textContent === "Reading data.ts");
+    await until(() => $("[data-take-msg='1'] .tmstep")?.textContent === "Reading data.ts");
     expect(label("r7")).toBe(l);
     expect($$("[data-flabel]")).toHaveLength(1);
     // The budget leaves the page: the selected ask's label stays at its last place.
@@ -1647,8 +1725,9 @@ describe("the frame of an ask", () => {
     expect(framed("r7")).toBe(1);
   });
 
-  it("stays after the run with its card, and goes when its takes are kept", async () => {
+  it("stays after the run with its take bar, and goes when its takes are kept", async () => {
     mount();
+    o!.setOpen(true);
     o!.togglePin(document.querySelector(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!);
     o!.textarea.value = "Make the budget easier to read";
     o!.textarea.dispatchEvent(new Event("input"));
@@ -1658,42 +1737,42 @@ describe("the frame of an ask", () => {
     expect(frames().length).toBeGreaterThan(0);
     expect(frames().every((b) => b.classList.contains("done"))).toBe(true);
     expect(label()?.dataset.state).toBe("ready");
-    expect($$(".tcard [data-take-tab]").map((b) => b.textContent)).toEqual(["1", "2"]);
-    expect($(".tcard [data-original]")?.getAttribute("aria-pressed")).toBe("false");
+    expect($$("[data-takebar] [data-take-tab]").map((b) => b.textContent)).toEqual(["1", "2"]);
+    expect($("[data-takebar] [data-original]")?.getAttribute("aria-pressed")).toBe("false");
     // The take's note goes on its own line of the tooltip.
     expect(seg("Take 2")?.title).toBe(`Take 2 · a ring with the amount left\n${FAKE_NOTES[1]}`);
     // Only the selected element is framed, not the elements the takes changed (the fake server's marks).
     await sleep(100);
     expect(frames()).toHaveLength(1);
 
-    // Switch, skip and keep from the card.
+    // Switch, skip and keep from the take bar.
     seg("Take 2")!.click();
     await until(
       () => fake.state.shown === "r1-2" && seg("Take 2")?.getAttribute("aria-pressed") === "true" && !o!.busy,
     );
-    $("[data-card-skip]")!.click();
+    $("[data-skip]")!.click();
     await until(() => fake.state.takes[1]?.state === "skipped");
     await until(() => seg("Take 2")?.classList.contains("gone") === true && !o!.busy);
     // The skipped take keeps its place, struck through and off.
-    const kinds = $$(".tcard [data-take-tab]").map((b) =>
+    const kinds = $$("[data-takebar] [data-take-tab]").map((b) =>
       ["ready", "gone", "chosen"].filter((c) => b.classList.contains(c)),
     );
     expect(kinds).toEqual([["ready", "chosen"], ["gone"]]);
     expect(seg("Take 2")?.getAttribute("aria-disabled")).toBe("true");
     // Original shows now, and take 1 is the chosen take: Original toggles back to it.
-    expect($(".tcard [data-original]")?.getAttribute("aria-pressed")).toBe("true");
+    expect($("[data-takebar] [data-original]")?.getAttribute("aria-pressed")).toBe("true");
     expect(seg("Take 1")?.getAttribute("aria-pressed")).toBe("false");
     // ✕ and ✓ act on the shown take: they are off while the original shows.
-    expect($("[data-card-keep]")?.getAttribute("aria-disabled")).toBe("true");
-    $("[data-card-keep]")!.click();
+    expect($("[data-keep]")?.getAttribute("aria-disabled")).toBe("true");
+    $("[data-keep]")!.click();
     await sleep(20);
     expect(fake.state.takes[0]?.state).toBe("open");
-    $(".tcard [data-original]")!.click();
+    $("[data-takebar] [data-original]")!.click();
     await until(() => fake.state.shown === "r1-1" && !o!.busy);
-    expect($("[data-card-keep]")?.getAttribute("aria-disabled")).toBeNull();
-    expect($("[data-card-keep]")?.getAttribute("aria-label")).toBe("Keep take 1");
-    expect($("[data-card-keep]")?.title).toBe("Keep take 1: write it to your files");
-    $("[data-card-keep]")!.click();
+    expect($("[data-keep]")?.getAttribute("aria-disabled")).toBeNull();
+    expect($("[data-keep]")?.getAttribute("aria-label")).toBe("Keep take 1");
+    expect($("[data-keep]")?.title).toBe("Keep take 1: write it to your files");
+    $("[data-keep]")!.click();
     await until(() => fake.state.takes[0]?.state === "kept");
     await until(() => framed() === 0 && card() === null && label() === null);
   });
@@ -1701,7 +1780,7 @@ describe("the frame of an ask", () => {
   it("goes when its takes are skipped, and comes back with an undo", async () => {
     mount(done(1));
     await select();
-    $("[data-card-skip]")!.click();
+    $("[data-skip]")!.click();
     await until(() => framed() === 0 && label() === null);
     const change = fake.state.entries.at(-1)!.id;
     await o!.undo(change);
@@ -1716,16 +1795,17 @@ describe("the frame of an ask", () => {
     expect(css).toMatch(/\.flabel\[data-state="working"\][^{]*\{ background: #fff;/);
   });
 
-  it("switches takes with Left and Right, shows the original with O, keeps with Enter, and closes with Escape", async () => {
+  it("switches takes with Left and Right, shows the original with O, and keeps with Enter, in the take bar", async () => {
     mount(done(3));
     await select();
     const c = card()!;
-    expect(o!.shadow.activeElement).toBe(c);
+    const orig = c.querySelector<HTMLElement>("[data-original]")!;
+    orig.focus();
     key(c, "ArrowRight");
     await until(() => fake.state.shown === "r1-2");
-    // The focus stays on the card across the draw.
+    // The focus stays in the take bar across the draw.
     await until(() => o!.thread.shown === "r1-2" && !o!.busy);
-    expect(o!.shadow.activeElement).toBe(c);
+    expect(o!.shadow.activeElement).toBe(orig);
     key(c, "ArrowLeft");
     await until(() => fake.state.shown === "r1-1" && !o!.busy);
     // At the left end, Left does nothing: Original is not one of the takes.
@@ -1736,11 +1816,10 @@ describe("the frame of an ask", () => {
     await until(() => fake.state.showing.length === 0 && !o!.busy);
     key(c, "o");
     await until(() => fake.state.shown === "r1-1" && !o!.busy);
-    key(c, "Escape");
-    expect(card()).toBeNull();
-    expect(framed()).toBeGreaterThan(0);
-    // The label opens the card again.
-    await select();
+    // Out of the take bar, the keys are not the bar's.
+    key(o!.textarea, "ArrowRight");
+    await sleep(20);
+    expect(fake.state.shown).toBe("r1-1");
     seg("Take 3")!.click();
     await until(() => fake.state.shown === "r1-3" && !o!.busy);
     key(card()!, "Enter");
@@ -1753,7 +1832,8 @@ describe("the frame of an ask", () => {
     await until(() => label() !== null);
     // A new tab has seen every ask so far.
     expect(label()?.querySelector(".fnews")).toBeNull();
-    // A new ask is selected; ask 1 is not. A run of ask 1 ends while the person looks at the new ask.
+    // A new ask is selected; ask 1 is not. A run of ask 1 ends while the person looks at the new ask's chat.
+    o!.setOpen(true);
     o!.togglePin(document.querySelector(`[data-onsite-src="${PAGE_STAMPS.title}"]`)!);
     o!.textarea.value = "Bigger title";
     o!.textarea.dispatchEvent(new Event("input"));
@@ -1761,9 +1841,10 @@ describe("the frame of an ask", () => {
     const mine = o!.askId;
     expect(mine).not.toBe("r1");
     await until(() => o!.thread.running.length === 0 && !o!.busy);
-    // The new ask's run ended while its card showed: no news there.
+    // The new ask's run ended while its chat showed: no news there.
     expect(label(mine)?.querySelector(".fnews")).toBeNull();
-    await o!.refine(o!.thread.takes.find((t) => t.id === "r1-1")!, "Tighter");
+    // A refine of ask 1 from elsewhere, such as another tab.
+    fake.routes["POST ask"]({ message: "Tighter", count: 1, ask: "r1", context: { selection: [] } as never });
     await until(() => o!.thread.running.length === 0 && o!.thread.takes.length === 3 && !o!.busy);
     await until(() => label("r1")?.querySelector(".fnews") !== null);
     expect(label("r1")?.getAttribute("aria-label")).toContain("has news");
@@ -1808,14 +1889,12 @@ describe("the frame of an ask", () => {
     const l = label()!;
     expect(l.hidden).toBe(false);
     o!.toggleAltView();
-    // The label and the card stay, hidden, so they do not fade in again after the Alt view.
+    // The label stays, hidden, so it does not fade in again after the Alt view.
     expect(l.hidden).toBe(true);
-    expect(card()?.hidden).toBe(true);
     expect(framed()).toBe(0);
     o!.toggleAltView();
     expect(label()).toBe(l);
     expect(l.hidden).toBe(false);
-    expect(card()?.hidden).toBe(false);
   });
 
   it("is a target that the panel keeps off", async () => {
@@ -2032,8 +2111,8 @@ describe("the panel's asks", () => {
     expect(o!.askId).toBe("r1");
     expect($(".head h2")?.textContent).toBe("ProjectCard");
     expect($$(".turn").map((t) => t.dataset.run)).toEqual(["r1"]);
-    // The ask's card opens on the page too.
-    await until(() => $(".tcard")?.getAttribute("data-tcard") === "r1");
+    // The ask's take bar shows under the header.
+    await until(() => $("[data-takebar]")?.getAttribute("data-takebar") === "r1");
     $("[data-back-list]")!.click();
     expect(o!.askId).toBe("");
     expect($("[data-asks]")).not.toBeNull();
@@ -2108,7 +2187,7 @@ describe("the panel's asks", () => {
     mount(s);
     await until(() => o!.askId === "r1" && o!.open);
     expect(sessionStorage.getItem("onsite:openask")).toBeNull();
-    await until(() => $(".tcard")?.getAttribute("data-tcard") === "r1");
+    await until(() => $("[data-takebar]")?.getAttribute("data-takebar") === "r1");
   });
 
   it("starts a new ask from an element in an ask's frame, and offers to refine that ask instead", async () => {
@@ -2709,7 +2788,9 @@ describe("the queue", () => {
 describe("updates in place", () => {
   const at = "2026-12-02T10:00:00Z";
   const parts = () =>
-    [".panel", ".panel .body", ".panel .composer", ".panel .status .spin", ".panel .turn .ask"].map($);
+    [".panel", ".panel .body", ".panel .composer", ".panel .tmsg .spin", ".panel .turn .ask", ".panel .sfold"].map($);
+  /** The step lines of the open fold, not the fold line itself. */
+  const steps = () => $$(".panel .steps .step:not(.fold)");
 
   it("keeps the panel, the thread, the composer, the spinner and the ask's text through a run step", async () => {
     const s = emptyState();
@@ -2727,7 +2808,10 @@ describe("updates in place", () => {
     mount(s);
     o!.setAsk("r1");
     o!.setOpen(true);
-    await until(() => $(".panel .status .spin") !== null);
+    await until(() => $(".panel .tmsg .spin") !== null);
+    expect($(".panel .sfold")?.textContent).toBe("Read ProjectCard.tsx");
+    o!.toggleSteps("r1");
+    await until(() => steps().length === 1);
     const kept = parts();
     const text = $(".panel .turn .ask")!.firstChild;
     const field = o!.textarea.parentNode;
@@ -2735,7 +2819,8 @@ describe("updates in place", () => {
     next.entries[0]!.steps!.push({ tool: "src_read", path: "src/data.ts" });
     next.seq = 5;
     hot.emit("onsite:state", next);
-    await until(() => $$(".panel .step").length === 2);
+    await until(() => steps().length === 2);
+    expect($(".panel .sfold")?.textContent).toBe("Read ProjectCard.tsx and 1 more");
     expect(parts()).toEqual(kept);
     // A selection in the ask's text holds: its text node stays.
     expect($(".panel .turn .ask")!.firstChild).toBe(text);
@@ -2743,7 +2828,7 @@ describe("updates in place", () => {
     expect(o!.textarea.parentNode).toBe(field);
     // A render never takes the fade-in off a line before it ends, and never puts it on a line again.
     o!.render();
-    expect($$(".panel .step").map((li) => li.classList.contains("in"))).toEqual([true, true]);
+    expect(steps().map((li) => li.classList.contains("in"))).toEqual([true, true]);
   });
 
   it("keeps a toast's pill and words through a render; a new toast gives the same pill new words", () => {
@@ -2877,12 +2962,12 @@ describe("a render never turns one button into another", () => {
     mount(s);
     await until(() => o!.frames().length === 1);
     o!.selectAsk("r1");
-    await until(() => $(".tcard [data-card-keep]") !== null);
-    const keep = $(".tcard [data-card-keep]")!;
+    await until(() => $("[data-takebar] [data-keep]") !== null);
+    const keep = $("[data-takebar] [data-keep]")!;
     keep.focus();
     await o!.show("r1-2");
-    await until(() => $(".tcard [data-card-keep]")?.getAttribute("aria-label") === "Keep take 2");
-    expect($(".tcard [data-card-keep]")).toBe(keep);
+    await until(() => $("[data-takebar] [data-keep]")?.getAttribute("aria-label") === "Keep take 2");
+    expect($("[data-takebar] [data-keep]")).toBe(keep);
     expect(focused()).toBe(keep);
   });
 
@@ -2928,18 +3013,18 @@ describe("a render never turns one button into another", () => {
     // The list of asks.
     await until(() => $$("[data-asks] [data-ask]").length === 4);
     expect(twins($(".panel")!)).toEqual([]);
-    // An ask's chat, and its card on the page.
+    // An ask's chat, with its refine chip, and its take bar with the list of versions.
     o!.setAsk("r1");
     o!.togglePin(document.querySelector("h1")!);
     o!.togglePin(document.querySelector(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!);
     o!.chooseComment("m1");
     o!.toggleSteps("r1");
-    await until(() => $(".panel .head .hback") !== null && $$(".panel .chip").length === 3);
+    await until(() => $(".panel .head .hback") !== null && $$(".panel .chip").length === 4);
     expect(twins($(".panel")!)).toEqual([]);
     o!.selectAsk("r1");
     o!.versionList = true;
-    await until(() => $(".tcard [data-take-tab]") !== null);
-    expect(twins($(".tcard")!)).toEqual([]);
+    await until(() => $("[data-takebar] [data-take-tab]") !== null);
+    expect(twins($(".panel")!)).toEqual([]);
     o!.setTab("changes");
     await until(() => $$(".panel .group").length > 1 && $(".panel .comment") !== null);
     o!.toggleFile("src/components/ProjectCard.tsx");

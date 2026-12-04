@@ -135,9 +135,9 @@ describe.skipIf(!chrome)("crash recovery (real Chrome, a dev server in its own p
     await page.waitForLoadState("load");
     await page.locator(HOST).waitFor({ state: "attached", timeout: 15_000 });
     await h1("Add a customer");
-    // The ask's label opens its card, which keeps the take.
-    if (!(await o(".tcard").count())) await o(".flabel").click();
-    await o(".tcard").getByRole("button", { name: "Keep take 1", exact: true }).click();
+    // The ask's label opens its chat, whose take bar keeps the take.
+    if (!(await o("[data-takebar]").count())) await o(".flabel").click();
+    await o("[data-takebar]").getByRole("button", { name: "Keep take 1", exact: true }).click();
     await expect.poll(() => existsSync(hangFile()), { timeout: 10_000 }).toBe(true);
     // The core logged the keep, but wrote no file yet.
     expect(disk()).toContain("<h1>New customer</h1>");

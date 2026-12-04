@@ -87,9 +87,9 @@ export const ICONS = {
   ),
   /** lucide square, filled: stop the run. */
   stop: icon('<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>', 16),
-  /** lucide x: skip the shown take, in its card. */
+  /** lucide x: skip the shown take, in the take bar. */
   skip: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 15, ' style="stroke-width:2.2"'),
-  /** lucide check: keep the shown take, in its card. */
+  /** lucide check: keep the shown take, in the take bar. */
   check: icon('<path d="M20 6 9 17l-5-5"/>', 15, ' style="stroke-width:2.2"'),
   /** lucide x, small: leave a chip out. */
   x: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 12),

@@ -31,8 +31,8 @@ describe.skipIf(!chrome)("the frame of an ask (real Chrome, fake agent)", () => 
   const h1 = (text: string) => page.waitForFunction((t) => document.querySelector("h1")?.textContent === t, text);
   const disk = () => readFileSync(join(app.root, FILE), "utf8");
   const state = () => route<ThreadState>(page, "GET", "state");
-  /** A control of the card by its name: "Take 1" finds the tab named "Take 1 · a short heading". */
-  const seg = (name: string) => o(".tcard").getByRole("button", { name: new RegExp(`^${name}( · |$)`) });
+  /** A control of the take bar by its name: "Take 1" finds the tab named "Take 1 · a short heading". */
+  const seg = (name: string) => o("[data-takebar]").getByRole("button", { name: new RegExp(`^${name}( · |$)`) });
   /** The layout with the overlay on, and again with its host hidden: they must match. */
   const sameLayout = async () => {
     const on = await page.evaluate(measure);
@@ -90,13 +90,16 @@ describe.skipIf(!chrome)("the frame of an ask (real Chrome, fake agent)", () => 
     await o("textarea").fill("Two ideas for the heading");
     await o("[data-send]").click();
 
-    // While the run works: a moving frame on the heading, its working label, and the card with the step.
+    // While the run works: a moving frame on the heading and its working label. A click on the label opens the
+    // ask's chat, where the planned takes show with the step. No card on the page.
     await o(".box.frame.working").first().waitFor();
     await expect.poll(() => o(".flabel").getAttribute("data-state")).toBe("working");
-    await o(".tcard .tstep").waitFor();
+    await o(".flabel").click();
+    await o("[data-take-msg] .tmstep").first().waitFor();
+    expect(await o(".tcard").count()).toBe(0);
     await sameLayout();
 
-    // After the run: a still frame, the filled label, and the card on Take 1.
+    // After the run: a still frame, the filled label, and the take bar on Take 1.
     await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
     await expect.poll(() => o(".flabel").getAttribute("data-state")).toBe("ready");
     await h1("Take one");
@@ -109,18 +112,16 @@ describe.skipIf(!chrome)("the frame of an ask (real Chrome, fake agent)", () => 
     expect(await seg("Take 1").getAttribute("aria-pressed")).toBe("true");
     // Only the selected heading is framed: the elements the take changed inside it are not outlined.
     expect(await o(".box.frame").count()).toBe(1);
-    // The label sits at the frame's top-left outside corner, and the card inside the viewport.
+    // The label sits at the frame's top-left outside corner.
     const frame = (await o(".box.frame").boundingBox())!;
     const label = (await o(".flabel").boundingBox())!;
     expect(Math.abs(label.x - frame.x)).toBeLessThan(1);
     expect(label.y + label.height).toBeLessThanOrEqual(frame.y);
-    const box = await o(".tcard").boundingBox();
-    expect(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280 && box.y + box.height <= 860).toBe(true);
     await sameLayout();
     expect(await page.evaluate(() => (window as unknown as { __changed: string[] }).__changed)).toEqual([]);
   });
 
-  it("switches the take from the card, follows the heading, and keeps a take", async () => {
+  it("switches the take from the take bar, follows the heading, and keeps a take", async () => {
     await seg("Original").click();
     await h1("New customer");
     await seg("Take 2").click();
@@ -129,9 +130,12 @@ describe.skipIf(!chrome)("the frame of an ask (real Chrome, fake agent)", () => 
     await expect.poll(() => o(".box.frame").count()).toBeGreaterThan(0);
     await seg("Keep take 2").click();
     await expect.poll(disk).toContain("<h1>Take two</h1>");
-    await expect.poll(() => o(".tcard").count()).toBe(0);
+    await expect.poll(() => o("[data-takebar]").count()).toBe(0);
     await expect.poll(() => o(".box.frame").count()).toBe(0);
     await expect.poll(() => o(".flabel").count()).toBe(0);
+    // The label opened the chat: close it, so the next ask goes from the quick chat.
+    await o("[data-close]").click();
+    await expect.poll(() => o("[data-panel]").count()).toBe(0);
   });
 
   it("queues a second ask while a run works, frames it as waiting, and runs it next", async () => {

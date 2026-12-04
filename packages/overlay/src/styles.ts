@@ -313,7 +313,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .panel > .body > * { flex: 0 0 auto; }
 /* The body's padding is the least it can shrink to. In a short window it gives up most of it, so Changes and Export
    with the take bar leave the composer room. */
-@media (max-height: 400px) { .panel > .body { padding-block: 4px; } }
+@media (max-height: 400px) { .panel > .body { padding-block: 4px; } .panel > .composer { padding-block: 6px 8px; } }
 /* A short thread sits at the bottom, by the composer. So when a run ends and its steps fold, the reply stays where it was. */
 .panel > .body > .thread { margin-top: auto; }
 .scroll { scrollbar-width: thin; scrollbar-color: var(--os-line) transparent; }
@@ -424,7 +424,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* A panel too short for even that: the buttons stick to the bottom of the body, over the rest. */
 .view.export > .buttons { position: sticky; bottom: 0; z-index: 1; background: var(--os-panel); }
 
-/* A newer ask's shown take holds a file of this take (the card's header). */
+/* A newer ask's shown take holds a file of this take (the take bar). */
 .covered { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 140px; padding: 0 4px; font-size: 11.5px;
   font-weight: 500; color: var(--os-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
 .covered svg { flex: 0 0 auto; }
@@ -496,6 +496,17 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   color: var(--os-muted); font: 700 10.5px/16px ${SANS}; text-align: center; box-shadow: 0 0 0 2px var(--os-surface); pointer-events: none; }
 .ib.takes[data-n="2"] .tbadge, .ib.takes[data-n="3"] .tbadge { background: var(--os-accent); color: var(--os-on-accent); }
 .ib.takes.bump .tbadge { animation: os-bump 220ms ${EASE}; }
+/* The panel's composer has room: the chips, the text and a toolbar in three rows. Takes and Pin as comment show a
+   short label next to the icon, and the count of takes sits in the row, not on the icon's corner. */
+.pbox.roomy { gap: 2px; padding: 8px 8px 6px 14px; border-radius: 18px; }
+.pbox.roomy > .chips { padding: 2px 6px 4px 0; }
+.pbox.roomy > .prow { padding-right: 6px; }
+.ptools { display: flex; align-items: center; gap: 2px; margin-left: -8px; min-width: 0; }
+.ptools > .grow { flex: 1 1 auto; }
+.ib.labelled { width: auto; gap: 5px; padding: 0 8px; font: 500 12px/1 ${SANS}; }
+.ib.labelled .tbadge { position: static; min-width: 0; height: auto; padding: 1px 5px; box-shadow: none; font-size: 11px; line-height: 14px; }
+.pill .chip.rchip, .pill .chip.ochip { font: 500 11px/1 ${MONO}; }
+.pill .chip.ochip { padding: 0 7px; }
 .pill .chips { gap: 4px; }
 .pill .chip { gap: 5px; padding: 0 2px 0 7px; border-radius: 6px; }
 .pill .chip > svg { flex: 0 0 auto; opacity: .8; }
@@ -578,7 +589,7 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .page > [hidden] { visibility: hidden; }
 .page > .box[hidden], .page > .menu[hidden] { display: block !important; }
 .page > .cpin[hidden], .page > .altlabel[hidden], .page > .flabel[hidden] { display: inline-flex !important; }
-.page > .tcard[hidden], .page > .popover[hidden] { display: flex !important; }
+.page > .popover[hidden] { display: flex !important; }
 .box { position: fixed; pointer-events: none; border-radius: 8px; }
 .hover { background: var(--os-mark-tint); box-shadow: inset 0 0 0 2px var(--os-mark); }
 /* Moving to the next element, the hover box glides there and resizes. Only then: a scroll moves it at once. */
@@ -632,7 +643,7 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 @keyframes os-framepulse { from { opacity: 1; } to { opacity: 0; } }
 /* The label of an ask's frame: the title in a pill of the mark colour at the frame's top-left corner. While a run works,
    a white pill with a line border and a spinner; while its run waits, a dashed border. A white dot says there is news. */
-.flabel { position: fixed; display: inline-flex; align-items: center; gap: 5px; height: 20px; max-width: 220px; padding: 0 8px; border-radius: 10px;
+.flabel { position: fixed; display: inline-flex; align-items: center; gap: 5px; height: 20px; max-width: 260px; padding: 0 8px; border-radius: 10px;
   border: 1px solid var(--os-mark); background: var(--os-mark); color: #fff; font: 600 11px/1 ${SANS}; white-space: nowrap; cursor: pointer;
   pointer-events: auto; box-shadow: var(--os-shadow-sm); animation: os-in ${MOTION.alt}ms ${EASE}; }
 .flabel .fltext { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -643,39 +654,41 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .flabel[data-state="working"] .fnews, .flabel[data-state="queued"] .fnews { background: var(--os-mark); }
 .flabel[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--os-mark-tint), var(--os-shadow-sm); }
 .flabel:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
-/* ✕ Skip and ✓ Keep in the card: plain icons with no background in any state. Hover and focus change the colour.
+/* The label's take, such as "1 · v2": after the title, in the mono font. */
+.flabel .fltake { flex: 0 0 auto; font: 500 10px/1 ${MONO}; opacity: .75; }
+/* The chat's header: the time of the run that works, or the queue's place and Cancel, next to the ask's title. */
+.hwhen { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; padding-left: 2px; }
+.htime { color: var(--os-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.htime.mono { font: 500 12px/1 ${MONO}; }
+/* The take bar (takebar.ts): one row under the chat's header. Original, the takes as tabs, the empty space, the
+   version, a divider, then ✕ Skip and ✓ Keep. Icons only; the names are in the tooltips. */
+.tbar { display: flex; align-items: center; gap: 4px; min-height: 46px; padding: 0 10px; background: var(--os-soft);
+  border-bottom: 1px solid var(--os-line); }
+.tbar[aria-busy], .tbar[aria-busy] button { cursor: progress; }
+.tbar .tgrow { flex: 1 1 auto; }
+.tbar .tsep { flex: 0 0 auto; width: 1px; height: 18px; margin: 0 4px; background: var(--os-line); }
+.tbar .again { min-height: 26px; padding: 0 8px; font-size: 12px; }
+/* ✕ Skip and ✓ Keep: plain icons with no background in any state. Hover and focus change the colour.
    While they cannot act, they are dim. */
-.fib { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
-  border: 0; border-radius: 7px; background: none; color: var(--os-ink); cursor: pointer; transition: color .12s ${EASE}; }
+.fib { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0;
+  border: 0; border-radius: 7px; background: none; color: var(--os-muted); cursor: pointer; transition: color .12s ${EASE}; }
 .fib.keep { color: var(--os-add); }
 .fib:hover, .fib:focus-visible { color: var(--os-mark); }
 .fib[aria-disabled="true"] { color: var(--os-muted); opacity: .45; cursor: default; }
 .fib:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
-/* The card of a take's note: outside the frame, next to the bar. 320 px wide, 14 px text; it scrolls inside
-   when it is taller than the viewport allows. */
-.tcard { position: fixed; z-index: 1; display: flex; flex-direction: column; width: 320px; max-width: calc(100vw - 16px);
-  max-height: calc(100vh - 16px); border-radius: 12px; background: var(--os-panel); border: 1px solid var(--os-line);
-  box-shadow: var(--os-shadow-md); color: var(--os-ink); font: 400 14px/1.5 ${SANS}; pointer-events: auto;
-  animation: os-in ${MOTION.step}ms ${EASE}; }
-.tcard:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
-.tcard[aria-busy], .tcard[aria-busy] button { cursor: progress; }
-/* The header: Original, the takes as tabs, the version, then Skip and Keep. Icons only; the names are in the tooltips. */
-.tcard .tch[hidden] { display: none; }
-.tcard .tch { position: relative; display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 8px; border-bottom: 1px solid var(--os-line); }
-.tcard .tgrow { flex: 1 1 auto; }
-.tcard .tsep { flex: 0 0 auto; width: 1px; height: 18px; margin: 0 2px; background: var(--os-line); }
-.tib { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0;
+.tib { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0;
   border-radius: 7px; background: none; color: var(--os-muted); cursor: pointer; }
 .tib:hover { color: var(--os-ink); background: var(--os-hover); }
 .tib[aria-pressed="true"] { color: var(--os-mark); }
 .tib[aria-disabled="true"] { opacity: .45; cursor: default; background: none; }
 .tib:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
-/* The takes as tabs: one grey rounded box; the take the ask shows is a white raised tab. */
-.ttabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; background: var(--os-seg); }
-.ttab { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; padding: 0 8px;
-  border: 0; border-radius: 6px; background: transparent; color: var(--os-muted); font: 600 12.5px/1 ${SANS}; cursor: pointer; }
+/* The takes as tabs: one grey rounded box; the take the ask shows is a raised tab. */
+.ttabs { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 8px; background: var(--os-seg); }
+.ttab { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; padding: 0 9px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--os-muted); font: 500 12px/1 ${SANS}; cursor: pointer; }
 .ttab:hover { color: var(--os-ink); }
-.ttab[aria-pressed="true"] { background: var(--os-surface); color: var(--os-ink); box-shadow: var(--os-shadow-sm); }
+.ttab[aria-pressed="true"] { background: var(--os-surface); color: var(--os-ink); font-weight: 600; box-shadow: var(--os-shadow-sm); }
+:host([data-scheme="dark"]) .ttab[aria-pressed="true"] { background: color-mix(in srgb, var(--os-ink) 14%, var(--os-seg)); box-shadow: none; }
 .ttab.chosen { color: var(--os-ink); box-shadow: inset 0 0 0 1px var(--os-line); }
 .ttab.wait { opacity: .6; cursor: default; }
 .ttab.writing { color: var(--os-mark); cursor: default; }
@@ -686,14 +699,12 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .ttab:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
 /* The version: only "v3" and a chevron. */
 .tver { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 4px; border: 0; border-radius: 6px;
-  background: none; color: var(--os-ink); font: 600 12.5px/1 ${SANS}; cursor: pointer; }
+  background: none; color: var(--os-ink); font: 600 12px/1 ${MONO}; cursor: pointer; }
 .tver svg { color: var(--os-muted); }
 .tver:hover svg, .tver[aria-expanded="true"] svg { color: var(--os-ink); }
 .tver:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
-.tcard .again { min-height: 26px; padding: 0 8px; font-size: 12px; }
-/* The list of versions, under the header. */
+/* The list of versions, under the take bar. */
 .tvlist { display: flex; flex-direction: column; gap: 1px; padding: 4px; border-bottom: 1px solid var(--os-line); background: var(--os-soft); }
-.tvlist[hidden] { display: none; }
 .tvitem { display: grid; grid-template-columns: 28px minmax(0, 1fr) 16px; align-items: start; gap: 6px; padding: 6px 8px; border-radius: 7px;
   cursor: pointer; }
 .tvitem:hover, .tvitem:focus-visible { background: var(--os-hover); outline: none; }
@@ -703,81 +714,69 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .tvtitle { font: 600 13px/18px ${SANS}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tvmade { font-size: 12px; line-height: 16px; color: var(--os-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tvitem svg { margin-top: 3px; color: var(--os-mark); }
-/* The agent's step while a run of the ask works: one line in the UI font, a file name in the mono font. */
-.tstep { display: flex; align-items: center; gap: 7px; padding: 8px 14px 0; color: var(--os-mark); font: 500 12.5px/17px ${SANS}; min-width: 0; }
-.tstep[hidden] { display: none; }
-.tstep > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tstep .mono { font: 500 12px/17px ${MONO}; }
-.tstep .spin { width: 10px; height: 10px; border-width: 1.5px; flex: 0 0 auto; }
-/* A card with no take yet: the ask's title, the run's time and Stop in the header; the message, the step and
-   the planned takes in the body. */
-.tcard.working { padding-bottom: 12px; }
-.tcard .twtitle { flex: 1 1 auto; min-width: 0; padding-left: 6px; font: 600 13.5px/18px ${SANS}; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; }
-.twtime { flex: 0 0 auto; padding: 0 2px; color: var(--os-muted); font: 500 12.5px/18px ${SANS}; font-variant-numeric: tabular-nums;
-  white-space: nowrap; }
-.tib.tstop { color: var(--os-ink); }
-.tcancel { flex: 0 0 auto; min-height: 26px; padding: 0 8px; font-size: 12px; }
-.tcard .twmsg { display: -webkit-box; margin: 0; padding: 10px 14px 0; overflow: hidden; color: var(--os-muted); font-size: 13px;
-  line-height: 18px; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.tcard .twmsg[hidden] { display: none; }
-.tcard .tplans { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 0; padding: 0 14px; list-style: none; }
-.tcard .tplans[hidden] { display: none; }
-.tcard .tplan { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px; margin: 0;
-  font-size: 13px; line-height: 18px; }
-.tplan .tpno { border-radius: 5px; background: var(--os-seg); color: var(--os-muted); font: 600 11.5px/18px ${SANS}; text-align: center; }
-.tplan .tpname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tplan .tpstate { display: inline-flex; align-items: center; gap: 5px; color: var(--os-muted); font-size: 12px; white-space: nowrap; }
-.tplan .tpstate .spin { width: 9px; height: 9px; border-width: 1.5px; }
-.tplan.writing .tpno, .tplan.writing .tpstate { color: var(--os-mark); }
-.tplan.wait .tpname { color: var(--os-muted); }
-.tplan.gone .tpname { color: var(--os-muted); text-decoration: line-through; }
-.tcard .tcb { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px 14px 12px; }
-.tcard .tcb[hidden] { display: none; }
-/* The title folds the description and the points away. */
-.ttitle { display: flex; align-items: flex-start; gap: 6px; width: 100%; margin: 0 0 4px; padding: 0; border: 0; background: none; color: inherit;
-  text-align: left; cursor: pointer; }
-.ttitle svg { flex: 0 0 auto; margin-top: 6px; color: var(--os-muted); transition: transform .14s ${EASE}; }
-.ttitle[aria-expanded="false"] svg { transform: rotate(-90deg); }
-.ttitle:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; border-radius: 4px; }
-.tcard h3 { flex: 1; min-width: 0; margin: 0; font: 650 15px/1.3 ${SANS}; overflow-wrap: anywhere; }
-.tdesc[hidden] { display: none; }
-.tnote.folded .opts { margin-top: 8px; }
-.tcard p, .tcard li { overflow-wrap: anywhere; }
-.tcard .why { margin: 0 0 8px; color: var(--os-muted); }
-.tcard .text { margin: 0; }
-.tcard ul { margin: 0; padding-left: 18px; }
-.tcard li { margin: 2px 0; }
-.tcard li::marker { color: var(--os-mark); }
-.tcard strong { font-weight: 650; }
-.tcard .opts { display: flex; flex-direction: column; gap: 10px; margin: 12px -14px 0; padding: 10px 14px 0; border-top: 1px solid var(--os-line); }
-.tcard h4 { margin: 0; font: 600 12px/1.3 ${SANS}; color: var(--os-muted); }
-.tcard .op { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; }
-.tcard .op label, .tcard .oplabel { overflow-wrap: anywhere; }
-.tcard .op output { min-width: 46px; font: 500 12px/1 ${MONO}; color: var(--os-muted); text-align: right; }
-.tcard .op output.moved { color: var(--os-mark); }
-/* A card narrowed into a strip beside the frame: each option's label goes above its control. */
-.tcard.narrow .op { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
-.tcard.narrow .op > :first-child { grid-column: 1 / -1; }
-.tcard input[type="range"] { width: 100%; margin: 0; accent-color: var(--os-mark); }
-.tcard .choices { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 4px; }
-.tcard .choices button { padding: 3px 9px; border: 1px solid var(--os-line); border-radius: 7px; background: transparent; color: var(--os-ink);
-  font: 500 12.5px/1.3 ${SANS}; cursor: pointer; }
-.tcard .choices button[aria-pressed="true"] { border-color: var(--os-mark); background: var(--os-mark-tint); color: var(--os-mark); }
-/* While the page shows the original, the options are off. */
-.tcard.off .opts { opacity: .5; }
-.tcard [disabled] { cursor: default; }
-.tcard .tcf { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 12px; border-top: 1px solid var(--os-line); }
-.tcard .tcf[hidden] { display: none; }
-.tcard .tchips { display: flex; flex-wrap: wrap; gap: 4px; }
-.tcard .tchip { padding: 2px 6px; border-radius: 6px; background: var(--os-mark-tint); color: var(--os-mark); font: 500 11px/1.4 ${MONO}; }
-.tcard .tin { display: flex; align-items: center; gap: 6px; margin: 0; }
-.tcard .tin input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--os-line); border-radius: 9px; background: var(--os-surface);
-  color: var(--os-ink); font: 400 13.5px/1.3 ${SANS}; outline: none; }
-.tcard .tin input::placeholder { color: var(--os-muted); }
-.tcard .tin input:focus-visible { border-color: var(--os-accent); box-shadow: 0 0 0 2px var(--os-mark-tint); }
-.tcard .send { color: var(--os-mark); }
-.tcard button:focus-visible, .tcard input[type="range"]:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
+/* A take message (takemsg.ts): a bordered card in the run's turn. The number in a badge, the title, the version,
+   and the state: "Showing" in the accent colour, a Show button, "Being written" or "Waits its turn". */
+.tmsg { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--os-line);
+  background: var(--os-surface); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.tmsg.on { padding: 11px 12px 12px; border: 1.5px solid var(--os-mark); }
+.tmsg.wait { border-style: dashed; border-color: color-mix(in srgb, var(--os-ink) 20%, transparent); background: transparent;
+  color: var(--os-muted); }
+.tmhead { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.tmno { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px;
+  background: var(--os-seg); font: 600 11px/1 ${SANS}; }
+.tmsg.on .tmno { background: var(--os-accent); color: var(--os-on-accent); font-weight: 700; }
+.tmsg.wait .tmno { color: var(--os-muted); }
+.tmtitle { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left;
+  font: 600 13px/1.35 ${SANS}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tmsg.open .tmtitle { white-space: normal; }
+.tmsg.wait .tmtitle { font-weight: 400; }
+button.tmtitle { cursor: pointer; border-radius: 4px; }
+button.tmtitle:hover { text-decoration: underline; text-decoration-color: var(--os-line); text-underline-offset: 3px; }
+button.tmtitle:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+.tmver { flex: 0 0 auto; font: 500 11px/1 ${MONO}; color: var(--os-muted); }
+.tmsg.on .tmver { color: var(--os-accent-text); }
+.tmshow { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--os-accent-text); }
+.tmbtn { flex: 0 0 auto; height: 26px; padding: 0 9px; border: 1px solid color-mix(in srgb, var(--os-ink) 20%, transparent);
+  border-radius: 7px; background: transparent; color: var(--os-ink); font: 500 12px/1 ${SANS}; cursor: pointer; }
+.tmbtn:hover { background: var(--os-hover); }
+.tmbtn[aria-disabled="true"] { opacity: .5; cursor: default; }
+.tmbtn:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
+.tmstate { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--os-muted); white-space: nowrap; }
+.tmstate.writing { color: var(--os-accent-text); }
+.tmstate .spin { width: 10px; height: 10px; border-width: 1.5px; }
+.tmstep { padding-left: 31px; font: 12px/1.4 ${MONO}; color: var(--os-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tmsum { margin: 0; font-size: 12px; line-height: 1.5; color: var(--os-muted); }
+.tmsum.one { padding-left: 31px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tmpoints { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.55; color: color-mix(in srgb, var(--os-ink) 85%, var(--os-muted)); }
+.tmpoints li { margin: 1px 0; }
+.tmpoints li::marker { color: var(--os-mark); }
+.tmpoints strong { font-weight: 650; color: var(--os-ink); }
+/* The options of the take that shows: a choice as small buttons, a range as a slider with its value. */
+.tmsg .opts { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--os-line); }
+.tmsg h4 { margin: 0; font: 600 12px/1.3 ${SANS}; color: var(--os-muted); }
+.tmsg .op { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 12.5px; }
+.tmsg .op label, .tmsg .oplabel { overflow-wrap: anywhere; }
+.tmsg .op output { min-width: 46px; font: 500 12px/1 ${MONO}; color: var(--os-muted); text-align: right; }
+.tmsg .op output.moved { color: var(--os-mark); }
+.tmsg input[type="range"] { width: 100%; margin: 0; accent-color: var(--os-mark); }
+.tmsg .choices { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 4px; }
+.tmsg .choices button { padding: 3px 9px; border: 1px solid var(--os-line); border-radius: 7px; background: transparent; color: var(--os-ink);
+  font: 500 12px/1.4 ${SANS}; cursor: pointer; }
+.tmsg .choices button[aria-pressed="true"] { border-color: var(--os-mark); background: var(--os-mark-tint); color: var(--os-mark); }
+.tmsg .choices button:focus-visible, .tmsg input[type="range"]:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
+/* A refine turn: a chip over the person's message, such as "Refine · Take 1". */
+.rchip { align-self: flex-end; margin-bottom: -5px; padding: 3px 7px; border-radius: 6px; background: var(--os-chip-bg);
+  color: var(--os-chip-ink); font: 500 11px/1.3 ${MONO}; }
+/* A run's steps in one line, such as "Read CLAUDE.md and 4 more": a click opens the list. */
+.sfold { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0; border: 0;
+  background: none; color: var(--os-muted); font: 12px/1.3 ${SANS}; text-align: left; cursor: pointer; }
+.sfold > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfold > svg { flex: 0 0 auto; }
+.sfold > svg:last-child { width: 12px; height: 12px; transition: transform .14s ${EASE}; }
+.sfold[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
+.sfold:hover { color: var(--os-ink); }
+.sfold:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; border-radius: 4px; }
+.step.fold { min-height: 24px; }
 /* The question card (question.ts): asks before a stale take shows */
 .question { position: fixed; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 10px; background: var(--os-panel);
   border: 1px solid var(--os-line); box-shadow: var(--os-shadow); color: var(--os-ink); pointer-events: auto; z-index: 1;
@@ -832,10 +831,9 @@ export const reducedCss = `
   .quick.opening, .quick[data-side="above"].opening, .ib.takes.bump .tbadge, .icontip { animation: none; }
   .ib { transition: none; }
   .ib:active { transform: none; }
-  /* The card of a take */
+  /* The take bar and the steps' fold line */
   .fib { transition: none; }
-  .tcard { animation: none; }
-  .ttitle svg { transition: none; }
+  .sfold > svg:last-child { transition: none; }
   /* The full view of a look's picture */
   .lightbox { animation: none; }
   /* The hover box while the page scrolls */

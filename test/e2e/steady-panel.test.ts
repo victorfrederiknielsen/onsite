@@ -1,7 +1,7 @@
 // The open panel keeps its header in place, in a real Chrome. A
 // sampler in the page reads the panel on every animation frame. The header
 // stays put when the list of asks gives way to the new ask's chat, while a
-// run streams lines into the chat, when the ask's card appears on the page,
+// run streams lines into the chat, when the ask's take bar appears under it,
 // when the run ends and its steps fold, and when the person opens the ⋯
 // menu and switches between the chat, Changes and Export. The panel that
 // opens beside the selected ask's frame does so with no glide of the dock
@@ -21,11 +21,14 @@ interface Sample {
   panel: number;
   /** The top edge of the panel's header, in pixels; null with no panel. */
   head: number | null;
-  /** The bottom edge of the thread's last turn; null with none. */
+  /**
+   * The bottom edge of the thread's last turn, from the bottom edge of the thread's view; null with none. When
+   * the run ends, the composer gets the refine chip's row and the view gets shorter.
+   */
   turn: number | null;
   steps: number;
-  /** The card of the selected ask shows on the page. */
-  card: boolean;
+  /** The take bar of the selected ask shows under the header. */
+  bar: boolean;
   menu: boolean;
   /** The view over the thread: "Changes", "Export" or "". */
   view: string;
@@ -70,9 +73,15 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
         w.__samples.push({
           panel: id(root.querySelector(".panel")),
           head: head ? Math.round(head.getBoundingClientRect().top * 10) / 10 : null,
-          turn: last ? Math.round(last.getBoundingClientRect().bottom * 10) / 10 : null,
+          turn: last
+            ? Math.round(
+                (last.getBoundingClientRect().bottom -
+                  root.querySelector(".panel .body")!.getBoundingClientRect().bottom) *
+                  10,
+              ) / 10
+            : null,
           steps: root.querySelectorAll(".panel .step").length,
-          card: root.querySelector(".tcard") !== null,
+          bar: root.querySelector("[data-takebar]") !== null,
           menu: Boolean(menu && !menu.hidden),
           view: root.querySelector(".panel .vhead h2")?.textContent ?? "",
           dockLeft: dock ? Math.round(dock.getBoundingClientRect().left) : null,
@@ -107,7 +116,7 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
     await app?.close();
   });
 
-  it("keeps the header in place through a run, the card, the fold of the steps, the menu and the views", async () => {
+  it("keeps the header in place through a run, the take bar, the fold of the steps, the menu and the views", async () => {
     // Lines and steps in small pieces: the chat grows past the panel's height. Then a write: the take is ready.
     const steps: ScriptStep[] = [];
     for (let i = 0; i < 10; i++) {
@@ -155,18 +164,19 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
     await sleep(300);
     const s = await stopSampling();
 
-    // The run grew the chat, the ask's card came, the steps folded, and every view showed. The panel has no take bar.
-    expect(Math.max(...s.map((x) => x.steps))).toBeGreaterThan(10);
+    // The run grew the chat, its steps showed as one line and folded into its activity line, the take bar came
+    // under the header, and every view showed.
+    expect(Math.max(...s.map((x) => x.steps))).toBeGreaterThan(0);
     expect(s.at(-1)!.steps).toBe(0);
-    expect(s.some((x) => x.card)).toBe(true);
-    expect(await o("[data-panel] [data-original]").count()).toBe(0);
+    expect(s.some((x) => x.bar)).toBe(true);
+    expect(await o("[data-panel] [data-takebar] [data-original]").count()).toBe(1);
     expect(s.some((x) => x.menu)).toBe(true);
     expect(new Set(s.map((x) => x.view))).toEqual(new Set(["", "Changes", "Export"]));
     // One panel on every frame, and its header at one place.
     expect(new Set(s.map((x) => x.panel))).toEqual(new Set([s[0]!.panel]));
     expect(new Set(s.map((x) => x.head))).toEqual(new Set([s[0]!.head]));
-    // When the run ends and its steps fold, the end of the turn stays where it was.
-    const fold = s.findIndex((x, i) => i > 0 && x.steps < s[i - 1]!.steps);
+    // When the run ends and its steps fold, the end of the turn stays at the end of the thread's view.
+    const fold = s.findIndex((x, i) => i > 0 && x.steps === 0 && s[i - 1]!.steps > 0);
     expect(fold).toBeGreaterThan(0);
     expect(Math.abs(s[fold]!.turn! - s[fold - 1]!.turn!)).toBeLessThan(2);
     expect(errors).toEqual([]);

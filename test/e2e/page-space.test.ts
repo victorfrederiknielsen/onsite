@@ -2,7 +2,7 @@
 //, in a real Chrome with the fake agent:
 // - B2-1: a page that collapses by a CSS transition, with nothing drawn,
 //   gets shorter as it would without Onsite.
-// - B2-3, A2-3: a frame's label, a card and the quick chat held at the
+// - B2-3, A2-3: a frame's label and the quick chat held at the
 //   viewport's edge, and the label of a frame whose element is gone, stay
 //   where they are in every painted frame of a wheel scroll.
 // - B2-4: drawings in a sticky container stay on it in the frame where it
@@ -22,14 +22,13 @@ const COLORS = {
   block: [20, 60, 230],
   outline: [255, 0, 0],
   label: [0, 255, 0],
-  card: [255, 0, 255],
   quick: [0, 255, 255],
 } as const;
 type Part = keyof typeof COLORS;
 type Seen = Record<Part, { x: number; y: number } | null>;
 
 /**
- * A take with a note, so the label and the card show. Its edit is a comment in
+ * A take with a note, so the label shows. Its edit is a comment in
  * a stylesheet. Each test edits another line: a take that an earlier test
  * left shown changes the file that the next run sees.
  */
@@ -38,7 +37,7 @@ const note = (path: string, old: string, now: string): Script => ({
     { tool: "src_edit", input: { path, old, new: now, take: 1 } },
     {
       tool: "take_note",
-      input: { take: 1, title: "A note", why: "A note so the card shows.", points: ["One", "Two"] },
+      input: { take: 1, title: "A note", why: "A note so the take has a title.", points: ["One", "Two"] },
     },
   ],
   reply: "Done.",
@@ -143,8 +142,6 @@ describe.skipIf(!chrome)("page space that holds nothing, and parts held at the e
         .box .tag { display: none !important; }
         .flabel { background: rgb(0,255,0) !important; border-color: rgb(0,255,0) !important; box-shadow: none !important; border-radius: 0 !important; }
         .flabel * { visibility: hidden !important; }
-        .tcard { background: rgb(255,0,255) !important; }
-        .tcard * { visibility: hidden !important; }
         .quick .pbox, .quick .ptab { background: rgb(0,255,255) !important; }
         .quick .pbox *, .quick .ptab * { visibility: hidden !important; }
         .quick .ptab::before, .quick .ptab::after { display: none !important; }`;
@@ -279,7 +276,7 @@ describe.skipIf(!chrome)("page space that holds nothing, and parts held at the e
     expect(now.y - (await scrollY())).toBeLessThanOrEqual(100);
   }, 45_000);
 
-  it("keeps a label, a card and the quick chat held at the viewport's edge still on each wheel tick (B2-3)", async () => {
+  it("keeps a label and the quick chat held at the viewport's edge still on each wheel tick (B2-3)", async () => {
     await open("/invoices");
     // A block taller than the viewport: scrolled into it, its parts sit at the top edge.
     await addBlock("position:absolute;left:300px;top:260px;width:300px;height:2600px;");
@@ -292,8 +289,8 @@ describe.skipIf(!chrome)("page space that holds nothing, and parts held at the e
     );
     await altClick(450, 400);
     await ask("note");
-    await o(".tcard").waitFor();
-    await settled(o(".tcard"));
+    await o(".flabel:not([hidden])").waitFor();
+    await settled(o(".flabel"));
     // Select it again: the quick chat opens beside it.
     await altClick(450, 400);
     await o("[data-quick] textarea").waitFor();
@@ -310,7 +307,7 @@ describe.skipIf(!chrome)("page space that holds nothing, and parts held at the e
     const rows = await read(frames);
     expect(rows.length).toBeGreaterThan(8);
     // The page did scroll: the block's left edge stays, but the frames differ in what they show.
-    for (const p of ["label", "card", "quick"] as const) {
+    for (const p of ["label", "quick"] as const) {
       const places = rows.map((r) => at(r[p]));
       expect(
         places.filter((x) => x === "none"),
@@ -336,15 +333,8 @@ describe.skipIf(!chrome)("page space that holds nothing, and parts held at the e
     await ask("Remove it");
     await o(".flabel:not([hidden])").waitFor();
     await expect.poll(() => page.locator("p.lead").count()).toBe(0);
-    await page.waitForTimeout(500);
-    // Close the card with Escape in it: the test reads the label alone, which stays at its last place.
-    await o(".tcard").waitFor();
-    await page.evaluate((h) => {
-      const card = document.querySelector(h)!.shadowRoot!.querySelector(".tcard")!;
-      card.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
-    }, HOST);
-    await expect.poll(() => o(".tcard").count()).toBe(0);
-    await page.waitForTimeout(300);
+    // The label stays at its last place.
+    await page.waitForTimeout(800);
     await colorize();
     await page.evaluate(() => {
       const w = window as unknown as { maxY: number };

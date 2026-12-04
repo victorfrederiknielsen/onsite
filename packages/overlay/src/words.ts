@@ -70,7 +70,7 @@ export function takeRef(t: TakeView, list: TakeView[], titleOf: (run: string) =>
 /** The tooltip word of a stale take: its files changed on disk after it was made. */
 export const STALE_TIP = "Older code";
 
-// ─── The card of a take ─────────────────────────────────────────
+// ─── The take bar ────────────────────────────────────────────────
 
 /**
  * The first line of a take tag's tooltip, also its aria-label. Ready:
@@ -99,13 +99,13 @@ export function tagTip(
 const offTip = (verb: string, no: number, original: boolean) =>
   original || no === 0 ? `Show a ready take to ${verb} it` : `Take ${no} is not ready yet`;
 
-/** What ✓ in the card says: what it keeps, and that it stops the run while the run works. */
+/** What ✓ in the take bar says: what it keeps, and that it stops the run while the run works. */
 export function keepTip(no: number, on: boolean, running: boolean, original: boolean): string {
   if (!on) return offTip("keep", no, original);
   return running ? `Keep take ${no} and stop the rest` : `Keep take ${no}: write it to your files`;
 }
 
-/** What ✕ in the card says: what it skips, and that the run goes on while it works. */
+/** What ✕ in the take bar says: what it skips, and that the run goes on while it works. */
 export function skipTip(no: number, on: boolean, running: boolean, original: boolean): string {
   if (!on) return offTip("skip", no, original);
   return running ? `Skip take ${no}. The run goes on.` : `Skip take ${no}. No file changes.`;

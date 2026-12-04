@@ -25,8 +25,8 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
   const state = () => route<ThreadState>(page, "GET", "state");
   const idle = () => expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
   /** A control in the card of the selected ask: a take's tab by its number, Original, Keep or Skip. */
-  const tab = (no: number) => o(`.tcard [data-take-tab="${no}"]`);
-  const original = () => o(".tcard [data-original]");
+  const tab = (no: number) => o(`[data-takebar] [data-take-tab="${no}"]`);
+  const original = () => o("[data-takebar] [data-original]");
   const ask = async (text: string) => {
     await o("textarea").fill(text);
     await o("[data-send]").click();
@@ -78,11 +78,12 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     await o("[data-pulse]").first().waitFor();
     await idle();
     await expect.poll(() => o(".reply").last().textContent()).toContain("Done.");
-    // The new ask is selected: its card shows on the page, and the panel shows its chat.
-    await o(".tcard").waitFor();
-    expect(await o(".tcard [data-take-tab]").count()).toBe(0);
+    // The new ask is selected: the panel shows its chat, with the take bar under the header. No card on the page.
+    await o("[data-takebar]").waitFor();
+    expect(await o(".tcard").count()).toBe(0);
+    expect(await o("[data-takebar] [data-take-tab]").count()).toBe(0);
     expect(await original().getAttribute("aria-pressed")).toBe("false");
-    expect(await o(".tcard [data-card-keep]").getAttribute("aria-label")).toBe("Keep take 1");
+    expect(await o("[data-takebar] [data-keep]").getAttribute("aria-label")).toBe("Keep take 1");
     // The ask carried the selection as its page context.
     const s = await state();
     expect(s.entries[0]?.selection?.[0]?.src).toMatch(/^src\/pages\/Customers\.tsx:\d+:\d+$/);
@@ -91,7 +92,7 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     expect(await marker()).toBe(42);
   });
 
-  it("switches to the original and back from the card", async () => {
+  it("switches to the original and back from the take bar", async () => {
     await original().click();
     await h1("New customer");
     await original().click();
@@ -110,10 +111,10 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
   });
 
   it("keeps the take on disk with nothing new in view, then undoes it", async () => {
-    await o(".tcard [data-card-keep]").click();
+    await o("[data-takebar] [data-keep]").click();
     await expect.poll(disk).toContain("<h1>Add a customer</h1>");
-    // The ask is done: its card and its label go.
-    await expect.poll(() => o(".tcard").count()).toBe(0);
+    // The ask is done: its take bar and its label go.
+    await expect.poll(() => o("[data-takebar]").count()).toBe(0);
     await expect.poll(() => o("[data-flabel]").count()).toBe(0);
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => document.querySelector("h1")?.textContent)).toBe("Add a customer");
@@ -148,7 +149,7 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     await h1("New customer");
     await original().click();
     await h1("Take two");
-    await o(".tcard [data-card-skip]").click();
+    await o("[data-takebar] [data-skip]").click();
     await h1("New customer");
     // The skipped take keeps its place in the card, struck through and off.
     await expect.poll(() => tab(2).getAttribute("aria-label")).toBe("Take 2 · skipped");

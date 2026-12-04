@@ -8,21 +8,18 @@
 
 import type { AltMarks, CommentView, Marks, RunId, Scheme, TakeId, TakeView } from "@onsite/core";
 import { COMP_ATTR, SRC_ATTR } from "@onsite/core";
-import {
-  CARD_W,
-  type CardActions,
-  type CardMemory,
-  type CardRoom,
-  type CardView,
-  cardSpot,
-  type DrawnCard,
-  keptSpot,
-  nextCardMemory,
-  renderCard,
-} from "./card.ts";
 import type { Box } from "./dock.ts";
 import { h, patch, place, reducedMotion } from "./dom.ts";
-import { addMarks, askMarks, clearOf, type FrameAsk, type LabelAsk, labelSpot, labelSpots } from "./frames.ts";
+import {
+  addMarks,
+  askMarks,
+  clearOf,
+  type FrameAsk,
+  type LabelAsk,
+  labelSpot,
+  labelSpots,
+  shownTag,
+} from "./frames.ts";
 import type { QuickRoom } from "./quick.ts";
 import {
   fit,
@@ -171,9 +168,9 @@ const shows = (r: DOMRect) =>
 const hasBox = (r: DOMRect) => r.width > 0 || r.height > 0;
 
 /**
- * True when at least half of a box is inside the viewport. A bar
- * or a card whose element went off screen stays while this holds, so it
- * scrolls away with the page in place of vanishing at once.
+ * True when at least half of a box is inside the viewport. A label
+ * whose element went off screen stays while this holds, so it scrolls
+ * away with the page in place of vanishing at once.
  */
 export function mostlyOnScreen(b: Box, v: { w: number; h: number }): boolean {
   if (b.width <= 0 || b.height <= 0) return false;
@@ -363,33 +360,31 @@ export interface LayerState {
   altMarks: AltMarks | null;
   /** The group of takes whose version menu is open: its takes joined with spaces, or "". */
   altMenu: string;
-  /** The panel's box at the place where it ends up, which cards keep clear of, or null when it is closed. */
+  /** The panel's box at the place where it ends up, which a comment's card keeps clear of, or null when it is closed. */
   avoid: Box | null;
-  /** The dock's box at the place where it ends up, which the card of a take's note keeps clear of. */
-  dock?: Box | null;
   /** The asks that show a frame, oldest first. */
   frames: FrameAsk[];
-  /** The ask that the person selected: its card shows. "" when none is. */
+  /** The ask that the person selected: the panel's chat is its chat. "" when none is. */
   selected: RunId | "";
-  /** The selected ask's card is open: the person did not close it. */
-  cardOpen: boolean;
+  /** The panel is open on the chat: the selected ask's label says that its chat shows. */
+  chatOpen: boolean;
   /** The asks with news that the person has not seen: their labels show a dot. */
   news: ReadonlySet<RunId>;
-  /** What the card of an ask shows now. */
-  cardView(f: FrameAsk): CardView;
   /** The title of the ask of a run, to name a take in a list that holds more than one ask. */
   titleOf(run: RunId): string;
   /** What the open takes change, for the frames: `GET marks`. */
   frameMarks: AltMarks | null;
   /** What the writes of each run flashed, as they landed. */
   liveMarks: ReadonlyMap<RunId, Marks>;
-  /** The overlay waits for the server: the card's controls do nothing. */
+  /** The overlay waits for the server. */
   busy: boolean;
 }
 
 /** What the layer asks the overlay to do. */
-export interface LayerActions extends CardActions {
-  /** Selects an ask and opens its card, as a click on its label or its frame does. */
+export interface LayerActions {
+  /** Shows a take for its ask: the hold-Alt version menu. */
+  show(take: TakeId): void;
+  /** Selects an ask and opens its chat, as a click on its label or its frame does. */
   selectAsk(ask: RunId): void;
   /** Shows the original for every ask that shows one of these takes. */
   hideTakes(takes: TakeId[]): void;
@@ -462,16 +457,6 @@ export class PageLayer {
   private readonly ctls = new Map<RunId, HTMLElement>();
   /** What the frames outlined at the last draw, to tell the overlay when that changes. */
   private framesKey = "";
-  /**
-   * The spot that the card of a take's note keeps: that spot, else that
-   * side, while it has room. It changes sides only after its side
-   * has had no room for a moment, and then keeps the new side.
-   */
-  private cardAt: CardMemory | null = null;
-  /** Places the card again when a hold ends. */
-  private cardHoldTimer = 0;
-  /** Where the frame of the card's run was from its bar, at the last placement with its elements on screen. */
-  private cardGone: ({ run: RunId } & Box) | null = null;
   /** Each bar and tag that shows, as placed last, and whether it stays put while the window scrolls. */
   private barsPlaced: Array<{ box: Box; still: boolean }> = [];
   /** The elements each run's frame has outlined, so only new ones fade in. */
@@ -492,15 +477,7 @@ export class PageLayer {
    * takes the old page away: an element keeps the address it came with.
    */
   private readonly born = new WeakMap<Element, string>();
-  /**
-   * The card's place beside its frame when the frame was last on screen,
-   * and the card's size then. Off screen, the card keeps that place,
-   * so it scrolls away with the page.
-   */
-  private cardOff: { run: RunId; dx: number; dy: number; w: number; h: number; narrow: boolean } | null = null;
-  /** A press in the card of a take's note holds the card in place until the pointer lets go. */
-  private cardHeld = false;
-  /** Places the drawings again when an element they outline, or the card, changes size. */
+  /** Places the drawings again when an element they outline changes size. */
   private readonly sizes: ResizeObserver | null =
     typeof ResizeObserver === "function" ? new ResizeObserver(() => this.schedule()) : null;
   private readonly sized = new Set<Element>();
@@ -523,12 +500,6 @@ export class PageLayer {
   private followUntil = 0;
   private followId = 0;
   /**
-   * The card of the open bar's take. It lasts across draws while
-   * its take and its content stay, so a slider that the person drags and
-   * the words in the refine line survive a state update.
-   */
-  private takeCard: DrawnCard | null = null;
-  /**
    * The drawings of the last draw, by key, while a draw runs. The draw
    * takes again each one that it still needs and removes the rest, so a
    * drawing's entrance plays only when it is new.
@@ -544,24 +515,10 @@ export class PageLayer {
   constructor(
     private readonly host: Element,
     private readonly read: () => LayerState,
-    /** What the layer asks the overlay to do. The docked chat's header uses the card's (deck.ts). */
+    /** What the layer asks the overlay to do. */
     readonly act: LayerActions,
   ) {
     this.root = h("div", { class: "page", "data-layer": "page", "aria-live": "off" });
-    // A slider that the person drags in the card stays under the pointer: the card
-    // keeps its place while the pointer is down in it, even when it grows.
-    this.root.addEventListener("pointerdown", (e) => {
-      if (!this.takeCard?.el.contains(e.target as Node)) return;
-      this.cardHeld = true;
-      const free = () => {
-        this.cardHeld = false;
-        removeEventListener("pointerup", free, true);
-        removeEventListener("pointercancel", free, true);
-        this.schedule();
-      };
-      addEventListener("pointerup", free, true);
-      addEventListener("pointercancel", free, true);
-    });
     this.area = this.space(this.root);
   }
 
@@ -610,9 +567,8 @@ export class PageLayer {
     // The Alt view shows what every take changed: it takes the place of the frames.
     if (s.alt === "off") this.drawFrames(s);
     else {
-      // The bars, the tags and the card stay, hidden, so they come back after the Alt view without their entrance.
+      // The labels stay, hidden, so they come back after the Alt view without their entrance.
       for (const el of this.ctls.values()) el.hidden = true;
-      if (this.takeCard) this.takeCard.el.hidden = true;
       if (s.altMarks) this.drawAlt(s, labels, menu);
     }
 
@@ -687,11 +643,10 @@ export class PageLayer {
    * are not outlined; the hold-Alt view does that. An ask with no selection
    * frames the smallest element that holds everything its takes change, in
    * every version, so the frame does not move from one version to the next. While a run works, the border moves. The main element carries
-   * the ask's label. The selected ask shows its card outside the frame,
-   * unless the person closed it.
+   * the ask's label. A click on the label or on the frame's edge opens the
+   * ask's chat, where the take's controls are.
    */
   private drawFrames(s: LayerState) {
-    let card: FrameAsk | undefined;
     // One clock for every moving border, so a new draw does not restart it.
     const delay = `-${Math.round(performance.now() % MOTION.ants)}ms`;
     for (const f of s.frames) {
@@ -762,40 +717,10 @@ export class PageLayer {
         this.drawn.push({ key, el, box, pad: 4 });
       });
       const open = f.ask === s.selected;
-      const ctl = this.keepCtl(f.ask, renderLabel(f, open && s.cardOpen, s.news.has(f.ask), this.act));
+      const ctl = this.keepCtl(f.ask, renderLabel(f, open && s.chatOpen, s.news.has(f.ask), this.act));
       this.frames.push({ run: f.ask, els, main, ctl, open, again, selected: f.selected, count: selected.length });
-      if (open && s.cardOpen && (f.tabs.length > 0 || f.running || f.queued)) card = f;
     }
     this.dropCtls(new Set(s.frames.map((f) => f.ask)));
-    this.drawTakeCard(card ? s.cardView(card) : undefined);
-  }
-
-  /**
-   * Puts the card of the selected ask on the page, or takes it away. The
-   * card stays while its ask stays: a draw only gives it the newer state.
-   */
-  private drawTakeCard(v: CardView | undefined) {
-    if (!v) return this.dropCard();
-    if (this.takeCard?.ask !== v.f.ask) {
-      // A new card takes the old one's place; the focus in it goes with it.
-      this.dropCard();
-      this.takeCard = renderCard(v.f.ask, this.act);
-    }
-    this.takeCard.sync(v);
-    this.takeCard.el.hidden = false;
-    if (!this.takeCard.el.isConnected) this.root.append(this.takeCard.el);
-  }
-
-  private dropCard() {
-    this.takeCard?.el.remove();
-    this.takeCard = null;
-    this.cardAt = null;
-    clearTimeout(this.cardHoldTimer);
-  }
-
-  /** The card of the selected ask, while it shows. */
-  cardEl(): HTMLElement | null {
-    return this.takeCard?.el.isConnected ? this.takeCard.el : null;
   }
 
   /**
@@ -860,34 +785,6 @@ export class PageLayer {
       if (f.els.some((x) => x === el || x.contains(el))) return f.run;
     }
     return "";
-  }
-
-  /** Focuses the selected ask's card, so its keys work. */
-  focusCard() {
-    this.takeCard?.el.focus({ preventScroll: true });
-  }
-
-  /**
-   * A key press in the card: ←/→ switch takes, ↑/↓ step versions, O shows
-   * the original or goes back, Enter keeps the shown take once it is
-   * ready, Escape closes the list of versions, else the card. In a text
-   * field or on a slider, only Escape is the card's. Returns true when
-   * it used the key. ⌥O works outside the card too (overlay.ts).
-   */
-  cardKey(e: KeyboardEvent): boolean {
-    const c = this.takeCard;
-    if (!c || !e.composedPath().includes(c.el)) return false;
-    const s = this.read();
-    if (e.key === "Escape") {
-      const list = c.el.querySelector(".tvlist");
-      if (list && !list.hasAttribute("hidden")) this.act.toggleVersions(false);
-      else this.act.closeCard();
-      return true;
-    }
-    const target = e.composedPath()[0];
-    if (target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable]")) return false;
-    if (s.busy && e.key !== "Enter") return true;
-    return c.key(e);
   }
 
   /**
@@ -1183,7 +1080,7 @@ export class PageLayer {
       (el) => (el?.isConnected ? seatOf(el).sticky : undefined),
     );
     // The quick chat places itself here: each space then knows whether anything in it shows. It comes after the
-    // bars and the card, and keeps off their boxes from this pass (quickRoom).
+    // labels, and keeps off their boxes from this pass (quickRoom).
     this.act.positioned?.();
     for (const s of this.spaces) {
       const el = s.anchor?.();
@@ -1230,8 +1127,6 @@ export class PageLayer {
     };
     for (const d of [...this.drawn, ...this.temp]) stay(d.box, d.el);
     for (const f of this.frames) stay(f.ctl, f.main ?? undefined);
-    const c = this.takeCard;
-    if (c) stay(c.el, this.frames.find((f) => f.run === c.ask)?.main ?? undefined);
     for (const g of this.altGroups) stay(g.label, g.els[0]);
     if (this.menu) stay(this.menu, this.menuTargets()[0]);
     if (this.card) stay(this.card.box, this.card.el);
@@ -1367,13 +1262,6 @@ export class PageLayer {
       width: r.width + pad * 2,
       height: r.height + pad * 2,
     });
-    /** The elements of each run on screen. */
-    const onScreen = new Map<RunId, Element[]>(
-      this.frames.map((f) => [f.run, f.els.filter((x) => x.isConnected && shows(rect(x)))]),
-    );
-    /** The outlines of the elements of the other runs, if the page were `dy` pixels lower. */
-    const othersAt = (run: RunId, dy: number) =>
-      [...onScreen].flatMap(([r, els]) => (r === run ? [] : els.map((x) => outline(rectAt(x, dy)))));
     // The selected ask's label goes first, then the newest first: a label that appears never moves the selected one.
     const rank = (f: DrawnFrame) => (f.open ? 0 : 1);
     for (const f of [...this.frames].reverse().sort((a, b) => rank(a) - rank(b))) {
@@ -1409,7 +1297,7 @@ export class PageLayer {
       }
       f.ctl.style.left = `${box.left}px`;
       f.ctl.style.top = `${box.top}px`;
-      // The card may keep a label that is mostly off screen (positionCard).
+      // A label whose elements scrolled off screen shows while most of it is on screen.
       if (!on) f.ctl.hidden = !mostlyOnScreen(box, v);
       const url = this.born.get(f.main) ?? location.href;
       if (!f.ctl.hidden) {
@@ -1420,7 +1308,6 @@ export class PageLayer {
     // The quick chat keeps off the bars that show.
     const shown = new Set(this.frames.flatMap((f) => (f.ctl.hidden ? [] : [bars.get(f.run)])));
     this.barsPlaced = placed.filter((b) => shown.has(b)).map((box) => ({ box, still: still.has(box) }));
-    this.positionCard(rect, bars, v, { rect: rectAt, placed: placedAt, others: othersAt, still, hold });
   }
 
   /**
@@ -1481,7 +1368,7 @@ export class PageLayer {
     );
   }
 
-  /** Watches the size of each element that the layer outlines, and of the card, and of the page. */
+  /** Watches the size of each element that the layer outlines, and of the page. */
   private watchSizes() {
     for (const el of [document.documentElement, document.body]) {
       if (!el || !this.pageSize || this.pageSized.has(el)) continue;
@@ -1492,7 +1379,6 @@ export class PageLayer {
     const want = new Set<Element>();
     for (const d of this.drawn) want.add(d.el);
     for (const f of this.frames) for (const el of f.els) want.add(el);
-    if (this.takeCard) want.add(this.takeCard.el);
     for (const el of this.sized) {
       if (want.has(el)) continue;
       this.sizes.unobserve(el);
@@ -1506,224 +1392,18 @@ export class PageLayer {
   }
 
   /**
-   * Puts the card of a take's note outside its frame (card.ts, cardSpot):
-   * right of the frame and its bar, else left, below or above them, else
-   * where it covers the least. It keeps clear of every bar and tag in
-   * `placed`, of the frames of the other asks, of the panel and of the
-   * dock, and keeps the side it opened on while that side has room
-   *. While the page scrolls, it keeps the side where it is, and
-   * holds its place for a moment when that side has no room. The
-   * frame is the selected elements' box, 4 px around them, as drawn. When
-   * the shown take removed them, it is their last place beside the bar.
-   * A card that the viewport's edge holds goes in `near.hold`.
-   */
-  private positionCard(
-    rect: (el: Element) => DOMRect,
-    bars: ReadonlyMap<RunId, Box>,
-    v: { w: number; h: number },
-    near: {
-      /** An element's box if the page were `dy` pixels lower. */
-      rect: (el: Element, dy: number) => DOMRect;
-      /** Every bar and tag as placed, if the page were `dy` pixels lower. */
-      placed: (dy: number) => Box[];
-      /** The outlines of the other runs' elements, if the page were `dy` pixels lower. */
-      others: (run: RunId, dy: number) => Box[];
-      /** The bars that stay put while the window scrolls. */
-      still: ReadonlySet<Box>;
-      hold: Set<HTMLElement>;
-    },
-  ) {
-    const c = this.takeCard;
-    if (!c) return;
-    if (this.cardHeld) {
-      // The pointer holds the card where it is: it stays fixed when it was.
-      if (c.el.style.position === "fixed") near.hold.add(c.el);
-      return;
-    }
-    const f = this.frames.find((x) => x.run === c.ask);
-    const shown = f && !f.ctl.hidden ? f.els.filter((x) => x.isConnected && shows(rect(x))) : [];
-    const bar = bars.get(c.ask) ?? null;
-    const pad = 4;
-    /** The frame if the page were `dy` pixels lower. */
-    let frameAt: ((dy: number) => Box) | null = null;
-    if (shown.length > 0) {
-      frameAt = (dy) => {
-        const rs = shown.map((x) => near.rect(x, dy));
-        const left = Math.min(...rs.map((r) => r.left)) - pad;
-        const top = Math.min(...rs.map((r) => r.top)) - pad;
-        return {
-          left,
-          top,
-          width: Math.max(...rs.map((r) => r.right)) + pad - left,
-          height: Math.max(...rs.map((r) => r.bottom)) + pad - top,
-        };
-      };
-      const fb = frameAt(0);
-      // Where the frame is from its bar: the card of a take that removes the element goes there (A2-8).
-      if (bar) this.cardGone = { run: c.ask, ...fb, left: fb.left - bar.left, top: fb.top - bar.top };
-    } else if (f && !f.main && !f.ctl.hidden && bar) {
-      // The take removed the frame's elements, and the bar stays at its last place (placeGone): the card
-      // goes beside the element's last place, else beside the bar (A2-8). The bar is fixed, so is this.
-      const g = this.cardGone?.run === c.ask ? this.cardGone : null;
-      const fb = g ? { ...g, left: bar.left + g.left, top: bar.top + g.top } : { ...bar };
-      frameAt = () => fb;
-    }
-    if (!f || !frameAt) return this.cardOffScreen(c, f, rect, v);
-    const frameBox = frameAt(0);
-    c.el.hidden = false;
-    const s = this.read();
-    /**
-     * What the card keeps clear of, if the page were `dy` pixels lower. The panel and the dock stay put. The
-     * quick chat is not in it: the card goes first, and the quick chat keeps off the card.
-     */
-    const roomAt = (dy: number): CardRoom => ({
-      bars: near.placed(dy),
-      frames: near.others(c.ask, dy),
-      panel: s.avoid,
-      dock: s.dock ?? null,
-    });
-    // Measure the card at its own width and layout: a card that narrowed into a strip last time is taller.
-    c.el.style.width = "";
-    c.el.classList.remove("narrow");
-    // The chips row of a moved option has its room already, so the card does not move when it shows (A2-5).
-    const chips = c.chipsRoom();
-    const size = { w: c.el.offsetWidth || CARD_W, h: (c.el.offsetHeight || 240) + chips };
-    // In a strip, measure the card at the strip's width, so it is placed once at its real height.
-    const heights = new Map<number, number>();
-    const heightAt = (width: number) => {
-      let ht = heights.get(width);
-      if (ht === undefined) {
-        c.el.style.width = `${width}px`;
-        c.el.classList.add("narrow");
-        ht = (c.el.offsetHeight || size.h) + chips;
-        heights.set(width, ht);
-      }
-      return ht;
-    };
-    const scrolling = this.root.classList.contains("scrolling");
-    const card = { run: c.ask, take: c.ask, now: performance.now(), frame: frameBox, scrolling };
-    const prefer = keptSpot(this.cardAt, card);
-    // Where the card is now beside its frame: it stays there while that spot is free (card.ts, CARD_STAY).
-    const was = this.cardOff?.run === c.ask && this.cardAt?.run === c.ask ? this.cardOff : null;
-    const cur = this.cardAt?.cur;
-    /** The card's spot if the page were `dy` pixels lower. */
-    const spot = (dy: number) => {
-      const b = bar && !near.still.has(bar) ? lower(bar, dy) : bar;
-      const fb = frameAt!(dy);
-      const stay =
-        was && cur && !scrolling
-          ? { ...cur, left: fb.left + was.dx, top: fb.top + was.dy, ...(was.narrow ? { width: was.w } : {}) }
-          : undefined;
-      return cardSpot(fb, b, size, v, roomAt(dy), {
-        ...(prefer ? { prefer } : {}),
-        ...(stay ? { stay } : {}),
-        heightAt,
-      });
-    };
-    let at = spot(0);
-    const fixed = held(at.top, (dy) => spot(dy).top);
-    const next = nextCardMemory(this.cardAt, at, card);
-    this.cardAt = next.mem;
-    const off = this.cardOff?.run === c.ask ? this.cardOff : null;
-    clearTimeout(this.cardHoldTimer);
-    if (next.hold && off) {
-      // The page scrolls past something that takes the card's side for a moment: the card stays beside its frame (B2-2).
-      const { width: _w, ...kept } = next.mem.cur;
-      at = {
-        ...kept,
-        left: frameBox.left + off.dx,
-        top: frameBox.top + off.dy,
-        ...(off.narrow ? { width: off.w } : {}),
-      };
-      this.cardHoldTimer = window.setTimeout(() => this.schedule(), next.wait + 1);
-    } else if (fixed) near.hold.add(c.el);
-    c.el.style.width = at.width ? `${at.width}px` : "";
-    c.el.classList.toggle("narrow", Boolean(at.width));
-    c.el.style.left = `${at.left}px`;
-    c.el.style.top = `${at.top}px`;
-    c.el.dataset.side = at.side;
-    // Off screen, the card keeps this place beside the frame (cardOffScreen).
-    const w = at.width ?? Math.min(size.w, v.w);
-    const h = c.el.offsetHeight || size.h;
-    this.cardOff = {
-      run: c.ask,
-      dx: at.left - frameBox.left,
-      dy: at.top - frameBox.top,
-      w,
-      h,
-      narrow: Boolean(at.width),
-    };
-  }
-
-  /** True when the card of a take's note is fixed: the viewport's edge holds it, or its element stays put. */
-  cardFixed(): boolean {
-    return this.takeCard?.el.style.position === "fixed";
-  }
-
-  /**
-   * The card of a take's note as placed last, in viewport pixels, or null
-   *: the quick chat keeps off it. It comes from the card's
-   * style, not its box on screen: in position(), the page spaces are fit
-   * after the quick chat is placed, so the box on screen is still off by
-   * the scroll since the last fit.
-   */
-  cardBox(): Box | null {
-    const el = this.takeCard?.el;
-    if (!el || el.hidden || !el.isConnected || el.offsetWidth === 0) return null;
-    const left = Number.parseFloat(el.style.left);
-    const top = Number.parseFloat(el.style.top);
-    if (Number.isNaN(left) || Number.isNaN(top)) return null;
-    return { left, top, width: el.offsetWidth, height: el.offsetHeight };
-  }
-
-  /**
-   * What the quick chat keeps off, if the page were `dy` pixels lower
-   *: the bars and tags that show and the card of a take's note, as
-   * placed in this frame. The card and the bars are placed before the
-   * quick chat (position()), so the quick chat never reads a box from an
-   * earlier frame. A part that stays put while the window scrolls does not
-   * move.
+   * What the quick chat keeps off, if the page were `dy` pixels lower: the
+   * bars and tags that show, as placed in this frame. The bars are placed
+   * before the quick chat (position()), so the quick chat never reads a
+   * box from an earlier frame. A bar that stays put while the window
+   * scrolls does not move.
    */
   quickRoom(): (dy: number) => QuickRoom {
-    const card = this.cardBox();
-    const cardStill = this.cardFixed();
     // A label is small: the quick chat keeps a few pixels more off it, so a frame of lag while the page
     // scrolls does not put the one over the other.
     const bars = this.barsPlaced.map((b) => ({ ...b, box: grow(b.box, LABEL_ROOM) }));
-    return (dy) => ({
-      bars: bars.map((b) => (b.still || dy === 0 ? b.box : lower(b.box, dy))),
-      card: card && !cardStill && dy !== 0 ? lower(card, dy) : card,
-    });
+    return (dy) => ({ bars: bars.map((b) => (b.still || dy === 0 ? b.box : lower(b.box, dy))) });
   }
-
-  /**
-   * The card of a frame whose elements are all off screen. It keeps
-   * its place beside the frame from when the frame was on screen, so it
-   * scrolls away with the page, and it shows while most of it is on screen.
-   * While it shows, its frame's bar shows too.
-   */
-  private cardOffScreen(
-    c: DrawnCard,
-    f: DrawnFrame | undefined,
-    rect: (el: Element) => DOMRect,
-    v: { w: number; h: number },
-  ) {
-    const at = this.cardOff;
-    const els = f && at?.run === c.ask ? f.els.filter((x) => x.isConnected) : [];
-    const rs = els.map(rect).filter(hasBox);
-    if (!f || !at || rs.length === 0) {
-      c.el.hidden = true;
-      return;
-    }
-    const pad = 4;
-    const left = Math.min(...rs.map((r) => r.left)) - pad + at.dx;
-    const top = Math.min(...rs.map((r) => r.top)) - pad + at.dy;
-    c.el.style.left = `${left}px`;
-    c.el.style.top = `${top}px`;
-    c.el.hidden = !mostlyOnScreen({ left, top, width: at.w, height: at.h }, v);
-    if (!c.el.hidden) f.ctl.hidden = false;
-  }
-
   /** Moves the drawings on the next frame. Many calls in one frame move them once. */
   schedule() {
     if (this.frameId) return;
@@ -1787,11 +1467,7 @@ export class PageLayer {
   scrolled() {
     this.root.classList.add("scrolling");
     clearTimeout(this.scrollTimer);
-    this.scrollTimer = window.setTimeout(() => {
-      this.root.classList.remove("scrolling");
-      // The card of a take's note may go back to the spot it opened on, once, when the scroll rests.
-      if (this.cardAt && this.cardAt.cur !== this.cardAt.at) this.schedule();
-    }, SCROLL_REST);
+    this.scrollTimer = window.setTimeout(() => this.root.classList.remove("scrolling"), SCROLL_REST);
     this.schedule();
   }
 
@@ -1967,8 +1643,9 @@ export function hasLayout(): boolean {
  * The label of an ask's frame, at its top-left corner: the ask's title in
  * a pill of the mark colour. While a run of the ask works, a white pill
  * with a spinner; while its run waits in the queue, a white pill with a
- * dashed border. A white dot says that the ask has news that the person
- * has not seen. A click selects the ask and opens its card.
+ * dashed border. After the title, the take that the ask shows, such as
+ * "1 · v2" (frames.ts, shownTag). A white dot says that the ask has news
+ * that the person has not seen. A click selects the ask and opens its chat.
  */
 export function renderLabel(
   f: FrameAsk,
@@ -1978,14 +1655,15 @@ export function renderLabel(
 ): HTMLElement {
   const state = f.running ? "working" : f.queued && f.takes.length === 0 ? "queued" : "ready";
   const how = state === "working" ? `, working: ${f.step}` : state === "queued" ? ", waits its turn" : "";
+  const tag = shownTag(f);
   return h(
     "button",
     {
       class: "flabel",
       type: "button",
-      "aria-label": `${f.title}${how}${news ? ", has news" : ""}. Open its card.`,
+      "aria-label": `${f.title}${tag ? `, shows ${tag.spoken}` : ""}${how}${news ? ", has news" : ""}. Open its chat.`,
       "aria-expanded": String(open),
-      title: `${f.title}${how}`,
+      title: `${f.title}${tag ? ` ${tag.text}` : ""}${how}`,
       "data-state": state,
       "data-flabel": f.ask,
       "data-fkey": `label:${f.ask}`,
@@ -1999,6 +1677,8 @@ export function renderLabel(
     },
     state === "working" ? h("span", { class: "spin", "aria-hidden": "true" }) : null,
     h("span", { class: "fltext" }, f.title),
+    // The space is for the text only: the label's gap sets the room in the layout.
+    tag ? [" ", h("span", { class: "fltake", "data-flabel-take": "" }, tag.text)] : null,
     news ? h("span", { class: "fnews", "aria-hidden": "true" }) : null,
   );
 }

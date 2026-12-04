@@ -33,7 +33,6 @@ import type {
 } from "@onsite/core";
 import { DEFAULT_RUNS_AT_ONCE, MAX_QUEUE, MAX_RUNNING, MAX_TAKES, SRC_ATTR } from "@onsite/core";
 import { type Base, pickBase } from "./base.ts";
-import { type CardView, cardView } from "./card.ts";
 import { type Client, type Connection, connect, type HotLike, httpClient, viteHot } from "./client.ts";
 import { pageContext } from "./context/index.ts";
 import { DECK_TAG, deckCss } from "./deck.ts";
@@ -58,7 +57,7 @@ import {
   TIP_W,
   type Viewport,
 } from "./dock.ts";
-import { altKey, ENTRANCE, frame, h, morphChildren, reducedMotion, setMotion, sleep } from "./dom.ts";
+import { altKey, ENTRANCE, frame, h, isTyping, morphChildren, reducedMotion, setMotion, sleep } from "./dom.ts";
 import { addMarks, askOf, asksOf, chosenTab, type FrameAsk, frameAsks, isReady, showingOf, takeOf } from "./frames.ts";
 import {
   findMarked,
@@ -86,6 +85,8 @@ import { watchScheme } from "./scheme.ts";
 import { settle } from "./settle.ts";
 import { held, lower } from "./space.ts";
 import { css, MOTION, reducedCss } from "./styles.ts";
+import { barKey, type TakeActions, type TakeBarView, takeBarView } from "./takebar.ts";
+import { type Moved, type OptionsBlock, optionsBlock, optionsKey, refineText, type TakeMsgActions } from "./takemsg.ts";
 import { askTitleFor } from "./title.ts";
 import { IconTip } from "./tooltip.ts";
 import { liveReply, NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
@@ -354,16 +355,48 @@ export class Overlay {
   /** What each run's writes flashed as they landed. */
   readonly liveMarks = new Map<RunId, Marks>();
   /**
-   * The ask that the person selected: its card shows on the page and its
-   * chat in the panel. "" when none is: the panel shows the list of asks.
+   * The ask that the person selected: the panel shows its chat. "" when
+   * none is: the panel shows the list of asks.
    */
   askId: RunId | "" = store.get("ask") ?? "";
-  /** The person closed the selected ask's card with Escape. Its label opens it again. */
-  cardClosed = store.get("card") === "closed";
-  /** The person folded the card's description away. The tab remembers it. */
-  fold = store.get("fold") === "1";
-  /** The card's list of versions is open. */
+  /** The take bar's list of versions is open. */
   versionList = false;
+  /** The take messages that the person opened: their notes show, though their takes do not. */
+  readonly openNotes = new Set<TakeId>();
+  /**
+   * The take whose refine chip the person dropped: while the ask shows
+   * it, the next message asks for new takes. It counts only while that
+   * take shows: another take that shows brings the chip back (refines).
+   */
+  refineDropped: TakeId | "" = "";
+  /** The options of the shown take, in its take message: they last across renders (takemsg.ts). */
+  private options: OptionsBlock | null = null;
+  /** A render waits for the next frame, after an option moved. */
+  private renderFrame = 0;
+  /** What the take bar asks the overlay to do. */
+  readonly takeActs: TakeActions = {
+    show: (t) => void this.show(t),
+    toggleOriginal: (ask) => this.toggleOriginal(ask),
+    keep: (t) => void this.keep(t),
+    skip: (t) => void this.skip(t),
+    again: (t) => void this.again(t),
+    cancel: (run) => void this.cancel(run),
+    toggleVersions: (open) => {
+      this.versionList = open ?? !this.versionList;
+      this.render();
+    },
+  };
+  /** What a take message asks the overlay to do. */
+  readonly takeMsgActs: TakeMsgActions = {
+    show: (t) => void this.show(t.id),
+    toggle: (t) => {
+      if (this.openNotes.has(t.id)) this.openNotes.delete(t.id);
+      else this.openNotes.add(t.id);
+      // A click in the panel never moves the thread.
+      this.holdScroll = true;
+      this.render();
+    },
+  };
   /** The take of each ask that the person showed last. Original toggles back to it (frames.ts, chosenTab). */
   readonly picked = new Map<RunId, TakeId>();
   /** The version of each take that the person showed last, by the take's line. */
@@ -539,26 +572,6 @@ export class Overlay {
       resolve: (id) => void this.resolve(id, true),
       chooseComment: (id) => this.chooseComment(id),
       altKeyName: altKey,
-      keep: (t) => void this.keep(t),
-      skip: (t) => void this.skip(t),
-      toggleOriginal: (ask) => this.toggleOriginal(ask),
-      stop: (run) => void this.stop(run),
-      cancel: (run) => void this.cancel(run),
-      again: (t) => void this.again(t),
-      closeCard: () => this.closeCard(),
-      setOption: (take, option, value) => this.setOption(take, option, value),
-      refine: (take, message) => this.refine(take, message),
-      setFold: (fold) => {
-        this.fold = fold;
-        store.set("fold", fold ? "1" : null);
-        this.layer.draw();
-      },
-      toggleVersions: (open) => {
-        this.versionList = open ?? !this.versionList;
-        // Docked, the list opens under the chat's header: the panel draws it.
-        if (this.docked) this.render();
-        else this.layer.draw();
-      },
       // After the draw that changed them: the panel checks its targets again.
       framesChanged: () => queueMicrotask(() => this.avoid()),
       // The quick chat follows its element as the page scrolls and changes. A selected
@@ -980,8 +993,8 @@ export class Overlay {
     on("scroll", () => this.onScroll(), { capture: true, passive: true });
     on("resize", () => {
       // The dock and the panel keep their anchor; the target check waits until the resize rests.
-      // The page layer places at once, so the panel and the card move in the same frame.
-      // Until the resize rests, the card keeps off the place that the panel goes to then (panelBox).
+      // The page layer places at once, so the panel and the drawings move in the same frame.
+      // Until the resize rests, a comment's card keeps off the place that the panel goes to then (panelBox).
       clearTimeout(this.resizeTimer);
       this.resizeTimer = window.setTimeout(() => {
         this.resizeAnchor = null;
@@ -1010,7 +1023,7 @@ export class Overlay {
     const mo = new MutationObserver(() => this.layer.schedule());
     // The whole page, with <head>, where a CSS update lands.
     mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
-    // The overlay's own parts, such as the chips that a slider adds to the card of a take's note.
+    // The overlay's own parts, such as the chips that a moved option adds to the composer.
     mo.observe(this.shadow, { subtree: true, childList: true, characterData: true });
     this.cleanups.push(() => mo.disconnect());
     // A slow safety net for layout changes that no event or observer names.
@@ -1361,14 +1374,14 @@ export class Overlay {
       h: card.offsetHeight || 80,
       tab: tab ? { w: tab.offsetWidth, h: tab.offsetHeight } : undefined,
     };
-    // The card of a take's note and the bars go first; the quick chat keeps off them as placed now.
+    // The labels go first; the quick chat keeps off them as placed now.
     const room = this.layer.quickRoom();
     // It keeps the side it opened on beside this element while that side fits (B3-3).
     const kept = this.quickSide && this.quickSide.el === el ? this.quickSide.side : undefined;
     const spot = quickSpot(frame, size, v, room(0), kept);
     if (!kept && el) this.quickSide = { el, side: spot.side };
     // Held at the viewport's edge, it is fixed, so a scroll does not move it (space.ts).
-    // The card and the bars move with the page too, unless they are fixed.
+    // The labels move with the page too, unless they are fixed.
     card.style.position = held(spot.top, (dy) => quickSpot(lower(frame, dy), size, v, room(dy), kept).top)
       ? "fixed"
       : "";
@@ -1402,7 +1415,8 @@ export class Overlay {
 
   /** Puts the one textarea in the composer's slot (views.ts), when the panel or the quick chat is new. */
   private slotText(root: Element | null) {
-    const slot = root?.querySelector("[data-slot]");
+    // The composer's slot, not the slot of a take's options in the thread (takemsg.ts).
+    const slot = root?.querySelector(".field[data-slot]");
     if (slot && this.textarea.parentNode !== slot) slot.append(this.textarea);
   }
 
@@ -1426,7 +1440,7 @@ export class Overlay {
       e.stopPropagation();
       return;
     }
-    if (!e.altKey && !e.metaKey && !e.ctrlKey && this.isOurs(e) && this.layer.cardKey(e)) {
+    if (!e.altKey && !e.metaKey && !e.ctrlKey && this.isOurs(e) && this.takeBarKey(e)) {
       e.preventDefault();
       e.stopPropagation();
       return;
@@ -1615,7 +1629,7 @@ export class Overlay {
     }
   }
 
-  // ─── Asks: their frames, cards and news ─────────────────────────────
+  // ─── Asks: their frames, take bars and news ─────────────────────────
 
   /** The asks that show a frame now. The page layer draws none while the Alt view is on. */
   frames(): FrameAsk[] {
@@ -1639,22 +1653,46 @@ export class Overlay {
   }
 
   /**
-   * What the card of an ask's frame shows now (card.ts). Docked in the
-   * side-by-side page, the chat's header holds the take's controls: the
-   * card on the page does not repeat them.
+   * What the take bar of an ask shows now (takebar.ts), and the run's time
+   * for the chat's header; undefined while the ask shows no frame.
    */
-  cardView(f: FrameAsk): CardView {
-    return cardView(f, {
+  takeBar(ask: RunId): TakeBarView | undefined {
+    const f = this.frames().find((x) => x.ask === ask);
+    if (!f) return undefined;
+    return takeBarView(f, {
       ...(this.picked.has(f.ask) ? { picked: this.picked.get(f.ask)! } : {}),
       running: this.thread.running,
       made: (t) =>
         t.version > 1 ? (this.thread.entries.find((e) => e.id === t.of && e.who === "person")?.text ?? "") : "",
       cover: (t) => coverNote(t, this.thread.takes, (run) => this.titleOf(run)),
       busy: Boolean(this.busy),
-      fold: this.fold,
       list: this.versionList,
-      controls: !this.docked,
     });
+  }
+
+  /**
+   * A key press in the take bar or its list of versions (takebar.ts,
+   * barKey). Escape closes the list of versions. In a text field, the
+   * key is the field's. Returns true when it used the key.
+   */
+  private takeBarKey(e: KeyboardEvent): boolean {
+    const path = e.composedPath();
+    const bar = this.uiRoot.querySelector<HTMLElement>("[data-takebar]");
+    const list = this.uiRoot.querySelector<HTMLElement>(".panel > .tvlist");
+    if (!bar || !(path.includes(bar) || (list !== null && path.includes(list)))) return false;
+    if (e.key === "Escape") {
+      if (!list) return false;
+      this.takeActs.toggleVersions(false);
+      bar.querySelector<HTMLElement>("[data-version]")?.focus({ preventScroll: true });
+      return true;
+    }
+    // By node type, not `instanceof`: docked, the target comes from the studio's document.
+    const target = path[0] as Node | undefined;
+    if (target?.nodeType === Node.ELEMENT_NODE && isTyping(target as Element)) return false;
+    const v = this.takeBar(bar.getAttribute("data-takebar") ?? "");
+    if (!v) return false;
+    if (this.busy && e.key !== "Enter") return true;
+    return barKey(v, this.takeActs, e);
   }
 
   /** The runs of an ask that have ended, and its ready takes: what news counts. */
@@ -1698,13 +1736,10 @@ export class Overlay {
     return new Set((this.thread.asks ?? []).map((a) => a.id).filter((id) => this.hasNews(id)));
   }
 
-  /** The person looks at the selected ask now, in its card or its chat: what it shows is seen. */
+  /** The person looks at the selected ask now, in its chat: what it shows is seen. */
   private lookedAt() {
     const a = this.selectedAsk();
-    if (!a) return;
-    const card = !this.cardClosed && this.layer.cardEl() !== null;
-    const chat = this.open && this.tab === "thread";
-    if (card || chat) this.markSeen(a.id);
+    if (a && this.open && this.tab === "thread") this.markSeen(a.id);
   }
 
   /** Selects an ask, or none. The panel shows its chat, or the list of asks for none. */
@@ -1715,33 +1750,19 @@ export class Overlay {
   }
 
   /**
-   * A click on an ask's label or frame: selects the ask and opens its card.
-   * An ask with no card yet, such as one that waits in the queue, opens its chat.
+   * A click on an ask's label or frame: selects the ask and opens the
+   * panel on its chat, where the take bar and the take messages are. The
+   * page does not scroll: the person points at the frame already.
    */
   selectAsk(ask: RunId) {
     this.setAsk(ask);
-    this.setCardClosed(false);
     this.markSeen(ask);
-    const f = this.frames().find((x) => x.ask === ask);
-    if (f && f.tabs.length === 0 && !f.running) {
-      this.setTab("thread");
-      this.setOpen(true);
-      return;
-    }
-    this.render();
-    queueMicrotask(() => this.layer.focusCard());
-  }
-
-  /** Escape in the card: it closes. Its label opens it again. */
-  closeCard() {
-    this.setCardClosed(true);
-    this.versionList = false;
-    this.layer.draw();
-  }
-
-  private setCardClosed(closed: boolean) {
-    this.cardClosed = closed;
-    store.set("card", closed ? "closed" : null);
+    this.tab = "thread";
+    store.set("tab", "thread");
+    if (this.open) {
+      this.render();
+      queueMicrotask(() => this.textarea.focus({ preventScroll: true }));
+    } else this.setOpen(true);
   }
 
   /** The page of each ask that this browser started, by its id: a row of the list opens the ask there. */
@@ -1782,7 +1803,6 @@ export class Overlay {
   /** Selects an ask, opens its chat, and scrolls its element into view. */
   goToAsk(ask: RunId) {
     this.setAsk(ask);
-    this.setCardClosed(false);
     this.markSeen(ask);
     this.tab = "thread";
     store.set("tab", "thread");
@@ -2063,7 +2083,7 @@ export class Overlay {
     this.drag = null;
     this.mover.style.transform = "";
     this.place();
-    // The card of a take's note moves off the panel's new place now, in the same frame.
+    // A comment's card moves off the panel's new place now, in the same frame.
     this.layer.position();
     this.recheckScheme();
     const moved = els.flatMap((el, i) => {
@@ -2152,11 +2172,11 @@ export class Overlay {
 
   /**
    * The open panel's box at an anchor: where it ends up, not where a snap
-   * or its opening animation shows it now. The card of a take's note keeps
-   * clear of this box, so it moves once when the panel moves. While
-   * a resize rests, the layer's state gives the anchor that the target check
-   * will choose, so the card goes there at once and does not move again
-   * when the panel glides (B10).
+   * or its opening animation shows it now. A comment's card keeps clear of
+   * this box, so it moves once when the panel moves. While a resize rests,
+   * the layer's state gives the anchor that the target check will choose,
+   * so the card goes there at once and does not move again when the panel
+   * glides (B10).
    */
   private panelBox(at: DockAnchor = this.anchor): Box | null {
     const panel = this.ui.querySelector<HTMLElement>(".panel");
@@ -2252,15 +2272,12 @@ export class Overlay {
   /**
    * Lays the toast's pill out at the dock. It grows along the dock's row and
    * stops at the open panel's edge. Where it can, it keeps off the
-   * card of a take's note, the quick chat and the selected elements
-   *. It reads their boxes as they show now, so it lays out after
-   * the page layer has drawn or moved.
+   * quick chat and the selected elements. It reads their boxes as they
+   * show now, so it lays out after the page layer has drawn or moved.
    */
   private placePill() {
     if (!this.pill.shows) return;
     const parts: Box[] = [];
-    const card = this.layer.cardBox();
-    if (card) parts.push(card);
     // The quick chat as it shows now: this runs after the layer placed it.
     const quick = this.quickBox.firstElementChild as HTMLElement | null;
     if (quick && quick.style.visibility !== "hidden") {
@@ -2411,15 +2428,32 @@ export class Overlay {
     return this.basePick()?.take;
   }
 
-  /** True when the composer can send: while a run works, the ask waits in the queue. */
+  /**
+   * True when the composer can send: words, a chosen comment, or an
+   * option that the person moved on the take that the message refines.
+   * While a run works, the ask waits in the queue.
+   */
   canSend(): boolean {
-    return !this.busy && !this.queueFull() && (this.draft.trim() !== "" || this.chosen.length > 0);
+    if (this.busy || this.queueFull()) return false;
+    if (this.draft.trim() !== "" || this.chosen.length > 0) return true;
+    const t = this.quick ? undefined : this.refines(this.target());
+    return t !== undefined && this.movedOptions(t).length > 0;
   }
 
   async send() {
     if (!this.canSend()) return;
-    const message = this.draft.trim() || "Work on the comments I chose.";
-    if (await this.ask(message, this.count, [...this.chosen])) {
+    const target = this.target();
+    const refines = this.quick ? undefined : this.refines(target);
+    const moved = refines ? this.movedOptions(refines) : [];
+    // A refine with moved options names them, so the agent knows the values that the person chose.
+    const message = refines && moved.length ? refineText(refines.no, moved, this.draft) : this.draft.trim();
+    // The person dropped the refine chip: the ask shows the original first, so the server makes new takes.
+    const dropped = this.shownReady(target);
+    if (!this.quick && dropped && dropped.id === this.refineDropped) {
+      await this.show("", target);
+      if (this.shownReady(target)) return;
+    }
+    if (await this.ask(message || "Work on the comments I chose.", this.count, [...this.chosen])) {
       this.draft = "";
       this.textarea.value = "";
       this.chosen = [];
@@ -2430,7 +2464,7 @@ export class Overlay {
   /**
    * With the panel open, the thread glides to the new ask when it shows,
    * also when the person reads further up. That holds for an ask
-   * from Send, from a preset and from a take's card.
+   * from Send, from a preset and from a refine.
    */
   private glideToNextAsk(sent: boolean) {
     this.sentAfter = sent && this.open ? this.lastAsk() : null;
@@ -2453,12 +2487,32 @@ export class Overlay {
     return (this.frames().find((f) => f.ask === a.id)?.takes.length ?? 0) > 0 ? a.id : "";
   }
 
-  /** The take that a message to an ask refines: the take that the ask shows, once it is ready. */
+  /**
+   * The take that a message to an ask refines: the take that the ask
+   * shows, once it is ready, unless the person dropped its refine chip.
+   */
   refines(ask: RunId | ""): TakeView | undefined {
+    const t = this.shownReady(ask);
+    return t && t.id !== this.refineDropped ? t : undefined;
+  }
+
+  /** The take that an ask shows, once it is ready. */
+  private shownReady(ask: RunId | ""): TakeView | undefined {
     if (!ask) return undefined;
     const f = this.frames().find((x) => x.ask === ask);
     const t = f?.takes.find((x) => x.id === f.shown);
     return t && isReady(t, this.thread.running) ? t : undefined;
+  }
+
+  /**
+   * The × on the composer's refine chip: the next message to the ask asks
+   * for new takes, not the next version of the take that it shows. The
+   * chip comes back when another take shows.
+   */
+  dropRefine() {
+    this.refineDropped = this.refines(this.target())?.id ?? "";
+    this.render();
+    queueMicrotask(() => this.textarea.focus({ preventScroll: true }));
   }
 
   /**
@@ -2505,11 +2559,10 @@ export class Overlay {
             : `Queued, ${out.queued} in line. Each ask starts when a run before it ends.`,
         );
       }
-      // A new ask is the selected one from now on: its card and its chat show.
+      // A new ask is the selected one from now on: its chat shows.
       if (!ask) {
         this.keepRoute(out.run);
         this.setAsk(out.run);
-        this.setCardClosed(false);
       }
       this.pins = [];
       this.quick = false;
@@ -2531,7 +2584,7 @@ export class Overlay {
   }
 
   /**
-   * Moves an option of a take from its card. Onsite rewrites the
+   * Moves an option of a take from its take message. Onsite rewrites the
    * value in the take's file, and the page updates by HMR. No agent call.
    * Resolves false when the move did not land.
    */
@@ -2547,37 +2600,43 @@ export class Overlay {
   }
 
   /**
-   * Sends a message from a take's card to the take's ask: it refines the
-   * take and makes its next version, on the elements that the ask
-   * selected. It shows in the ask's chat like any message, and waits in
-   * the queue while a run works. The composer's selection and draft stay
-   * as they are.
+   * The options that the person moved on a take, in its take message, with
+   * their values; none when its options block does not show.
    */
-  async refine(take: TakeView, message: string): Promise<boolean> {
-    if (this.busy || message.trim() === "") return false;
-    if (this.queueFull()) {
-      this.showToast(`${MAX_QUEUE} asks wait already. Wait for one to start, or cancel one.`);
-      return false;
+  movedOptions(t: TakeView): Moved[] {
+    return this.options?.take.id === t.id ? this.options.moved() : [];
+  }
+
+  /**
+   * Puts the shown take's options block in its take message after a
+   * render (takemsg.ts, optionsBlock). The block lasts while its take and
+   * its options stay, so a slider that the person drags and a move that
+   * Onsite has not answered yet survive a state update.
+   */
+  private slotOptions(panel: Element | null) {
+    const slot = panel?.querySelector<HTMLElement>("[data-options-slot]");
+    const take = slot ? this.thread.takes.find((t) => t.id === slot.getAttribute("data-options-slot")) : undefined;
+    if (!slot || !take?.options?.length) {
+      this.options?.el.remove();
+      this.options = null;
+      return;
     }
-    const ask = this.askOf(take.of);
-    const f = this.frames().find((x) => x.ask === ask);
-    const els = findMarked({ stamps: f?.selected ?? [] }, this.host);
-    const context = pageContext(els, { host: this.host, scheme: this.pageScheme });
-    this.glideToNextAsk(true);
-    this.busy = "ask";
-    this.render();
-    try {
-      const out = await this.client.call("POST ask", { message, count: 1, ask, base: take.id, context });
-      if (out.queued) this.showToast(`Queued: ${message}`);
-      return true;
-    } catch (e) {
-      this.glideToNextAsk(false);
-      this.showToast((e as Error).message);
-      return false;
-    } finally {
-      this.busy = "";
-      this.render();
+    if (this.options?.key === optionsKey(take)) this.options.sync(take);
+    else {
+      this.options?.el.remove();
+      // A moved option shows as a chip in the composer: the panel draws again on the next frame.
+      this.options = optionsBlock(take, { setOption: (t, id, v) => this.setOption(t, id, v) }, () => this.renderSoon());
     }
+    if (this.options.el.parentNode !== slot) slot.append(this.options.el);
+  }
+
+  /** Draws the panel on the next frame. Many calls in one frame draw once. */
+  private renderSoon() {
+    if (this.renderFrame) return;
+    this.renderFrame = requestAnimationFrame(() => {
+      this.renderFrame = 0;
+      if (this.host.isConnected && !this.drag && !this.snapTimer) this.renderMover();
+    });
   }
 
   /** Cancels an ask that waits in the queue. It never started, so nothing changes. */
@@ -3150,13 +3209,10 @@ export class Overlay {
       altMarks: this.altMarks,
       altMenu: this.altMenu,
       avoid: this.panelBox(this.resizeAnchor ?? this.anchor),
-      // Docked, the page has no dock to keep off.
-      dock: this.deck ? null : dockBox(this.resizeAnchor ?? this.anchor, viewport()),
       frames,
       selected: frames.some((f) => f.ask === this.askId) ? this.askId : "",
-      cardOpen: !this.cardClosed,
+      chatOpen: this.open && this.tab === "thread",
       news: this.news(),
-      cardView: (f) => this.cardView(f),
       titleOf: (run) => this.titleOf(run),
       frameMarks: this.frameMarks,
       liveMarks: this.liveMarks,
@@ -3171,6 +3227,8 @@ export class Overlay {
    * transition. They are drawn when it ends.
    */
   render() {
+    // The refine chip that the person dropped comes back once its take no longer shows.
+    if (this.refineDropped && !showingOf(this.thread).includes(this.refineDropped)) this.refineDropped = "";
     const reduced = reducedMotion();
     const media = reduced ? "all" : "not all";
     // Docked, the panel's host in the studio takes the same scheme and motion.
@@ -3228,20 +3286,15 @@ export class Overlay {
       .join("\n");
   }
 
-  /**
-   * The time of the selected ask's run while no take of the ask is ready:
-   * its card and its chat's header show that time then (card.ts, working).
-   */
+  /** The time of the selected ask's run that works, as its chat's header shows it (takebar.ts, headTime). */
   private workTime(): string {
-    const f = this.askId ? this.frames().find((x) => x.ask === this.askId) : undefined;
-    const v = f ? this.cardView(f) : undefined;
-    return v?.working ? v.time : "";
+    return this.askId ? (this.takeBar(this.askId)?.time ?? "") : "";
   }
 
   /**
    * Draws again when what a working run does now reads differently, such
    * as a new size, "Waiting for Claude" with its time, or the time of the
-   * selected ask's run while it has no take. While a run works, it checks
+   * selected ask's run in its chat's header. While a run works, it checks
    * each second, so those times count up.
    */
   private checkNow(draw = true) {
@@ -3331,6 +3384,7 @@ export class Overlay {
     morphChildren(this.mover, [...(pill ? [pill] : []), ...dock, this.open ? renderPanel(this, opening) : this.tipEl]);
     const panel = this.mover.querySelector<HTMLElement>(".panel");
     this.slotText(panel);
+    this.slotOptions(panel);
     // A new panel gets its place and width first: the scroll and the text's height depend on its width.
     if (panel && panel !== before) this.place();
     if (this.uiRoot.activeElement === active) {
@@ -3489,6 +3543,7 @@ export class Overlay {
     this.logo.stop();
     setMotion("system");
     clearTimeout(this.toastTimer);
+    cancelAnimationFrame(this.renderFrame);
     clearTimeout(this.changesTimer);
     clearTimeout(this.exportTimer);
     clearTimeout(this.tipTimer);
@@ -3525,10 +3580,18 @@ interface Place {
  * there, and after it the next parts that are not a step. Each turn's ask,
  * steps, reply and status are parts. When a run ends, its steps fold and
  * its reply is a new element. The reply's place still finds it (keepPlace).
+ * A live reply in view comes first: the person reads it, and the steps'
+ * line above it folds into a line of another height when the run ends.
  */
 function readPlaces(body: HTMLElement): Place[] {
   const top = body.getBoundingClientRect().top;
+  const bottom = body.getBoundingClientRect().bottom;
   const out: Place[] = [];
+  for (const live of body.querySelectorAll<HTMLElement>(".thread > .turn > .reply[data-live]")) {
+    const r = live.getBoundingClientRect();
+    const turn = live.parentElement!;
+    if (r.bottom > top && r.top < bottom) out.push({ line: turn.dataset.key ?? "", part: "reply", y: r.top - top });
+  }
   for (const line of body.querySelectorAll<HTMLElement>(".thread > [data-key]")) {
     if (line.getBoundingClientRect().bottom <= top) continue;
     const parts = line.classList.contains("turn") ? [...line.children] : [line];

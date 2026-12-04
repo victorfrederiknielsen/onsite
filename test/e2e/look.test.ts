@@ -184,9 +184,9 @@ describe.skipIf(!chrome)("a look at the page (real Chrome, fake agent)", () => {
   });
 
   it("shows the pictures as thumbnails in the thread, and opens one in the full view", async () => {
-    // The panel lists the asks: the ask's row opens its chat. After the run, its steps fold: open them.
+    // The panel lists the asks: the ask's row opens its chat. After the run, its activity folds into one line: open it.
     await o("[data-asks] [data-ask] .aopen").first().click();
-    await o("[data-run] .status button[data-key=steps]").last().click();
+    await o("[data-run] [data-activity]").last().click();
     const thumbs = o(".step.look .shot");
     await thumbs.first().waitFor();
     expect(await thumbs.count()).toBe(4);

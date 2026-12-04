@@ -49,7 +49,7 @@ describe("scroll areas", () => {
   it("keep the wheel: at their end, the page behind them does not scroll", () => {
     const rule = rules(css).find(([, body]) => /overscroll-behavior:\s*contain/.test(body));
     const sels = rule?.[0].split(",").map((s) => s.trim()) ?? [];
-    // The thread, the card's body, the Export prompt and the diffs.
-    expect(sels).toEqual(expect.arrayContaining([".body", ".tcard .tcb", ".prompt", ".diff"]));
+    // The thread, the Export prompt and the diffs.
+    expect(sels).toEqual(expect.arrayContaining([".body", ".prompt", ".diff"]));
   });
 });

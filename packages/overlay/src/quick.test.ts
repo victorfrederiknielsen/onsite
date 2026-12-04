@@ -90,26 +90,7 @@ describe("where the quick chat sits", () => {
     expect(quickSpot({ left: -40, top: 100, width: 80, height: 40 }, size, v).left).toBe(QUICK_EDGE);
   });
 
-  it("keeps off the card of a take's note when a side has room for that (B2-6)", () => {
-    const wide = { w: 1280, h: 860 };
-    const frame = { left: 516, top: 396, width: 168, height: 98 };
-    const quick = { w: 360, h: 44 };
-    // The card sits right of the element's bar and reaches down past the element.
-    const card = { left: 756, top: 348, width: 320, height: 184 };
-    expect(quickSpot(frame, quick, wide).side).toBe("below");
-    // Below and above both cover the card's refine line; right too. Left is clear.
-    expect(quickSpot(frame, quick, wide, { card })).toEqual({
-      left: 516 - QUICK_GAP - 360,
-      top: 396,
-      side: "left",
-      tabX: 0,
-    });
-    // With no clear side, the side it would take anyway: each covers as much.
-    const all = { left: 0, top: 0, width: 1280, height: 860 };
-    expect(quickSpot(frame, quick, wide, { card: all }).side).toBe("below");
-  });
-
-  describe("with the bars and the card placed first", () => {
+  describe("with the bars placed first", () => {
     const wide = { w: 1280, h: 860 };
     const quick = { w: 360, h: 44 };
     // A block near the viewport's bottom, its bar above it, lined up with its left edge.
@@ -123,49 +104,26 @@ describe("where the quick chat sits", () => {
       expect(s).toMatchObject({ side: "right", left: 516 + 168 + QUICK_GAP });
     });
 
-    // The same block near the left edge: no room left of it.
-    const near = { ...frame, left: 200 };
-    const nearBar = { ...bar, left: 200 };
-
-    it("sits above the bar above its element when no side's own spot is clear", () => {
-      // The card of a take's note covers the right side and the spot just above the element.
-      const card = { left: 440, top: 700, width: 320, height: 184 };
-      const s = quickSpot(near, quick, wide, { bars: [nearBar], card });
-      expect(s).toEqual({ left: 200, top: 688 - QUICK_GAP - 44, side: "above", tabX: 0 });
-    });
-
-    it("covers the card rather than a bar when no spot is clear", () => {
-      // The card fills the room above the bar and the right side.
-      const card = { left: 150, top: 300, width: 1100, height: 540 };
-      const s = quickSpot(near, quick, wide, { bars: [nearBar], card });
-      const box = { left: s.left, top: s.top, width: 360, height: 44 };
-      const hit = (a: typeof box, b: typeof box) =>
-        a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
-      expect(hit(box, nearBar)).toBe(false);
-      expect(hit(box, card)).toBe(true);
-    });
-
     it("keeps its side at the viewport's edge while a tall element's top is off screen (B3-3)", () => {
       // A tall element whose top scrolls off; the quick chat opened above it, past its bar.
       const tall = { left: 296, top: -40, width: 308, height: 2608 };
       // The bar stops at the top edge, over the element (frames.ts, barSpot).
       const edgeBar = { left: 298, top: 8, width: 228, height: 40 };
-      const card = { left: 660, top: 8, width: 320, height: 184 };
       // With no side kept, it goes beside the element.
-      expect(quickSpot(tall, quick, wide, { bars: [edgeBar], card }).side).not.toBe("above");
+      expect(quickSpot(tall, quick, wide, { bars: [edgeBar] }).side).not.toBe("above");
       // With above kept, it stays above, at the edge, past the bar: no jump sideways.
-      const s = quickSpot(tall, quick, wide, { bars: [edgeBar], card }, "above");
+      const s = quickSpot(tall, quick, wide, { bars: [edgeBar] }, "above");
       expect(s).toMatchObject({ side: "above", left: 296, top: 8 + 40 + QUICK_GAP });
       // A scroll of 100 px more: the same place.
-      expect(quickSpot({ ...tall, top: -140 }, quick, wide, { bars: [edgeBar], card }, "above")).toEqual(s);
+      expect(quickSpot({ ...tall, top: -140 }, quick, wide, { bars: [edgeBar] }, "above")).toEqual(s);
       // Just before: the element's top is on screen, but too near the edge for the quick chat above its bar.
       const bar = { left: 298, top: 48, width: 228, height: 40 };
-      expect(quickSpot({ ...tall, top: 96 }, quick, wide, { bars: [bar], card }, "above")).toMatchObject({
+      expect(quickSpot({ ...tall, top: 96 }, quick, wide, { bars: [bar] }, "above")).toMatchObject({
         side: "above",
         top: 48 + 40 + QUICK_GAP,
       });
       // Further down the page, above the bar.
-      expect(quickSpot({ ...tall, top: 256 }, quick, wide, { bars: [{ ...bar, top: 208 }], card }, "above")).toEqual({
+      expect(quickSpot({ ...tall, top: 256 }, quick, wide, { bars: [{ ...bar, top: 208 }] }, "above")).toEqual({
         left: 296,
         top: 208 - QUICK_GAP - 44,
         side: "above",

@@ -1,13 +1,10 @@
-// The card of an ask's take and the quick chat share the room in a real Chrome with the fake agent:
+// A frame's label and the quick chat share the room in a real Chrome with the fake agent:
 // - B3-1: with both open, each stays in one place next to its element in
-//   every painted frame of a wheel scroll, at 60 and 100 px a tick, and so
-//   does the frame's label.
-// - A3-2: an Alt-click near the card does not move the card; the quick
-//   chat keeps off it.
+//   every painted frame of a wheel scroll, at 60 and 100 px a tick.
+// - A3-2: an Alt-click near the label keeps the quick chat off it.
 // - B3-2: the quick chat never covers a frame's label.
 // - B3-3: the quick chat over a tall element keeps its side when the
 //   element's top leaves the screen: no jump sideways.
-// - B14: at 390 px wide with the chat open, the card does not cover the label.
 // Painted frames come from Chrome's screencast: DOM boxes never show a
 // one-frame lag. Clicks on the page are mouse clicks: a Playwright click
 // on a part in page space may scroll the page.
@@ -22,7 +19,6 @@ import { type App, chrome, HOST, launch, route, settled, startApp } from "./harn
 const COLORS = {
   block: [20, 60, 230],
   label: [0, 255, 0],
-  card: [255, 0, 255],
   quick: [0, 255, 255],
 } as const;
 type Part = keyof typeof COLORS;
@@ -32,9 +28,9 @@ type Box = { left: number; top: number; width: number; height: number };
 const overlaps = (a: Box, b: Box) =>
   a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
 
-const NOTE = { title: "A note", why: "A note so the card shows.", points: ["One", "Two"] };
+const NOTE = { title: "A note", why: "A note so the take has a title.", points: ["One", "Two"] };
 
-/** A take with a note, so the card shows its note. Its edit is a comment in a stylesheet. */
+/** A take with a note. Its edit is a comment in a stylesheet. */
 const note: Script = {
   steps: [
     {
@@ -51,7 +47,7 @@ const note: Script = {
   reply: "Done.",
 };
 
-describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrome)", () => {
+describe.skipIf(!chrome)("the label and the quick chat share the room (real Chrome)", () => {
   let app: App;
   let browser: Browser;
   let page: Page;
@@ -132,7 +128,7 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
     );
   }
 
-  /** Asks for a change from the quick chat and waits until the run ends and the card shows. */
+  /** Asks for a change from the quick chat and waits until the run ends and the label shows. */
   async function ask(text: string) {
     await o("[data-quick] textarea").waitFor();
     await page.keyboard.type(text);
@@ -140,8 +136,8 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
     await expect
       .poll(async () => (await route<ThreadState>(page, "GET", "state")).running.length, { timeout: 10_000 })
       .toBe(0);
-    await o(".tcard").waitFor();
-    await settled(o(".tcard"));
+    await o(".flabel:not([hidden])").waitFor();
+    await settled(o(".flabel"));
     await page.waitForTimeout(500);
   }
 
@@ -154,8 +150,6 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
         .box .tag { display: none !important; }
         .flabel { background: rgb(0,255,0) !important; border-color: rgb(0,255,0) !important; box-shadow: none !important; }
         .flabel * { visibility: hidden !important; }
-        .tcard { background: rgb(255,0,255) !important; }
-        .tcard * { visibility: hidden !important; }
         .quick .pbox, .quick .ptab { background: rgb(0,255,255) !important; }
         .quick .pbox *, .quick .ptab * { visibility: hidden !important; }
         .quick .ptab::before, .quick .ptab::after { display: none !important; }`;
@@ -246,7 +240,7 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
     return a && b ? `${a.x - b.x},${a.y - b.y}` : "none";
   };
 
-  it("keeps the card and the quick chat each in one place next to the element while the page scrolls (B3-1)", async () => {
+  it("keeps the label and the quick chat each in one place next to the element while the page scrolls (B3-1)", async () => {
     await open("/invoices");
     await addBlock("position:absolute;left:520px;top:700px;width:160px;height:90px;");
     app.script(note);
@@ -254,12 +248,11 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
     await page.waitForTimeout(300);
     await altClick(600, 445);
     await ask("note it");
-    // The person selects the element again and types: the quick chat opens beside it, with the card open.
+    // The person selects the element again and types: the quick chat opens beside it.
     await page.keyboard.press("Escape");
     await altClick(600, 445);
     await page.keyboard.type("again");
     await page.waitForTimeout(400);
-    expect(overlaps(await box(o("[data-quick] .pbox")), await box(o(".tcard")))).toBe(false);
     expect(overlaps(await box(o("[data-quick] .pbox")), await box(o(".flabel")))).toBe(false);
     await colorize();
     for (const tick of [60, 100]) {
@@ -268,7 +261,7 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
       // leaves no room: its label goes below it, and parts held at the edge let go one tick late.
       const rows = (await read(frames)).filter((r) => r.block && r.block.y >= 120 && r.block.y < 700);
       expect(rows.length, `${tick} px`).toBeGreaterThan(8);
-      for (const p of ["label", "card", "quick"] as const) {
+      for (const p of ["label", "quick"] as const) {
         const places = rows.map((r) => from(r, p));
         expect(new Set(places).size, `${tick} px, ${p}: ${places.join(" ")}`).toBe(1);
       }
@@ -277,11 +270,10 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
     }
   }, 60_000);
 
-  it("keeps the card in place when the quick chat opens near it, and the quick chat off the card and the label (A3-2)", async () => {
+  it("keeps the quick chat off the label when it opens on the fields near it (A3-2)", async () => {
     await open("/customers/new", { width: 1000, height: 680 });
     const save = await box(page.locator("#root button[type=submit]"));
-    // A note with options: a tall card, beside the form's fields. The window is 680 px tall: the card's header
-    // makes the card taller, and at 620 px no side of the last field left the quick chat room off it.
+    // A take with options on the Save button, below the form's fields.
     app.script({
       steps: [
         {
@@ -317,11 +309,10 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
     await altClick(save.left + save.width / 2, save.top + save.height / 2);
     await ask("Try spacing");
     await page.keyboard.press("Escape");
-    // The pointer leaves the Save button: its hover lifts it by a pixel, and the label and the card follow it.
+    // The pointer leaves the Save button: its hover lifts it by a pixel, and the label follows it.
     await page.mouse.move(5, 300);
     await page.waitForTimeout(300);
-    const card = await box(o(".tcard"));
-    // Each field near the card: the card stays, and the quick chat keeps off it and off the label.
+    // Each field near the label: the quick chat keeps off the label.
     for (const [sel, n] of [
       ["label", 0],
       ["input", 0],
@@ -332,8 +323,6 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
       await altClick(t.left + Math.min(20, t.width / 2), t.top + t.height / 2);
       await page.waitForTimeout(500);
       const quick = await box(o("[data-quick] .pbox"));
-      expect(await box(o(".tcard")), `${sel} ${n}`).toEqual(card);
-      expect(overlaps(quick, card), `${sel} ${n}`).toBe(false);
       expect(overlaps(quick, await box(o(".flabel"))), `${sel} ${n}`).toBe(false);
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
@@ -342,7 +331,8 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
 
   it("keeps the quick chat off the label, and on its side when a tall element's top leaves the screen (B3-2, B3-3)", async () => {
     await open("/invoices");
-    await addBlock("position:absolute;left:300px;top:260px;width:300px;height:2600px;");
+    // Wide enough that neither side of it has room for the quick chat: it goes above.
+    await addBlock("position:absolute;left:300px;top:260px;width:940px;height:2600px;");
     app.script(note);
     await altClick(450, 400);
     await ask("note");
@@ -369,27 +359,5 @@ describe.skipIf(!chrome)("the card and the quick chat share the room (real Chrom
     const covered = rows.filter((r) => r.quick && r.label && r.quick.y < r.label.y + 20 && r.quick.y + 44 > r.label.y);
     expect(covered.length, JSON.stringify(rows.map((r) => [r.quick?.y, r.label?.y]))).toBeLessThanOrEqual(3);
     expect(rows.slice(0, 8).filter((r) => covered.includes(r))).toEqual([]);
-  }, 60_000);
-
-  it("keeps the card off the label at 390 px wide with the chat open (B14)", async () => {
-    await open("/customers/new", { width: 390, height: 844 });
-    const save = await box(page.locator("#root button[type=submit]"));
-    app.script({
-      steps: [
-        {
-          tool: "src_edit",
-          input: { path: "src/components/CustomerForm.tsx", old: ">Save customer<", new: "> Save customer <" },
-        },
-        { tool: "take_note", input: NOTE },
-      ],
-      reply: "Done.",
-    });
-    await altClick(save.left + save.width / 2, save.top + save.height / 2);
-    await ask("Try spacing");
-    // The chat opens on the new ask, from the Onsite button.
-    await o("[data-dock]").click();
-    await o("[data-panel]").waitFor();
-    await page.waitForTimeout(600);
-    expect(overlaps(await box(o(".tcard")), await box(o(".flabel")))).toBe(false);
   }, 60_000);
 });

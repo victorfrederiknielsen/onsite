@@ -8,8 +8,8 @@
 // over an area, before its first wheel tick, and again on each tick, for
 // an area whose content changed under a pointer at rest.
 
-/** The overlay's scroll areas that keep the wheel: the thread, the card's body, the Export prompt, the diffs, the settings and the composer's text. */
-export const SCROLL_AREAS = ".body, .tcard .tcb, .prompt, .diff, .sbody, .pill textarea";
+/** The overlay's scroll areas that keep the wheel: the thread, the Export prompt, the diffs, the settings and the composer's text. */
+export const SCROLL_AREAS = ".body, .prompt, .diff, .sbody, .pill textarea";
 
 /** Lets the wheel through an area on each axis where it has nothing to scroll. */
 export function fitWheel(el: HTMLElement) {

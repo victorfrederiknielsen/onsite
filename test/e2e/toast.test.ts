@@ -231,16 +231,17 @@ describe.skipIf(!chrome)("the toast grows out of the dock (real Chrome, fake age
     await idle();
     // One take waits: the dock's badge counts it.
     await expect.poll(() => o(".dock .badge").textContent()).toBe("1");
-    // The new ask's card sits over the lead paragraph: Escape closes it, and its label opens it again.
-    await o(".tcard").press("Escape");
-    await expect.poll(() => o(".tcard").count()).toBe(0);
+    // No card covers the lead paragraph: only the new ask's label shows.
+    expect(await o(".tcard").count()).toBe(0);
 
     await startSampling();
     await pin("p.lead", "Shorter, please");
     await expect.poll(words).toBe("Comment 2 pinned · it starts no run");
-    // Keep the take from its card: the new toast takes the pill that shows, with Undo.
+    // Keep the take from the take bar in its chat, and close the chat: the new toast takes the pill that shows,
+    // with Undo.
     await o(".flabel").click();
-    await o(".tcard [data-card-keep]").click();
+    await o("[data-takebar] [data-keep]").click();
+    await o("[data-close]").click();
     await expect.poll(disk).toContain("<h1>Add a customer</h1>");
     await expect.poll(words).toMatch(/^Kept Take 1/);
     await sleep(400);

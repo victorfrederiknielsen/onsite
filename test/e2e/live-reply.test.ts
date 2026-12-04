@@ -105,7 +105,7 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
     await app?.close();
   });
 
-  it("streams paragraphs and list lines, and the end of the run moves no line, at the bottom and scrolled up", async () => {
+  it("streams paragraphs and list lines, and the end of the run moves no line of the reply, at the bottom and scrolled up", async () => {
     // The first ask makes a take, so the later messages go on in its chat. An ask with no take would end there.
     await ask("Tell me about the form", [
       { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Add a customer</h1>" } },
@@ -141,14 +141,23 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
         await sleep(200);
         expect((await scroll()).gap).toBeGreaterThan(24);
       } else expect((await scroll()).gap).toBeLessThanOrEqual(1);
-      const before = await Promise.all(needles.map((n) => lineTop(n)));
+      /**
+       * Each line's place: in the view while the reader reads further up; else from the reply's top. At the
+       * bottom the thread follows its end, where the take's message fills in when the run ends.
+       */
+      const places = async () => {
+        const from = steps ? 0 : (await box(`.panel .turn:last-child .reply`)).y;
+        return Promise.all(needles.map(async (n) => (await lineTop(n))! - from));
+      };
+      const before = await places();
       app.agent.open(`md${run}`);
       await idle();
       await sleep(300);
       expect(await o(".panel [data-live]").count()).toBe(0);
-      const after = await Promise.all(needles.map((n) => lineTop(n)));
+      const after = await places();
       // Before the fix, the Markdown reply was up to 103 px taller: paragraph 1 moved 103 px up at the bottom.
-      for (const [i, y] of after.entries()) expect(Math.abs(y! - before[i]!), needles[i]).toBeLessThan(8);
+      for (const [i, y] of after.entries()) expect(Math.abs(y - before[i]!), needles[i]).toBeLessThan(8);
+      if (!steps) expect((await scroll()).gap).toBeLessThanOrEqual(1);
     }
   });
 
@@ -206,7 +215,7 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
     expect(end.gap).toBeGreaterThan(300);
   });
 
-  it("glides to an ask from a preset and to an ask from a take's card", async () => {
+  it("glides to an ask from a preset and to a refine from the composer", async () => {
     // A preset in the menu, sent while the reader is at the top.
     await route(page, "POST", "preset", { name: "Tighter", message: "Tighten the spacing" });
     await scrollTo(0);
@@ -231,7 +240,7 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
     app.agent.open("preset");
     await idle();
 
-    // A take with a note: its card shows on the page.
+    // A take with a note: its message shows in the chat.
     app.script({
       steps: [
         {
@@ -257,15 +266,15 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
     await page.click("h1", { modifiers: ["Alt"] });
     await send("A louder heading");
     await idle();
-    await o(".tcard").waitFor();
+    await o("[data-take-msg].on").waitFor();
+    await expect.poll(() => o("[data-refine-chip]").count()).toBe(1);
     await scrollTo(0);
     await sleep(200);
     app.script({ steps: [{ text: "Refining. " }, { gate: "card" }] });
-    await o(".tcard [data-card-refine]").fill("Make it bolder");
-    await o(".tcard [data-card-refine]").press("Enter");
+    await send("Make it bolder");
     await gate("card");
     await sleep(600);
-    // Before the fix, the card's ask stayed below the body.
+    // Before the fix, the refine's ask stayed below the body.
     expect(await askInView()).toBe(true);
     expect((await scroll()).gap).toBeLessThanOrEqual(1);
     app.agent.open("card");

@@ -4,16 +4,18 @@
 // canvas ("Prototype") and the mock "Quiet panel". Text from the
 // server goes in as text, never as HTML.
 
-import type { AskView, ChangedFile, Entry, RunId, StepView } from "@onsite/core";
+import type { AskView, ChangedFile, Entry, StepView, TakeView } from "@onsite/core";
 import { MAX_QUEUE, MAX_TAKES } from "@onsite/core";
 import { baseWords } from "./base.ts";
-import { renderDeckHead, renderDeckVersions } from "./deck.ts";
+import { renderDeckHead } from "./deck.ts";
 import { altKey, h, isMac, svg } from "./dom.ts";
 import { showingOf } from "./frames.ts";
 import { ICONS, mark } from "./icons.ts";
 import { shotUrl } from "./lightbox.ts";
 import { logoMark } from "./logo.ts";
 import type { Overlay } from "./overlay.ts";
+import { headTime, renderTakeBar, renderVersionList } from "./takebar.ts";
+import { activityLine, foldLine, optionText, refinedNo, renderTakeMsg, runTakes } from "./takemsg.ts";
 import { renderReply } from "./text.ts";
 import {
   baseName,
@@ -170,17 +172,21 @@ const VIEW_TITLE = { changes: "Changes", export: "Export" } as const;
  * composer. With no ask selected, the panel shows the list of asks. An
  * ask's chat shows only that ask's messages, and the composer sends to
  * that ask. Changes and Export open from the menu over them, with a back
- * arrow; Escape goes back too. In overlay mode, a take's controls live in
- * its card on the page: the panel has no take bar.
+ * arrow; Escape goes back too. In an ask's chat, the take bar under the
+ * header holds the take's controls, on a normal page and in the
+ * side-by-side page alike (takebar.ts).
  */
 export function renderPanel(o: Overlay, opening: boolean): HTMLElement {
   const view = o.tab === "thread" ? "" : VIEW_TITLE[o.tab];
   const ask = o.selectedAsk();
+  // The take bar belongs to the ask's chat: Changes and Export over it have none.
+  const bar = ask && !view ? o.takeBar(ask.id) : undefined;
   const panel = h(
     "aside",
     { class: `panel scroll${opening ? " opening" : ""}`, "aria-label": "Onsite", "data-panel": "" },
     o.docked ? renderDeckHead(o, ask) : renderHead(o, ask),
-    o.docked ? renderDeckVersions(o, ask) : null,
+    renderTakeBar(bar, o.takeActs),
+    renderVersionList(bar, o.takeActs),
     o.hidden
       ? h(
           "div",
@@ -231,14 +237,16 @@ export function asksSummary(asks: readonly AskView[]): string {
 
 /**
  * The header, one row. On the list of asks: "Asks" and what they do now.
- * In an ask's chat: "‹ Asks" back to the list, and the ask's title. Then
- * the empty space, Select, Changes, ⋯ and close. The buttons show only an
- * icon; the tooltip gives the name and the keys. The empty space is the
- * grip: drag it to move the panel, or focus it and press Shift and an
- * arrow key.
+ * In an ask's chat: "‹ Asks" back to the list, the ask's title, and while
+ * a run of the ask works, its time; while one waits, its place in the
+ * queue and Cancel. Then the empty space, Select, Changes, ⋯ and close.
+ * The buttons show only an icon; the tooltip gives the name and the keys.
+ * The empty space is the grip: drag it to move the panel, or focus it and
+ * press Shift and an arrow key.
  */
 function renderHead(o: Overlay, ask: AskView | undefined): HTMLElement {
   const alt = altKey();
+  const time = ask ? headTime(o.takeBar(ask.id), o.takeActs) : [];
   return h(
     "div",
     { class: "head", "data-head": "", on: { pointerdown: (e) => o.dragStart(e as PointerEvent, "head") } },
@@ -263,6 +271,7 @@ function renderHead(o: Overlay, ask: AskView | undefined): HTMLElement {
       h("h2", { title: ask?.title ?? null }, ask ? ask.title : "Asks"),
       ask ? null : h("span", { class: "hsum", "data-summary": "" }, asksSummary(o.thread.asks ?? [])),
     ),
+    time.length ? h("div", { class: "hwhen", "data-key": "hwhen" }, time) : null,
     h("button", {
       class: "grip",
       type: "button",
@@ -448,10 +457,24 @@ function renderThread(o: Overlay, ask: AskView): HTMLElement {
   return list;
 }
 
+/**
+ * One turn of an ask's chat: the person's message, the run's steps, the
+ * reply, the take messages and a status line. A refine turn has a chip
+ * over the message: "Refine · Take 1". While the run works, the looks at
+ * the page show with their pictures, the other steps fold into one line,
+ * such as "Read CLAUDE.md and 4 more", and the live step line says what
+ * the run does now. After the run, the whole activity folds into one line,
+ * such as "Looked at the page, read 5 files, wrote 2 takes". A click on a
+ * fold line opens it.
+ */
 function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: Entry | undefined): HTMLElement {
   const running = o.thread.running.includes(ask.id);
-  const many = ask.kind === "takes" || (reply?.takes?.length ?? 0) > 1;
+  const f = o.frames().find((x) => x.runs.includes(ask.id));
+  const takes = runTakes(ask.id, f, o.thread.takes, o.thread.running);
+  const many = ask.kind === "takes" || (reply?.takes?.length ?? 0) > 1 || takes.length > 1;
   const steps = ask.steps ?? [];
+  const opened = o.openSteps.has(ask.id);
+  const refined = refinedNo(ask.id, f, o.thread.takes);
   // No chip for the selected elements: the frame on the page shows them. A comment has no frame.
   const chips = (ask.comments ?? []).map((id) =>
     h("span", { class: "chip-dark" }, `Comment ${commentNo(o, id) || "?"}`),
@@ -459,29 +482,58 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
   const turn = h(
     "div",
     { class: `turn${fresh(o, `t:${ask.id}`)}`, "data-run": ask.id, "data-key": `t:${ask.id}` },
-    h("div", { class: "ask" }, ask.text, chips.length ? h("div", { class: "chips" }, chips) : null),
+    refined
+      ? h(
+          "span",
+          { class: "rchip", "data-key": "rchip", "data-refine-of": String(refined) },
+          `Refine · ${takeName(refined)}`,
+        )
+      : null,
+    h("div", { class: "ask", "data-key": "ask" }, ask.text, chips.length ? h("div", { class: "chips" }, chips) : null),
   );
-  const stepList = (all: boolean) =>
-    h(
-      "ul",
-      { class: "steps", "aria-label": "Steps" },
-      (all ? steps : []).map((s, i) => {
-        if (s.tool === "page_look") return renderLookStep(o, s, `s:${ask.id}:${i}`);
-        const write = s.tool === "src_write" || s.tool === "src_edit";
-        return h(
-          "li",
-          { class: `step${write ? " write" : ""}${fresh(o, `s:${ask.id}:${i}`)}` },
-          svg(write ? ICONS.write : s.tool === "src_list" ? ICONS.list : ICONS.read),
-          h("span", null, stepText(s, many)),
-        );
-      }),
+  const stepLine = (s: StepView, i: number) => {
+    if (s.tool === "page_look") return renderLookStep(o, s, `s:${ask.id}:${i}`);
+    const write = s.tool === "src_write" || s.tool === "src_edit";
+    return h(
+      "li",
+      { class: `step${write ? " write" : ""}${fresh(o, `s:${ask.id}:${i}`)}`, "data-key": `s${i}` },
+      svg(write ? ICONS.write : s.tool === "src_list" ? ICONS.list : ICONS.read),
+      h("span", null, stepText(s, many)),
     );
-  // While the run works: one line per step, and what it does now. After it: "N steps", folded under the reply.
+  };
+  /** A line that opens or folds the steps of this run. */
+  const foldButton = (text: string, icon: string, hook: string) =>
+    h(
+      "button",
+      {
+        class: "sfold",
+        type: "button",
+        "aria-expanded": String(opened),
+        "data-key": hook,
+        [`data-${hook}`]: "",
+        on: { click: () => o.toggleSteps(ask.id) },
+      },
+      svg(icon),
+      h("span", null, text),
+      svg(ICONS.next),
+    );
   if (running) {
+    // While the run works: each look with its pictures, the other steps in one line, and what it does now.
     const live = o.thread.live?.find((l) => l.run === ask.id);
     const doing = liveStepText(live, many);
-    const list = steps.length || doing ? stepList(true) : null;
-    if (list && doing) {
+    const list = h("ul", { class: "steps", "aria-label": "Steps", "data-key": "steps" });
+    steps.forEach((s, i) => {
+      if (s.tool === "page_look") list.append(stepLine(s, i));
+    });
+    const tools = foldLine(steps, many);
+    if (tools) {
+      list.append(h("li", { class: "step fold", "data-key": "fold" }, foldButton(tools, ICONS.read, "steps-fold")));
+      if (opened)
+        steps.forEach((s, i) => {
+          if (s.tool !== "page_look") list.append(stepLine(s, i));
+        });
+    }
+    if (doing) {
       const write = live?.step?.type === "writing" && !doing.startsWith("Waiting");
       list.append(
         h(
@@ -492,16 +544,33 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
         ),
       );
     }
-    if (list) turn.append(list);
+    if (list.childNodes.length) turn.append(list);
+  } else if (steps.length) {
+    // After the run: its whole activity in one line, and every step under it once opened.
+    const looked = steps.some((s) => s.tool === "page_look");
+    const made = takes.filter((t) => t.take).length;
+    turn.append(foldButton(activityLine(steps, made), looked ? ICONS.look : ICONS.read, "activity"));
+    if (opened)
+      turn.append(h("ul", { class: "steps", "aria-label": "Steps", "data-key": "steps" }, steps.map(stepLine)));
   }
 
   const text = running ? (o.live.get(ask.id) ?? "") : (reply?.text ?? "");
   // The live reply has the final reply's shape, so the end of the run moves no line,
   // and the reply stays one element: a selection in it holds.
-  if (running) turn.append(h("div", { class: "reply", "data-live": ask.id, "aria-live": "off" }, liveReply(text)));
-  else if (text) turn.append(h("div", { class: "reply" }, renderReply(text)));
+  if (running)
+    turn.append(
+      h("div", { class: "reply", "data-key": "reply", "data-live": ask.id, "aria-live": "off" }, liveReply(text)),
+    );
+  else if (text) turn.append(h("div", { class: "reply", "data-key": "reply" }, renderReply(text)));
 
-  const status = h("div", { class: "status", role: running ? "status" : null });
+  // The takes of the run, where the reply is: planned ones while it works, filled in when ready.
+  for (const m of takes) {
+    const id = m.take?.id ?? "";
+    const show = { open: o.openNotes.has(id), busy: Boolean(o.busy), options: Boolean(m.take?.options?.length) };
+    turn.append(renderTakeMsg(ask.id, m, show, o.takeMsgActs));
+  }
+
+  const status = h("div", { class: "status", "data-key": "status", role: running ? "status" : null });
   const place = o.thread.queue?.indexOf(ask.id) ?? -1;
   if (place >= 0) {
     status.classList.add("queued");
@@ -513,7 +582,6 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
         {
           class: "link",
           type: "button",
-          // Cancel and "N steps" share a place: the keys keep them two nodes.
           "data-key": "cancel",
           "data-cancel": ask.id,
           on: { click: () => void o.cancel(ask.id) },
@@ -522,12 +590,7 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
       ),
     );
   } else if (running) {
-    const writes = steps.filter((s) => s.take);
-    const no = writes.at(-1)?.take ?? nextTakeNo(o, ask.id);
-    status.append(
-      h("span", { class: "spin", "aria-hidden": "true" }),
-      h("span", null, no ? `Working on ${takeName(no)}` : "Working"),
-    );
+    // The take messages and the chat's header say what goes on: no status line.
   } else if (failed) {
     status.classList.add("error");
     status.append(svg(ICONS.error), h("span", null, failed.text));
@@ -539,24 +602,7 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
   } else if (reply) {
     status.append(svg(ICONS.done), h("span", null, doneMeta(reply, ask, o.thread.takes)));
   }
-  if (!running && steps.length) {
-    const opened = o.openSteps.has(ask.id);
-    status.append(
-      h(
-        "button",
-        {
-          class: "link",
-          type: "button",
-          "aria-expanded": String(opened),
-          "data-key": "steps",
-          on: { click: () => o.toggleSteps(ask.id) },
-        },
-        plural(steps.length, "step"),
-      ),
-    );
-  }
   if (status.childNodes.length) turn.append(status);
-  if (!running && o.openSteps.has(ask.id)) turn.append(stepList(true));
   return turn;
 }
 
@@ -608,12 +654,6 @@ export function liveReply(text: string): Node[] {
   if (last) last.appendChild(caret);
   else blocks.push(h("p", null, caret));
   return blocks;
-}
-
-/** The number, within its ask, of the take that a working run writes now (frames.ts, askTabs); 0 when it is not known. */
-function nextTakeNo(o: Overlay, run: RunId): number {
-  const f = o.frames().find((x) => x.runs.includes(run));
-  return f?.tabs.find((t) => t.step !== undefined || t.state === "writing")?.no ?? f?.tabs.find((t) => t.busy)?.no ?? 0;
 }
 
 function renderChange(o: Overlay, e: Entry, undoable: boolean): HTMLElement {
@@ -1054,6 +1094,45 @@ function renderChips(o: Overlay): HTMLElement[] {
   ];
 }
 
+/**
+ * The chips of a refine, first in the panel's composer: "Refine · Take 1
+ * v2" with an × that drops it, so the next message asks for new takes
+ * instead; then each option of the take that the person moved, with its
+ * value. The next message sends them with its words.
+ */
+function refineChips(o: Overlay, t: TakeView): HTMLElement[] {
+  const name = `${takeName(t.no)}${t.version > 1 ? ` v${t.version}` : ""}`;
+  const drop = "Ask for new takes instead";
+  return [
+    h(
+      "span",
+      { class: "chip rchip", "data-key": `refine-${t.id}`, "data-refine-chip": t.id, "data-tip": `Refines ${name}` },
+      h("span", null, `Refine · ${name}`),
+      h(
+        "button",
+        {
+          class: "x",
+          type: "button",
+          "aria-label": drop,
+          "data-tip": drop,
+          "data-refine-drop": "",
+          on: { click: () => o.dropRefine() },
+        },
+        svg(ICONS.x),
+      ),
+    ),
+    ...o
+      .movedOptions(t)
+      .map((m) =>
+        h(
+          "span",
+          { class: "chip ochip", "data-key": `opt-${m.option.id}`, "data-moved": m.option.id },
+          h("span", null, `${m.option.label}: ${optionText(m.option, m.value)}`),
+        ),
+      ),
+  ];
+}
+
 /** "take 2 · ask 1" from "Take 2 · ask 1": a name in the middle of a hint. */
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
@@ -1063,11 +1142,14 @@ const shownCount = new WeakMap<Overlay, number>();
 /**
  * The composer, in the panel and in the quick chat: version A
  * "Pill". A round box holds the text, which starts as one line and grows,
- * and icon buttons on the right: Takes, Pin as comment, Stop while a run
- * works, and Send, or Queue while a run works. There is no hint line: the
- * tooltips and the placeholder carry its words. In the panel the chips sit
- * inside the box, above the text. In the quick chat they ride on a tab that
- * docks to the element's frame (quick.ts), and only when there is more than
+ * and the buttons: Takes, Pin as comment, Stop while a run works, and
+ * Send, or Queue while a run works. There is no hint line: the tooltips
+ * and the placeholder carry its words. In the panel the box has three
+ * rows: the chips (the selected elements, the chosen comments and the
+ * refine), the text, and a toolbar with Takes and Pin as comment, which
+ * show a short label, then Stop and Send on the right. In the quick chat
+ * the buttons sit right of the text, and the chips ride on a tab that
+ * docks to the element's frame (quick.ts), only when there is more than
  * one target: two or more elements, or a chosen comment.
  */
 function renderComposer(o: Overlay): HTMLElement {
@@ -1200,16 +1282,43 @@ function renderComposer(o: Overlay): HTMLElement {
         click: () => void o.send(),
       });
 
-  const row = h(
-    "div",
-    { class: "prow" },
-    // The overlay puts its one textarea in this slot, so a render never moves it.
-    h("label", { class: "field", "data-slot": "" }),
-    h("div", { class: "tools" }, takes, pin, stop, send),
-  );
+  // The overlay puts its one textarea in this slot, so a render never moves it.
+  const field = h("label", { class: "field", "data-slot": "" });
   const chips = renderChips(o);
-  const tabbed = o.quick && (o.pins.length > 1 || o.chosen.length > 0);
-  const box = h("div", { class: "pbox" }, !o.quick && chips.length ? h("div", { class: "chips" }, chips) : null, row);
+  if (!o.quick) {
+    // The panel has room: the chips in a row of their own, the text under them, and a toolbar under the text.
+    takes.classList.add("labelled");
+    takes.insertBefore(h("span", { class: "iblabel", "aria-hidden": "true" }, "Takes"), takes.querySelector(".tbadge"));
+    pin.classList.add("labelled");
+    pin.append(h("span", { class: "iblabel", "aria-hidden": "true" }, "Comment"));
+    const top = [...(refines && target ? refineChips(o, refines) : []), ...chips];
+    return h(
+      "div",
+      { class: "composer" },
+      h(
+        "div",
+        { class: "pill" },
+        h(
+          "div",
+          { class: "pbox roomy" },
+          top.length ? h("div", { class: "chips", "data-key": "chips" }, top) : null,
+          h("div", { class: "prow", "data-key": "prow" }, field),
+          h(
+            "div",
+            { class: "ptools", "data-key": "ptools" },
+            takes,
+            pin,
+            h("span", { class: "grow", "data-key": "grow" }),
+            stop,
+            send,
+          ),
+        ),
+      ),
+    );
+  }
+  const row = h("div", { class: "prow" }, field, h("div", { class: "tools" }, takes, pin, stop, send));
+  const tabbed = o.pins.length > 1 || o.chosen.length > 0;
+  const box = h("div", { class: "pbox" }, row);
   return h(
     "div",
     { class: "composer" },
