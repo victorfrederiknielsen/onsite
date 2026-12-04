@@ -32,9 +32,9 @@ export const MAX_QUEUE = 3;
 /** The largest source file the tools read or write, in bytes. */
 export const MAX_FILE = 256 * 1024;
 /** The tool calls a run may make for each take it asks for: a run of n takes makes at most n × this many. */
-export const CALLS_PER_TAKE = 40;
+export const CALLS_PER_TAKE = 200;
 /** The time a run may take for each take it asks for, in milliseconds: a run of n takes ends after n × this. */
-export const TIME_PER_TAKE_MS = 10 * 60 * 1000;
+export const TIME_PER_TAKE_MS = 30 * 60 * 1000;
 /** The longest title of a take's note card, in characters. */
 export const NOTE_TITLE_MAX = 60;
 /** The longest "why" line of a take's note card, in characters. */

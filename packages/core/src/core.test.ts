@@ -202,8 +202,8 @@ describe("a run", () => {
   });
 
   it("gives a run TIME_PER_TAKE_MS for each take, and says the limit in words", () => {
-    expect(TIME_PER_TAKE_MS).toBe(10 * 60 * 1000);
-    expect(duration(3 * TIME_PER_TAKE_MS)).toBe("30 minutes");
+    expect(TIME_PER_TAKE_MS).toBe(30 * 60 * 1000);
+    expect(duration(3 * TIME_PER_TAKE_MS)).toBe("90 minutes");
     expect(duration(60_000)).toBe("1 minute");
     expect(duration(2_000)).toBe("2 seconds");
     expect(duration(50)).toBe("1 second");
