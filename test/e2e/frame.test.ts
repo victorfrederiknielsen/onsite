@@ -154,8 +154,9 @@ describe.skipIf(!chrome)("the frame of an ask (real Chrome, fake agent)", () => 
       steps: [{ tool: "src_edit", input: { path: FILE, old: lead, new: "Queued two." } }],
       reply: "Done.",
     });
-    // The second ask, from the quick chat on the lead paragraph, waits its turn.
-    await page.click("p.lead", { modifiers: ["Alt"] });
+    // The second ask, from the quick chat on the lead paragraph, waits its turn. The first ask's card covers
+    // the paragraph's middle: click its start.
+    await page.click("p.lead", { modifiers: ["Alt"], position: { x: 8, y: 8 } });
     await o("[data-quick] textarea").fill("Shorter lead");
     // The overlay learns that a run works from its state stream: wait for it.
     await expect.poll(() => o("[data-quick] [data-send]").getAttribute("aria-label")).toBe("Queue");

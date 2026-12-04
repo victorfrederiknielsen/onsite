@@ -2,17 +2,19 @@
 // one place for a take's controls: Original, the takes as tabs, the
 // versions, Skip and Keep in its header; the agent's note card (a title, a
 // muted why line and a few points), the take's options and a line to
-// refine the take in its body. A moved option asks Onsite to rewrite that
-// value in the take's file; the page updates by HMR. The card sets nothing
-// on the app's elements. Every text of the agent goes in as text, never as
-// HTML.
+// refine the take in its body. Until the ask has a take, the card shows
+// what goes on instead: the ask's title, the run's time and Stop in its
+// header; the person's message, the agent's step and the planned takes in
+// its body. A moved option asks Onsite to rewrite that value in the take's
+// file; the page updates by HMR. The card sets nothing on the app's
+// elements. Every text of the agent goes in as text, never as HTML.
 
 import type { OptionValue, OptionView, RunId, TakeId, TakeView } from "@onsite/core";
 import type { Box, Viewport } from "./dock.ts";
 import { altKey, h, morphChildren, svg } from "./dom.ts";
 import { chosenTab, type FrameAsk, isReady, type TakeTab } from "./frames.ts";
 import { ICONS } from "./icons.ts";
-import { fileNames, keepTip, skipTip, tagTip, takeName } from "./words.ts";
+import { clock, fileNames, keepTip, queuedTag, skipTip, tagTip, takeName } from "./words.ts";
 
 /** The card's width, in pixels. */
 export const CARD_W = 320;
@@ -98,6 +100,14 @@ export interface CardView {
   ready: boolean;
   /** A take was ready once: also after the person skipped the only ready take, Original stays pressed. */
   begun: boolean;
+  /**
+   * No take of the ask was ready yet, and a run of the ask works or waits.
+   * The card shows what goes on, not the take's controls: the title, the
+   * time and Stop, the message, the step and the planned takes.
+   */
+  working: boolean;
+  /** How long the run that works has taken, such as "0:42"; else the place of the run that waits, such as "Queued · next"; else "". */
+  time: string;
   /** The take that the ask shows, once it is ready: what Keep, Skip and Enter act on. */
   act: TakeView | undefined;
   /** The take whose note the body shows. While the ask shows the original, its options are off. */
@@ -144,6 +154,10 @@ export interface CardActions {
   setFold(fold: boolean): void;
   /** Opens or closes the list of versions. */
   toggleVersions(open?: boolean): void;
+  /** Stops a run that works. The takes keep what the agent wrote. */
+  stop(run: RunId): void;
+  /** Cancels a run that waits in the queue. */
+  cancel(run: RunId): void;
 }
 
 /**
@@ -163,12 +177,21 @@ export function cardView(
     fold: boolean;
     list: boolean;
     controls?: boolean;
+    now?: number;
   },
 ): CardView {
   const tab = chosenTab(f, o.picked);
   const original = !f.shown;
   const ready = f.tabs.some((t) => t.state === "ready");
   const begun = ready || f.tabs.some((t) => t.why === "skipped");
+  const since = Date.parse(f.since);
+  const time = f.running
+    ? Number.isFinite(since)
+      ? clock((o.now ?? Date.now()) - since)
+      : ""
+    : f.queued
+      ? queuedTag(f.queued - 1)
+      : "";
   const shown = f.takes.find((t) => t.id === f.shown);
   const act = shown && isReady(shown, o.running) ? shown : undefined;
   const chosen = tab?.state === "ready" ? tab.take : undefined;
@@ -181,6 +204,8 @@ export function cardView(
     original,
     ready,
     begun,
+    working: !begun && Boolean(f.running || f.queued),
+    time,
     act,
     note,
     version,
@@ -220,17 +245,21 @@ const originalKey = () => (altKey() === "⌥" ? "⌥O" : "Alt+O");
  * ask has one take), the version with a list of the take's versions, and
  * Skip and Keep as icons. The body holds the take's title, which folds the
  * description and the points away, the options, and a line to refine the
- * take. While a run works, the body shows its step in one line. The card
- * keeps its element while the ask stays: a state update only changes
- * what differs, so a slider that the person drags and the words in the
- * refine line survive it.
+ * take. While a run works, the body shows its step in one line. Until
+ * the ask has a take (CardView.working), the header holds the title, the
+ * time and Stop, and the body holds the message, the step and the planned
+ * takes. The card keeps its element while the ask stays: a state update
+ * only changes what differs, so a slider that the person drags and the
+ * words in the refine line survive it.
  */
 export function renderCard(ask: RunId, act: CardActions): DrawnCard {
   let view: CardView | null = null;
   let body: NoteBody | null = null;
   const head = h("div", { class: "tch", role: "toolbar" });
   const list = h("div", { class: "tvlist", role: "listbox", "aria-label": "Versions", hidden: true });
+  const message = h("p", { class: "twmsg", "data-card-message": "", hidden: true });
   const step = h("div", { class: "tstep", role: "status", hidden: true });
+  const plans = h("ul", { class: "tplans", "aria-label": "Planned takes", "data-card-plans": "", hidden: true });
   const main = h("div", { class: "tcb" });
   const chips = h("div", { class: "tchips", "data-card-chips": "" });
   chips.hidden = true;
@@ -268,7 +297,9 @@ export function renderCard(ask: RunId, act: CardActions): DrawnCard {
     { class: "tcard", role: "dialog", tabindex: -1, "data-tcard": ask },
     head,
     list,
+    message,
     step,
+    plans,
     main,
     foot,
   );
@@ -289,15 +320,29 @@ export function renderCard(ask: RunId, act: CardActions): DrawnCard {
     el.toggleAttribute("aria-busy", v.busy);
     if (v.version) el.dataset.take = v.version.id;
     else delete el.dataset.take;
-    morphChildren(head, v.controls ? cardControls(v, act) : []);
+    el.classList.toggle("working", v.working);
+    morphChildren(head, v.controls ? (v.working ? [cardTitle(f), ...workControls(v, act)] : cardControls(v, act)) : []);
     head.hidden = !v.controls;
     const listed = v.controls && v.list && v.versions.length > 1;
     morphChildren(list, listed ? versionItems(v, act) : []);
     list.hidden = !listed;
-    step.replaceChildren(
-      ...(f.running ? [h("span", { class: "spin", "aria-hidden": "true" }), h("span", null, f.step)] : []),
+    // The person's message, while no take is ready: two lines at most, the whole message in the tooltip.
+    const said = v.working ? f.message : "";
+    if (message.textContent !== said) message.textContent = said;
+    if (said) message.title = said;
+    else message.removeAttribute("title");
+    message.hidden = !said;
+    // Morphed, not built again: the spinner keeps turning while the step and the time change.
+    morphChildren(
+      step,
+      f.running
+        ? [h("span", { class: "spin", "aria-hidden": "true" }), h("span", { class: "ttext" }, stepNodes(f.step))]
+        : [],
     );
     step.hidden = !f.running;
+    const planned = v.working && f.tabs.some((t) => t.label);
+    morphChildren(plans, planned ? planRows(f) : []);
+    plans.hidden = !planned;
     // The body: built again only when its take or its content changes.
     const t = v.note;
     if (!t) {
@@ -526,10 +571,114 @@ export function cardControls(v: CardView, act: CardActions): Node[] {
         )
       : null,
     version,
+    // While a run of the ask works, such as one that writes take 2, Stop sits next to Skip and Keep, before
+    // the divider: the divider, Skip and Keep keep their place when the run ends and Stop goes.
+    f.running ? stopButton(f, act) : null,
     h("span", { class: "tsep", "aria-hidden": "true", "data-key": "sep" }),
     icon("skip"),
     icon("keep"),
   ].filter((x): x is HTMLElement => x !== null);
+}
+
+/** The ask's title in the header of a card that has no take yet. Untrusted text, as text. */
+function cardTitle(f: FrameAsk): HTMLElement {
+  return h("span", { class: "twtitle", title: f.title, "data-key": "title" }, f.title);
+}
+
+/** Stop as an icon: a filled square. It stops the run of the ask that works. */
+function stopButton(f: FrameAsk, act: CardActions): HTMLElement {
+  return h(
+    "button",
+    {
+      class: "tib tstop",
+      type: "button",
+      "aria-label": "Stop this run",
+      title: "Stop",
+      "data-key": "stop",
+      "data-fkey": `stop:${f.ask}`,
+      "data-card-stop": "",
+      on: { click: () => f.running && act.stop(f.running) },
+    },
+    svg(ICONS.stop),
+  );
+}
+
+/**
+ * What goes on while the ask has no take yet: the time of the run that
+ * works and Stop, or the place of the run that waits and Cancel. The
+ * card's header holds them after the ask's title; in the side-by-side
+ * page, the chat's header does (deck.ts).
+ */
+export function workControls(v: CardView, act: CardActions): Node[] {
+  const f = v.f;
+  const time = h("span", { class: "twtime", "data-key": "time", "data-card-time": "" }, v.time);
+  if (f.running) return [time, stopButton(f, act)];
+  if (!f.queuedRun) return [time];
+  const run = f.queuedRun;
+  return [
+    time,
+    h(
+      "button",
+      {
+        class: "btn ghost tcancel",
+        type: "button",
+        "aria-label": `Cancel ${f.title}. It has not started.`,
+        title: "Cancel: it has not started",
+        "data-key": "cancel",
+        "data-fkey": `cancel:${f.ask}`,
+        "data-card-cancel": "",
+        on: { click: () => act.cancel(run) },
+      },
+      "Cancel",
+    ),
+  ];
+}
+
+/** A file name in a step, such as "ActionBar.tsx" or "CLAUDE.md". */
+const FILE_NAME = /[\w@-]+(?:\.[\w-]+)*\.[A-Za-z]\w{0,5}\b/g;
+
+/** A step as the card shows it: text in the UI font, each file name in the mono font. Never HTML. */
+export function stepNodes(step: string): Array<Node | string> {
+  const out: Array<Node | string> = [];
+  let at = 0;
+  for (const m of step.matchAll(FILE_NAME)) {
+    if (m.index > at) out.push(step.slice(at, m.index));
+    out.push(h("span", { class: "mono" }, m[0]));
+    at = m.index + m[0].length;
+  }
+  if (at < step.length) out.push(step.slice(at));
+  return out;
+}
+
+/** The state of a planned take, in the words of its tab's tooltip (tagTip). */
+function planState(t: TakeTab): string {
+  if (t.state === "wait") return "Waits its turn";
+  if (t.state === "writing") return "Being written";
+  if (t.state === "ready") return "Ready";
+  const why = t.why ?? "stopped";
+  return why.charAt(0).toUpperCase() + why.slice(1);
+}
+
+/**
+ * The takes that the agent plans, from the "Take N: …" lines of its reply:
+ * one row each with the number, the concept and the state. The take being
+ * written has a spinner.
+ */
+function planRows(f: FrameAsk): Node[] {
+  return f.tabs.map((t) =>
+    h(
+      "li",
+      { class: `tplan ${t.state}`, "data-key": `plan-${t.no}`, "data-plan": String(t.no) },
+      h("span", { class: "tpno" }, String(t.no)),
+      h("span", { class: "tpname", title: t.label ?? null }, t.label ?? ""),
+      h(
+        "span",
+        { class: "tpstate" },
+        t.state === "writing" ? h("span", { class: "spin", "aria-hidden": "true" }) : null,
+        planState(t),
+      ),
+    ),
+  );
 }
 
 /**

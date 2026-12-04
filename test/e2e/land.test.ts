@@ -1,10 +1,12 @@
 // Takes as they land in a real Chrome, with the fake agent: a run
 // of three takes pauses between its steps (FakeAgent gates). At each stage
 // the test measures the frame's label and every control in the card's
-// header with getBoundingClientRect: the label and the place of each
-// control never change, and the step shows in the card while the run
-// works. While take 2 is written, take 1 shows and is skipped; then ✓
-// keeps take 2 and stops the run.
+// header with getBoundingClientRect. Until take 1 is ready, the card says
+// what goes on: the title, the time and Stop, the step and the planned
+// takes. From then on, the label and the place of each take control never
+// change, and the step shows in the card while the run works. While take
+// 2 is written, take 1 shows and is skipped; then ✓ keeps take 2 and
+// stops the run.
 //
 // ONSITE_E2E_SHOTS=<folder> saves a screenshot of each stage and the
 // measures there; ONSITE_E2E_SCHEME=dark takes them on a dark page.
@@ -65,9 +67,9 @@ interface Layout {
   label: Rect;
   /** The card. */
   card: Rect;
-  /** Every control of the card's header: Original, the tabs, the space, the divider, ✕ and ✓. */
-  row: Rect[];
-  /** Each tab's state class, and whether it is pressed. */
+  /** Every control of the card's header by its key: Original, the tabs, the space, Stop, the divider, ✕ and ✓; or the title, the time and Stop. */
+  row: Record<string, Rect>;
+  /** Each tab's state class, and whether it is pressed; then each planned take's state, such as "plan:writing". */
   tags: string[];
   /** The step line, while it shows. */
   status: string;
@@ -85,11 +87,18 @@ const measure = (host: string): Layout => {
   return {
     label: r(root.querySelector(".flabel")!),
     card: r(card),
-    row: [...card.querySelectorAll(".tch > *, .ttabs > *")].map(r),
-    tags: [...card.querySelectorAll<HTMLElement>("[data-take-tab]")].map(
-      (t) =>
-        `${["wait", "writing", "ready", "gone"].find((c) => t.classList.contains(c))}${t.getAttribute("aria-pressed") === "true" ? "*" : ""}`,
+    row: Object.fromEntries(
+      [...card.querySelectorAll(".tch > *, .ttabs > *")].map((el) => [el.getAttribute("data-key") ?? "", r(el)]),
     ),
+    tags: [
+      ...[...card.querySelectorAll<HTMLElement>("[data-take-tab]")].map(
+        (t) =>
+          `${["wait", "writing", "ready", "gone"].find((c) => t.classList.contains(c))}${t.getAttribute("aria-pressed") === "true" ? "*" : ""}`,
+      ),
+      ...[...card.querySelectorAll<HTMLElement>("[data-card-plans]:not([hidden]) [data-plan]")].map(
+        (p) => `plan:${["wait", "writing", "ready", "gone"].find((c) => p.classList.contains(c))}`,
+      ),
+    ],
     status: step.hidden ? "" : (step.textContent ?? ""),
   };
 };
@@ -138,7 +147,10 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     return l;
   }
 
-  /** The label, the card's place and width, and every control of its header stay. */
+  /**
+   * The label, the card's place and width, and every control of its header stay. A control that only
+   * one of the two has, such as Stop after the run ends, does not count: the others keep their place.
+   */
   function same(a: Layout, b: Layout) {
     // The label keeps its corner; it loses its spinner when the run ends.
     expect(b.label.slice(0, 2)).toEqual(a.label.slice(0, 2));
@@ -146,7 +158,14 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     // width changes, as a take changes its text: each control keeps its place in the header.
     expect(b.card[1]).toBe(a.card[1]);
     expect(b.card[2]).toBe(a.card[2]);
-    const inCard = (l: Layout) => l.row.map(([x, y, w, h]) => [Math.round((x - l.card[0]) * 10) / 10, y, w, h]);
+    // The space between the tabs and the right side grows when Stop goes.
+    const both = Object.keys(a.row).filter((k) => k in b.row && k !== "grow");
+    expect(both.length).toBeGreaterThan(0);
+    const inCard = (l: Layout) =>
+      both.map((k) => {
+        const [x, y, w, h] = l.row[k]!;
+        return [k, Math.round((x - l.card[0]) * 10) / 10, y, w, h];
+      });
     expect(inCard(b)).toEqual(inCard(a));
   }
 
@@ -205,54 +224,71 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
         "<h1>New customer, with a hint</h1>",
       ]),
     );
-    const first = await stage("1-read", ["writing", "wait", "wait"], "h1");
-    // The step shows in the card; the header holds Original, three tabs, the space, a divider, ✕ and ✓.
+    const working = ["plan:writing", "plan:wait", "plan:wait"];
+    const first = await stage("1-read", working, "h1");
+    // No take is ready: the card says what goes on. The header holds the ask's title, the run's time and Stop;
+    // the body holds the message, the step and the planned takes.
+    expect(Object.keys(first.row)).toEqual(["title", "time", "stop"]);
     expect(first.status).toBe("Reading Customers.tsx");
-    expect(first.row).toHaveLength(9);
+    expect(await o(".tcard [data-card-message]").textContent()).toBe("Three headings");
+    expect(await o(".tcard [data-plan='2']").textContent()).toContain("Friendly");
     expect(await o(".flabel").getAttribute("data-state")).toBe("working");
-    expect(await tag(1).getAttribute("aria-label")).toContain("Reading Customers.tsx");
-    expect(await o(".tcard [data-original]").getAttribute("aria-disabled")).toBe("true");
-    expect(await o("[data-card-keep]").getAttribute("aria-disabled")).toBe("true");
+    expect(await o(".tcard [data-original]").count()).toBe(0);
+    expect(await o(".tcard [data-card-keep]").count()).toBe(0);
 
     app.agent.open(g("read"));
     await atGate(app.agent, g("write-1"));
-    // Take 1 shows from its first write; it is not ready yet, so ✓ and [O] stay off.
+    // Take 1 shows from its first write; it is not ready yet, so the card still says what goes on.
     await heading("Add customer");
-    same(first, await stage("2-write-1", ["writing*", "wait", "wait"], "h1"));
-    expect(await o("[data-card-keep]").getAttribute("aria-disabled")).toBe("true");
+    same(first, await stage("2-write-1", working, "h1"));
+    expect(await o(".tcard [data-card-keep]").count()).toBe(0);
 
     app.agent.open(g("write-1"));
     await atGate(app.agent, g("ready-1"));
-    // Take 1 is ready: its note shows under the header, and the header stays where it was.
+    // Take 1 is ready: the header holds Original, three tabs, the space, Stop, a divider, ✕ and ✓, and the
+    // take's note shows under it. From here on, the header stays where it is.
     const ready1 = await stage("3-ready-1", ["ready*", "writing", "wait"], "h1");
-    same(first, ready1);
+    expect(Object.keys(ready1.row)).toEqual([
+      "orig",
+      "tabs",
+      "tab-1",
+      "tab-2",
+      "tab-3",
+      "grow",
+      "stop",
+      "sep",
+      "skip",
+      "keep",
+    ]);
+    expect(ready1.label.slice(0, 2)).toEqual(first.label.slice(0, 2));
+    expect(await tag(1).getAttribute("aria-label")).toBe("Take 1 · Short");
     expect(await o(".tcard .ttitle h3").textContent()).toBe("Heading 1");
     expect(await o("[data-card-keep]").getAttribute("title")).toBe("Keep take 1 and stop the rest");
 
     app.agent.open(g("ready-1"));
     await atGate(app.agent, g("write-2"));
     // Take 2 is written. The page stays on take 1. Look at the original, then take 1 again, then skip take 1.
-    same(first, await stage("4-write-2", ["ready*", "writing", "wait"], "h1"));
+    same(ready1, await stage("4-write-2", ["ready*", "writing", "wait"], "h1"));
     await o(".tcard [data-original]").click();
     await heading("New customer");
-    same(first, await stage("5-original", ["ready", "writing", "wait"], "h1"));
+    same(ready1, await stage("5-original", ["ready", "writing", "wait"], "h1"));
     await tag(1).click();
     await heading("Add customer");
     await o("[data-card-skip]").click();
     // The run goes on; take 1 keeps its place, struck through; no other take is ready, so the original shows.
     await heading("New customer");
     const skipped = await stage("6-skipped-1", ["gone", "writing", "wait"], "h1");
-    same(first, skipped);
+    same(ready1, skipped);
     expect((await state()).running.length).not.toBe(0);
     // Original stays pressed: the page shows the code on disk.
     expect(await o(".tcard [data-original]").getAttribute("aria-pressed")).toBe("true");
 
     app.agent.open(g("write-2"));
     await atGate(app.agent, g("ready-2"));
-    same(first, await stage("7-ready-2", ["gone", "ready", "writing"], "h1"));
+    same(ready1, await stage("7-ready-2", ["gone", "ready", "writing"], "h1"));
     await tag(2).click();
     await heading("Add a customer");
-    same(first, await stage("8-show-2", ["gone", "ready*", "writing"], "h1"));
+    same(ready1, await stage("8-show-2", ["gone", "ready*", "writing"], "h1"));
 
     // ✓ keeps take 2 and stops the run before take 3.
     await o("[data-card-keep]").click();
@@ -286,20 +322,23 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     // The dock opens the chat on the selected ask; the card stays where it is.
     await o("[data-dock]").click();
     await o("[data-panel]").waitFor();
-    const first = await stage("1-read", ["writing", "wait", "wait"], "p.lead");
+    const working = ["plan:writing", "plan:wait", "plan:wait"];
+    const first = await stage("1-read", working, "p.lead");
     expect(first.status).toBe("Reading Customers.tsx");
     app.agent.open(g("read"));
     await atGate(app.agent, g("write-1"));
-    same(first, await stage("2-write-1", ["writing*", "wait", "wait"], "p.lead"));
+    same(first, await stage("2-write-1", working, "p.lead"));
     app.agent.open(g("write-1"));
     await atGate(app.agent, g("ready-1"));
-    same(first, await stage("3-ready-1", ["ready*", "writing", "wait"], "p.lead"));
+    const ready1 = await stage("3-ready-1", ["ready*", "writing", "wait"], "p.lead");
+    expect(ready1.label.slice(0, 2)).toEqual(first.label.slice(0, 2));
     for (const x of ["ready-1", "write-2", "ready-2"]) app.agent.open(g(x));
     await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
     const done = await stage("4-done", ["ready*", "ready", "ready"], "p.lead");
-    same(first, done);
-    // The run ended: the step goes, and the label is the filled pill.
+    same(ready1, done);
+    // The run ended: the step and Stop go, and the label is the filled pill.
     expect(done.status).toBe("");
+    expect("stop" in done.row).toBe(false);
     expect(await o(".flabel").getAttribute("data-state")).toBe("ready");
     await page.close();
   });

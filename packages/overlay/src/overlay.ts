@@ -542,6 +542,8 @@ export class Overlay {
       keep: (t) => void this.keep(t),
       skip: (t) => void this.skip(t),
       toggleOriginal: (ask) => this.toggleOriginal(ask),
+      stop: (run) => void this.stop(run),
+      cancel: (run) => void this.cancel(run),
       again: (t) => void this.again(t),
       closeCard: () => this.closeCard(),
       setOption: (take, option, value) => this.setOption(take, option, value),
@@ -3226,12 +3228,23 @@ export class Overlay {
   }
 
   /**
+   * The time of the selected ask's run while no take of the ask is ready:
+   * its card and its chat's header show that time then (card.ts, working).
+   */
+  private workTime(): string {
+    const f = this.askId ? this.frames().find((x) => x.ask === this.askId) : undefined;
+    const v = f ? this.cardView(f) : undefined;
+    return v?.working ? v.time : "";
+  }
+
+  /**
    * Draws again when what a working run does now reads differently, such
-   * as a new size, or "Waiting for Claude" with its time. While a run
-   * works, it checks each second, so that time counts up.
+   * as a new size, "Waiting for Claude" with its time, or the time of the
+   * selected ask's run while it has no take. While a run works, it checks
+   * each second, so those times count up.
    */
   private checkNow(draw = true) {
-    const key = this.nowLines();
+    const key = `${this.nowLines()}\n${this.workTime()}`;
     if (key !== this.nowKey) {
       this.nowKey = key;
       if (draw) this.render();

@@ -76,6 +76,10 @@ export interface FrameAsk {
   selected: string[];
   /** The current step while a run works, such as "Reading ProjectCard.tsx"; "" when none works. */
   step: string;
+  /** When the person asked for the run that works (ISO 8601), or "" when none works. */
+  since: string;
+  /** The person's message of the run that works, else of the run that waits; "" when neither. Untrusted text. */
+  message: string;
   /** The seq of the ask's newest event. */
   seq: number;
 }
@@ -134,6 +138,7 @@ export function frameAsks(
     const selected = [...new Set(persons.flatMap((e) => (e.selection ?? []).map((s) => s.src).filter(Boolean)))];
     const tabs = askTabs(a, t, picks, now);
     const runEntry = persons.find((e) => e.id === running);
+    const queuedEntry = persons.find((e) => e.id === queuedRun);
     const live = t.live?.find((l) => l.run === running);
     out.push({
       ask: a.id,
@@ -148,6 +153,8 @@ export function frameAsks(
       shown: a.shown && takes.some((x) => x.id === a.shown) ? a.shown : "",
       selected,
       step: running ? stepTag(runEntry?.steps, tabs.length > 1, live, now) : "",
+      since: running ? (runEntry?.at ?? "") : "",
+      message: (runEntry ?? queuedEntry)?.text ?? "",
       seq: a.seq,
     });
   }

@@ -159,7 +159,7 @@ describe("the card of a take's note", () => {
     expect(card()!.querySelector(".text")?.textContent).toBe(
       "A bar fills as the budget is used, so the amount left shows at a glance.",
     );
-    expect(card()!.querySelector("ul")).toBeNull();
+    expect(card()!.querySelector(".tnote ul")).toBeNull();
   });
 
   it("shows no note for a take with no note, and its controls still work", async () => {

@@ -703,11 +703,35 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .tvtitle { font: 600 13px/18px ${SANS}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tvmade { font-size: 12px; line-height: 16px; color: var(--os-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tvitem svg { margin-top: 3px; color: var(--os-mark); }
-/* The agent's step while a run of the ask works: one line. */
-.tstep { display: flex; align-items: center; gap: 7px; padding: 8px 14px 0; color: var(--os-mark); font: 500 12px/16px ${MONO}; min-width: 0; }
+/* The agent's step while a run of the ask works: one line in the UI font, a file name in the mono font. */
+.tstep { display: flex; align-items: center; gap: 7px; padding: 8px 14px 0; color: var(--os-mark); font: 500 12.5px/17px ${SANS}; min-width: 0; }
 .tstep[hidden] { display: none; }
 .tstep > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tstep .mono { font: 500 12px/17px ${MONO}; }
 .tstep .spin { width: 10px; height: 10px; border-width: 1.5px; flex: 0 0 auto; }
+/* A card with no take yet: the ask's title, the run's time and Stop in the header; the message, the step and
+   the planned takes in the body. */
+.tcard.working { padding-bottom: 12px; }
+.tcard .twtitle { flex: 1 1 auto; min-width: 0; padding-left: 6px; font: 600 13.5px/18px ${SANS}; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.twtime { flex: 0 0 auto; padding: 0 2px; color: var(--os-muted); font: 500 12.5px/18px ${SANS}; font-variant-numeric: tabular-nums;
+  white-space: nowrap; }
+.tib.tstop { color: var(--os-ink); }
+.tcancel { flex: 0 0 auto; min-height: 26px; padding: 0 8px; font-size: 12px; }
+.tcard .twmsg { display: -webkit-box; margin: 0; padding: 10px 14px 0; overflow: hidden; color: var(--os-muted); font-size: 13px;
+  line-height: 18px; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tcard .twmsg[hidden] { display: none; }
+.tcard .tplans { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 0; padding: 0 14px; list-style: none; }
+.tcard .tplans[hidden] { display: none; }
+.tcard .tplan { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px; margin: 0;
+  font-size: 13px; line-height: 18px; }
+.tplan .tpno { border-radius: 5px; background: var(--os-seg); color: var(--os-muted); font: 600 11.5px/18px ${SANS}; text-align: center; }
+.tplan .tpname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tplan .tpstate { display: inline-flex; align-items: center; gap: 5px; color: var(--os-muted); font-size: 12px; white-space: nowrap; }
+.tplan .tpstate .spin { width: 9px; height: 9px; border-width: 1.5px; }
+.tplan.writing .tpno, .tplan.writing .tpstate { color: var(--os-mark); }
+.tplan.wait .tpname { color: var(--os-muted); }
+.tplan.gone .tpname { color: var(--os-muted); text-decoration: line-through; }
 .tcard .tcb { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px 14px 12px; }
 .tcard .tcb[hidden] { display: none; }
 /* The title folds the description and the points away. */
