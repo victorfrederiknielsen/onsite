@@ -55,7 +55,18 @@ import {
   type Viewport,
 } from "./dock.ts";
 import { altKey, ENTRANCE, frame, h, isTyping, morphChildren, reducedMotion, setMotion, sleep } from "./dom.ts";
-import { addMarks, askOf, asksOf, chosenTab, type FrameAsk, frameAsks, isReady, showingOf, takeOf } from "./frames.ts";
+import {
+  addMarks,
+  askOf,
+  asksOf,
+  chosenTab,
+  type FrameAsk,
+  frameAsks,
+  isReady,
+  showingOf,
+  stepTag,
+  takeOf,
+} from "./frames.ts";
 import {
   findMarked,
   foundAgain,
@@ -81,6 +92,7 @@ import { type QuickSpot, quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
 import { settle } from "./settle.ts";
 import { held, lower } from "./space.ts";
+import { SteadySteps, type StepNow } from "./steady.ts";
 import { css, MOTION, reducedCss } from "./styles.ts";
 import { barKey, type TakeActions, type TakeBarView, takeBarView } from "./takebar.ts";
 import { type Moved, type OptionsBlock, optionsBlock, optionsKey, refineText, type TakeMsgActions } from "./takemsg.ts";
@@ -91,6 +103,7 @@ import { watchWheel } from "./wheel.ts";
 import {
   changeLine,
   coverNote,
+  isQuiet,
   liveStepText,
   plural,
   queuedTag,
@@ -450,6 +463,11 @@ export class Overlay {
   /** What the working runs do now, as the step lines say it: they draw again when it changes. */
   private nowKey = "";
   private nowTimer = 0;
+  /** The step words of each working run, held steady (steady.ts): the chat's line and the frame's label read them. */
+  private readonly steady = new SteadySteps();
+  private stepWords: ReadonlyMap<RunId, string> = new Map();
+  /** Draws again when a held step phrase may give way to newer words. */
+  private holdTimer = 0;
   private wasOpen = false;
   /** The panel's view at the last render: "" when the panel was closed. */
   private viewWas: Tab | "" = "";
@@ -1603,7 +1621,47 @@ export class Overlay {
 
   /** The asks that show a frame now. The page layer draws none while the Alt view is on. */
   frames(): FrameAsk[] {
-    return frameAsks(this.thread, this.linePick);
+    return frameAsks(this.thread, this.linePick, Date.now(), this.stepWords);
+  }
+
+  /** The words of a working run's one step line, held steady; "" when the run does not work. */
+  stepNow(run: RunId): string {
+    return this.stepWords.get(run) ?? "";
+  }
+
+  /**
+   * Takes the step words of the working runs from the state now, held
+   * steady (steady.ts), and sets a timer to draw again when a held phrase
+   * may give way. The newest words win when it fires.
+   */
+  private holdSteps() {
+    const now = Date.now();
+    const runs: StepNow[] = [];
+    for (const f of frameAsks(this.thread, this.linePick, now)) {
+      if (!f.running) continue;
+      const many = f.tabs.length > 1;
+      const steps = this.thread.entries.find((e) => e.id === f.running && e.who === "person")?.steps;
+      const live = this.thread.live?.find((l) => l.run === f.running);
+      runs.push({
+        run: f.running,
+        live: liveStepText(live, many, now),
+        // "Waiting for Claude" and its time do not stay once data comes.
+        lasts: !isQuiet(live, now),
+        logged: stepTag(steps, many, undefined, now),
+      });
+    }
+    this.stepWords = this.steady.update(runs, now);
+    clearTimeout(this.holdTimer);
+    this.holdTimer = 0;
+    const due = this.steady.due();
+    if (due)
+      this.holdTimer = window.setTimeout(
+        () => {
+          this.holdTimer = 0;
+          this.render();
+        },
+        Math.max(0, due - now),
+      );
   }
 
   /** The ask of a run, by the state's asks. */
@@ -3145,6 +3203,7 @@ export class Overlay {
   render() {
     // The refine chip that the person dropped comes back once its take no longer shows.
     if (this.refineDropped && !showingOf(this.thread).includes(this.refineDropped)) this.refineDropped = "";
+    this.holdSteps();
     const reduced = reducedMotion();
     const media = reduced ? "all" : "not all";
     // Docked, the panel's host in the studio takes the same scheme and motion.
@@ -3465,6 +3524,7 @@ export class Overlay {
     clearTimeout(this.snapTimer);
     clearTimeout(this.frameTimer);
     clearTimeout(this.listTimer);
+    clearTimeout(this.holdTimer);
     clearTimeout(this.nowTimer);
     this.stopGlide();
     this.unmountDeck();

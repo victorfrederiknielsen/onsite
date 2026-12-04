@@ -120,12 +120,15 @@ export function asksOf(t: ThreadState): ThreadState["asks"] {
 
 /**
  * The asks that show a frame, oldest first: an ask with a run that works
- * or waits in the queue, or with an open take.
+ * or waits in the queue, or with an open take. `held` gives the step words
+ * of a working run that the overlay holds steady (steady.ts): the label and
+ * the tab read them in place of the run's step now.
  */
 export function frameAsks(
   t: ThreadState,
   picks: ReadonlyMap<TakeId, TakeId> = new Map(),
   now = Date.now(),
+  held: ReadonlyMap<RunId, string> = new Map(),
 ): FrameAsk[] {
   const out: FrameAsk[] = [];
   for (const a of asksOf(t)) {
@@ -138,7 +141,7 @@ export function frameAsks(
     if (!running && !queued && takes.length === 0) continue;
     const persons = a.runs.flatMap((r) => t.entries.filter((e) => e.id === r && e.who === "person"));
     const selected = [...new Set(persons.flatMap((e) => (e.selection ?? []).map((s) => s.src).filter(Boolean)))];
-    const tabs = askTabs(a, t, picks, now);
+    const tabs = askTabs(a, t, picks, now, held);
     const runEntry = persons.find((e) => e.id === running);
     const queuedEntry = persons.find((e) => e.id === queuedRun);
     const live = t.live?.find((l) => l.run === running);
@@ -154,7 +157,7 @@ export function frameAsks(
       tabs,
       shown: a.shown && takes.some((x) => x.id === a.shown) ? a.shown : "",
       selected,
-      step: running ? stepTag(runEntry?.steps, tabs.length > 1, live, now) : "",
+      step: running ? (held.get(running) ?? stepTag(runEntry?.steps, tabs.length > 1, live, now)) : "",
       since: running ? (runEntry?.at ?? "") : "",
       message: (runEntry ?? queuedEntry)?.text ?? "",
       seq: a.seq,
@@ -196,6 +199,7 @@ export function askTabs(
   t: ThreadState,
   picks: ReadonlyMap<TakeId, TakeId> = new Map(),
   now = Date.now(),
+  held: ReadonlyMap<RunId, string> = new Map(),
 ): TakeTab[] {
   const all = t.takes.filter((x) => a.runs.includes(x.of));
   const mine = (x: TakeView) => all.includes(x);
@@ -255,7 +259,8 @@ export function askTabs(
       if (at.state === "wait") at.state = "writing";
       // A write into another take, such as the last write of the take just noted, is not this tab's step.
       const into = streams ?? e?.steps?.at(-1)?.take;
-      if (into === undefined || into === at.no) at.step = stepTag(e?.steps, tabs.length > 1, live, now);
+      if (into === undefined || into === at.no)
+        at.step = held.get(running) ?? stepTag(e?.steps, tabs.length > 1, live, now);
     }
   }
   return tabs;

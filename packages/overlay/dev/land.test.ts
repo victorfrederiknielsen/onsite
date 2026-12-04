@@ -132,7 +132,8 @@ describe("takes as they land", () => {
     expect(msg(2)!.querySelector(".spin")).toBeNull();
     expect(msg(2)!.classList.contains("wait")).toBe(true);
     expect($$("[data-panel] .spin")).toHaveLength(1);
-    expect($("[data-now]")?.textContent).toMatch(/ProjectCard\.tsx$/);
+    // The line says "Working…" for its first while, then the logged read (steady.ts).
+    await until(() => /ProjectCard\.tsx$/.test($("[data-now]")?.textContent ?? ""));
     // The label is the white working pill with a spinner and the ask's title.
     const label = $("[data-flabel]")!;
     expect(label.dataset.state).toBe("working");
@@ -314,10 +315,16 @@ describe("what the run does now", () => {
     // The planned take and the label say it too.
     expect(plans()[0]).toBe("1 a budget bar Being written");
     expect(label().getAttribute("aria-label")).toBe(`ProjectCard, working: ${line}. Open its chat.`);
-    // The write lands: the step line says the logged write.
+    // The write lands, and no live step follows: the line keeps the live words until the run ends. It never
+    // falls back to the logged write.
     fake.release("writing-1");
-    await until(() => step() !== line);
-    expect(step()).toContain("ProjectCard.tsx");
+    const seen = new Set<string>();
+    await until(() => {
+      seen.add(step());
+      return o!.thread.running.length === 0;
+    });
+    expect([...seen].filter((s) => s !== "" && s !== line)).toEqual([]);
+    expect(now()).toBeNull();
   });
 
   it("says that the run waits for Claude when no data came for 30 s, with the time growing, and shows thinking", async () => {
@@ -336,10 +343,15 @@ describe("what the run does now", () => {
     // Data comes: the model thinks.
     hot.emit("onsite:text", { run, text: "", step: { type: "thinking" }, dataAt: new Date().toISOString() });
     await until(() => step() === "Thinking…");
-    // Under 30 s with no step: the last logged step again.
+    // Under 30 s with no step: the last live words stay, not the logged step.
     hot.emit("onsite:text", { run, text: "", dataAt: new Date(Date.now() - 20_000).toISOString() });
-    await until(() => step() !== "Thinking…");
-    expect(step()).toContain("ProjectCard.tsx");
+    await sleep(700);
+    expect(step()).toBe("Thinking…");
+    // Quiet again, then data with no step: the time goes, and the last live words come back.
+    hot.emit("onsite:text", { run, text: "", dataAt: new Date(Date.now() - 45_000).toISOString() });
+    await until(() => waiting(step()), 2000);
+    hot.emit("onsite:text", { run, text: "", dataAt: new Date().toISOString() });
+    await until(() => step() === "Thinking…", 2000);
     fake.release("after-read");
   });
 });

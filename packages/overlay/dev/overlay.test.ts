@@ -202,6 +202,81 @@ describe("the overlay", () => {
     expect($(".caret")).toBeNull();
   });
 
+  it("keeps the run's one step line steady between two live steps, in the chat and on the label", async () => {
+    const s = emptyState();
+    s.entries = [
+      {
+        id: "r9",
+        at: "2026-11-28T10:00:00Z",
+        who: "person",
+        kind: "ask",
+        text: "Hi",
+        selection: [{ src: PAGE_STAMPS.title }],
+        steps: [{ tool: "src_read", path: "src/Old.tsx" }],
+      },
+    ];
+    s.running = ["r9"];
+    mount(s);
+    o!.setAsk("r9");
+    o!.setOpen(true);
+    await sleep(30); // The overlay attaches its listeners once the hot context resolves.
+    // Before the first live step, the line reads the log.
+    await until(() => $("[data-now]")?.textContent === "Reading Old.tsx");
+    const line = $("[data-now]")!;
+    const spin = line.querySelector(".spin")!;
+    const words = line.querySelector("span:not(.spin)")!.firstChild!;
+    const since = new Date().toISOString();
+    const step = (path: string) => ({ type: "tool" as const, tool: "src_read" as const, path, since });
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => seen.push(line.textContent ?? ""));
+    watch.observe(line, { subtree: true, characterData: true, childList: true });
+    hot.emit("onsite:text", { run: "r9", text: "", step: step("src/A.tsx") });
+    await until(() => line.textContent === "Reading A.tsx", 2000);
+    // The tool call ends, and its step lands in the log: no live step now. The live words stay.
+    const next = structuredClone(s);
+    next.seq += 1;
+    next.entries[0]!.steps!.push({ tool: "src_read", path: "src/A.tsx" });
+    hot.emit("onsite:state", next);
+    hot.emit("onsite:text", { run: "r9", text: "" });
+    await sleep(700);
+    expect(line.textContent).toBe("Reading A.tsx");
+    expect($(`[data-flabel="r9"]`)?.title).toContain("working: Reading A.tsx");
+    hot.emit("onsite:text", { run: "r9", text: "", step: step("src/B.tsx") });
+    await until(() => line.textContent === "Reading B.tsx", 2000);
+    await until(() => ($(`[data-flabel="r9"]`)?.title ?? "").includes("working: Reading B.tsx"));
+    watch.disconnect();
+    // The line never showed the logged step, and it is the same line, spinner and text node.
+    expect([...new Set(seen)]).toEqual(["Reading A.tsx", "Reading B.tsx"]);
+    expect($("[data-now]")).toBe(line);
+    expect(line.querySelector(".spin")).toBe(spin);
+    expect(line.querySelector("span:not(.spin)")!.firstChild).toBe(words);
+    expect($$(".panel .spin")).toHaveLength(1);
+  });
+
+  it("keeps each phrase of the step line for at least 600 ms", async () => {
+    const s = emptyState();
+    s.entries = [{ id: "r9", at: "2026-11-28T10:00:00Z", who: "person", kind: "ask", text: "Hi", steps: [] }];
+    s.running = ["r9"];
+    mount(s);
+    o!.setAsk("r9");
+    o!.setOpen(true);
+    await sleep(30);
+    await until(() => $("[data-now]") !== null);
+    const since = new Date().toISOString();
+    const step = (path: string) => ({ type: "tool" as const, tool: "src_read" as const, path, since });
+    // "Working…" shows from the run's start. Let it stay its while, so the first step shows at once.
+    await sleep(650);
+    hot.emit("onsite:text", { run: "r9", text: "", step: step("src/A.tsx") });
+    await until(() => $("[data-now]")?.textContent === "Reading A.tsx");
+    const shown = Date.now();
+    await sleep(100);
+    hot.emit("onsite:text", { run: "r9", text: "", step: step("src/B.tsx") });
+    await sleep(300);
+    expect($("[data-now]")?.textContent).toBe("Reading A.tsx");
+    await until(() => $("[data-now]")?.textContent === "Reading B.tsx", 2000);
+    expect(Date.now() - shown).toBeGreaterThanOrEqual(590);
+  });
+
   it("flashes the marked elements after Vite's update", async () => {
     mount();
     await sleep(30); // The overlay attaches its listeners once the hot context resolves.
@@ -1584,15 +1659,17 @@ describe("the frame of an ask", () => {
     expect(l.title).toBe("ProjectCard, working: Reading ProjectCard.tsx");
     // The label sits at the outline's top-left outside corner: 4 px out, then the gap.
     expect(l.style.left).toBe("96px");
-    // The turn's one step line in the chat shows the step while the run works.
+    // The turn's one step line in the chat shows the same words as the label while the run works.
     await select("r7");
-    expect($("[data-now]")?.textContent).toBe("Read ProjectCard.tsx");
-    // A new step: the same label, with the new step. Its fade-in does not play again.
+    expect($("[data-now]")?.textContent).toBe("Reading ProjectCard.tsx");
+    // A new step: the same label, with the new step, once the first words had their while. Its fade-in does
+    // not play again.
     const next = structuredClone(fake.state);
     next.entries[0]!.steps!.push({ tool: "src_read", path: "src/data.ts" });
     next.seq += 5;
     hot.emit("onsite:state", next);
-    await until(() => $("[data-now]")?.textContent === "Read data.ts");
+    await until(() => $("[data-now]")?.textContent === "Reading data.ts", 2000);
+    expect(l.title).toBe("ProjectCard, working: Reading data.ts");
     expect(label("r7")).toBe(l);
     expect($$("[data-flabel]")).toHaveLength(1);
     // The budget leaves the page: the selected ask's label stays at its last place.
@@ -2736,8 +2813,8 @@ describe("updates in place", () => {
     o!.setAsk("r1");
     o!.setOpen(true);
     await until(() => $(".panel [data-now] .spin") !== null);
-    // With no live step, the one step line says the newest step.
-    expect($(".panel [data-now]")?.textContent).toBe("Read ProjectCard.tsx");
+    // With no live step yet, the one step line says the newest step.
+    expect($(".panel [data-now]")?.textContent).toBe("Reading ProjectCard.tsx");
     o!.toggleSteps("r1");
     await until(() => steps().length === 1);
     const kept = parts();
@@ -2748,7 +2825,7 @@ describe("updates in place", () => {
     next.seq = 5;
     hot.emit("onsite:state", next);
     await until(() => steps().length === 2);
-    expect($(".panel [data-now]")?.textContent).toBe("Read data.ts");
+    await until(() => $(".panel [data-now]")?.textContent === "Reading data.ts", 2000);
     expect(parts()).toEqual(kept);
     // A selection in the ask's text holds: its text node stays.
     expect($(".panel .turn .ask")!.firstChild).toBe(text);

@@ -202,6 +202,12 @@ export function size(chars: number): string {
   return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} kB`;
 }
 
+/** True when no data came from Claude for QUIET_SHOW_MS: the step line says that the run waits for Claude. */
+export function isQuiet(live: LiveReply | undefined, now = Date.now()): boolean {
+  const at = Date.parse(live?.dataAt ?? "");
+  return Number.isFinite(at) && now - at >= QUIET_SHOW_MS;
+}
+
 /**
  * What a working run does now that the log does not show yet, or "":
  * "Waiting for Claude · 0:45" when no data came for QUIET_SHOW_MS;
@@ -212,7 +218,7 @@ export function size(chars: number): string {
  */
 export function liveStepText(live: LiveReply | undefined, manyTakes: boolean, now = Date.now()): string {
   const at = Date.parse(live?.dataAt ?? "");
-  if (Number.isFinite(at) && now - at >= QUIET_SHOW_MS) return `Waiting for Claude · ${clock(now - at)}`;
+  if (isQuiet(live, now)) return `Waiting for Claude · ${clock(now - at)}`;
   const s = live?.step;
   if (s?.type === "thinking") return s.tokens ? `Thinking · ${tokenCount(s.tokens)} tokens` : "Thinking…";
   if (s?.type === "retrying") return `Claude is busy · trying again, ${s.attempt} of ${s.max}`;

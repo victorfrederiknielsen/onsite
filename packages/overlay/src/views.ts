@@ -24,7 +24,6 @@ import {
   dirName,
   doneMeta,
   KIND_TITLE,
-  liveStepText,
   plural,
   queuedTag,
   shotName,
@@ -517,33 +516,29 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
       svg(ICONS.next),
     );
   if (running) {
-    // While the run works: one line, what it does now, or else its newest step. It is the chat's only spinner.
-    // A click opens every step under it, the looks with their pictures too.
-    const live = o.thread.live?.find((l) => l.run === ask.id);
-    const doing = liveStepText(live, many);
-    const last = steps.at(-1);
-    const text = doing || (last ? stepText(last, many) : "");
-    if (text) {
-      turn.append(
-        h(
-          "button",
-          {
-            class: "sfold now",
-            type: "button",
-            "aria-expanded": String(opened),
-            "data-key": "now",
-            "data-now": "",
-            "data-steps-fold": "",
-            on: { click: () => o.toggleSteps(ask.id) },
-          },
-          h("span", { class: "spin", "aria-hidden": "true" }),
-          h("span", null, text),
-          steps.length ? svg(ICONS.next) : null,
-        ),
-      );
-      if (opened && steps.length)
-        turn.append(h("ul", { class: "steps", "aria-label": "Steps", "data-key": "steps" }, steps.map(stepLine)));
-    }
+    // While the run works: one line, what it does now. It is the chat's only spinner. A click opens every step
+    // under it, the looks with their pictures too. The words are held steady (steady.ts), and the line always
+    // has the same three children, so a render only changes its text node: the line, its spinner and its
+    // height stay from the run's start to its end.
+    turn.append(
+      h(
+        "button",
+        {
+          class: "sfold now",
+          type: "button",
+          "aria-expanded": String(opened),
+          "data-key": "now",
+          "data-now": "",
+          "data-steps-fold": "",
+          on: { click: () => o.toggleSteps(ask.id) },
+        },
+        h("span", { class: "spin", "aria-hidden": "true" }),
+        h("span", null, o.stepNow(ask.id) || "Working…"),
+        svg(ICONS.next),
+      ),
+    );
+    if (opened && steps.length)
+      turn.append(h("ul", { class: "steps", "aria-label": "Steps", "data-key": "steps" }, steps.map(stepLine)));
   } else if (steps.length) {
     // After the run: its whole activity in one line, and every step under it once opened.
     const looked = steps.some((s) => s.tool === "page_look");

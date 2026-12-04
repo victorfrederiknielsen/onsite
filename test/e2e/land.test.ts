@@ -219,9 +219,9 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     const first = await stage("1-read", working, "h1");
     // No take is ready: no take bar. The chat's header holds the ask's title and the run's time; the chat holds
     // the planned takes, with no spinner, and the run's one line with its step. The fake agent sends no live
-    // step, so the line shows the newest logged step.
+    // step, so the line shows the newest logged step, once "Working…" had its while.
     expect(first.bar).toBeNull();
-    expect(first.status).toBe("Read Customers.tsx");
+    await expect.poll(async () => (await layout()).status).toBe("Reading Customers.tsx");
     expect(await o("[data-panel] .spin").count()).toBe(1);
     expect(await o("[data-panel] [data-now] .spin").count()).toBe(1);
     expect(await o("[data-head-time]").textContent()).toMatch(/^\d+:\d\d$/);
@@ -313,7 +313,7 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     );
     const working = ["msg:writing", "msg:wait", "msg:wait"];
     const first = await stage("1-read", working, "p.lead");
-    expect(first.status).toBe("Read Customers.tsx");
+    await expect.poll(async () => (await layout()).status).toBe("Reading Customers.tsx");
     app.agent.open(g("read"));
     await atGate(app.agent, g("write-1"));
     same(first, await stage("2-write-1", working, "p.lead"));

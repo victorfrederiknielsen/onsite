@@ -336,8 +336,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .step > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step.write { color: var(--os-ink); }
 .step svg { flex: 0 0 auto; }
-/* What the run does now: it writes a file, thinks, or waits for Claude */
-.step.now > .spin { width: 10px; height: 10px; border-width: 1.5px; flex: 0 0 auto; margin: 0 2px; }
+/* What the run does now, in one line: the spinner takes the place of the activity line's icon, at the same size. */
+.sfold.now > .spin { width: 10px; height: 10px; border-width: 1.5px; flex: 0 0 auto; margin: 0 2px; }
 /* A look at the page: its line, then a row of small thumbnails under it (lightbox.ts opens one) */
 .step.look { flex-wrap: wrap; row-gap: 6px; }
 .step.look > span { flex: 1 1 0; }
@@ -762,7 +762,7 @@ button.tmtitle:focus-visible { outline: 2px solid var(--os-accent); outline-offs
 /* A refine turn: a chip over the person's message, such as "Refine · Take 1". */
 .rchip { align-self: flex-end; margin-bottom: -5px; padding: 3px 7px; border-radius: 6px; background: var(--os-chip-bg);
   color: var(--os-chip-ink); font: 500 11px/1.3 ${MONO}; }
-/* A run's steps in one line, such as "Read CLAUDE.md and 4 more": a click opens the list. */
+/* A run's steps in one line: while it works, what it does now, with a spinner; after it, its activity. A click opens the list. */
 .sfold { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0; border: 0;
   background: none; color: var(--os-muted); font: 12px/1.3 ${SANS}; text-align: left; cursor: pointer; }
 .sfold > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

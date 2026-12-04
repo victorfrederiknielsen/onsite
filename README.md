@@ -173,7 +173,7 @@ The ask's chat is the one place for its takes. While a run of the ask works, the
 - While a run works, its planned takes show as messages at once: **Being written** or **Waits its turn**, with no spinner. When a take is ready, its message fills in where it is.
 - A message to the ask that refines a take shows a chip over it, such as "Refine · Take 1". Its reply holds the new version's take message.
 
-While a run works, one line in its turn says what it does now, such as "Reading ProjectCard.tsx", with the chat's only spinner. Click it to see every step, and the pictures of each look at the page. After the run, its whole activity folds into one line, such as "Looked at the page, read 5 files, wrote 2 takes"; click it to open the steps again.
+While a run works, one line in its turn says what it does now, such as "Reading ProjectCard.tsx", with the chat's only spinner. The line is steady: it keeps its words until the next step replaces them, and each step stays at least 0.6 seconds, so quick steps do not flicker. The frame's label on the page says the same. Click it to see every step, and the pictures of each look at the page. After the run, its whole activity folds into one line, such as "Looked at the page, read 5 files, wrote 2 takes"; click it to open the steps again.
 
 **Refine.** While the ask shows a ready take, the chat's composer shows a chip such as "Refine · Take 1 v2", and a chip for each option you moved. Your message makes the next version of that take: with moved options, it reads "Refine take 2. Speed: 320 ms." and then your words. Choose × on the refine chip to ask for new takes instead: the ask shows the original, and your message makes new takes. The chip comes back when another take shows.
 
