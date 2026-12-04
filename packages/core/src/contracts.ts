@@ -14,6 +14,8 @@ export type TakeId = string;
 export type ChangeId = string;
 /** The ID of a comment. */
 export type CommentId = string;
+/** The ID of a look: one set of pictures of the page, for the agent. */
+export type LookId = string;
 
 /** The attribute that the stamp puts on each host JSX element: `"<file>:<line>:<col>"`, file relative to the Vite root. */
 export const SRC_ATTR = "data-onsite-src";
@@ -52,6 +54,86 @@ export const MAX_OPTIONS = 4;
  * plugin tells Vite's watcher to ignore these files.
  */
 export const TMP_MARK = ".onsite-tmp-";
+
+// ─── Looks: pictures of the page for the agent ─────────────────────────
+
+/** How long the core waits for a page to answer a look, in milliseconds. */
+export const LOOK_WAIT_MS = 15_000;
+/** The most selected elements that one look draws close up. */
+export const LOOK_ELEMENTS_MAX = 3;
+/** The widest picture of a look, in pixels. */
+export const LOOK_MAX_W = 1600;
+/** The JPEG quality of a look's pictures, 0 to 1. */
+export const LOOK_QUALITY = 0.8;
+/** The largest picture of a look, in bytes. */
+export const LOOK_FILE_MAX = 4 * 1024 * 1024;
+/**
+ * The path under which the plugin serves a look's picture files, from
+ * `.onsite/looks/`: `${LOOK_FILES_PATH}<file>`. A GET, same-origin, as
+ * every route.
+ */
+export const LOOK_FILES_PATH = "/__onsite/looks/";
+
+/** One picture of a look, saved in `.onsite/looks/`. */
+export interface LookShot {
+  /** The file name in `.onsite/looks/`, such as `"l1a2b3c4d-page.jpg"`. */
+  file: string;
+  /** The window as the person sees it, or a close-up of one selected element. */
+  kind: "page" | "element";
+  /** The stamp of the element of a close-up. */
+  stamp?: string;
+  /** The picture's size in pixels. */
+  w: number;
+  h: number;
+  /** The file's size in bytes. */
+  bytes: number;
+}
+
+/** A part of the page that the overlay could not draw: it shows as a box marked "not drawn". */
+export type NotDrawn = "image" | "video" | "canvas" | "frame";
+
+/** One picture that the overlay sends: a JPEG as a data URL, with its size in pixels. */
+export interface LookImage {
+  /** `data:image/jpeg;base64,…`. */
+  data: string;
+  w: number;
+  h: number;
+}
+
+/**
+ * The overlay's answer to a look (`POST look`). The first tab that
+ * answers wins. A hidden tab answers `skipped` with no picture.
+ */
+export interface LookRequest {
+  id: LookId;
+  /** The window, with the selected elements outlined in orange. Absent when skipped. */
+  page?: LookImage;
+  /** A close-up at 2× of each selected element that the page has now, up to LOOK_ELEMENTS_MAX. */
+  elements?: Array<LookImage & { stamp: string }>;
+  /** The window's size in CSS pixels. */
+  viewport?: { w: number; h: number };
+  /** The parts that the pictures show as boxes marked "not drawn". */
+  notDrawn?: NotDrawn[];
+  /** The tab did not take the pictures, such as because it is hidden. */
+  skipped?: "hidden";
+}
+
+/** A picture for the model: base64 data with its media type. */
+export interface ToolImage {
+  /** Base64, without a `data:` prefix. */
+  data: string;
+  mediaType: "image/jpeg" | "image/png";
+}
+
+/**
+ * A look as the agent gets it: a plain text about the pictures, and the
+ * pictures, page first. With no picture, the text says why.
+ */
+export interface AgentLook {
+  id: LookId;
+  text: string;
+  images: ToolImage[];
+}
 
 // ─── Page context (the overlay sends it with each ask and comment) ─────
 
@@ -343,6 +425,26 @@ export interface LogPayloads {
   };
   /** A comment resolved, or opened again. */
   resolved: { id: CommentId; resolved: boolean };
+  /**
+   * A look of a run: the pictures of the page that the agent got, saved in
+   * `.onsite/looks/`. `by: "start"`: the core took it when the run
+   * started; `"tool"`: the agent called page_look. With no picture,
+   * `missed` says why, such as no tab that answered in time.
+   */
+  looked: {
+    run: RunId;
+    look: LookId;
+    by: "start" | "tool";
+    shots: LookShot[];
+    /** The take of the run that the page showed, or "" for the original. */
+    take?: TakeId | "";
+    /** The window's size in CSS pixels. */
+    viewport?: { w: number; h: number };
+    /** The parts that the pictures show as boxes marked "not drawn". */
+    notDrawn?: NotDrawn[];
+    /** Why the look has no picture. */
+    missed?: string;
+  };
 }
 
 export type LogType = keyof LogPayloads;
@@ -361,14 +463,21 @@ export type LogEvent = {
 
 // ─── The folded state (what the overlay reads) ─────────────────────────
 
-/** One step of a run as the overlay shows it: a read, a list, or a write with its lines. */
+/** One step of a run as the overlay shows it: a read, a list, a write with its lines, or a look at the page. */
 export interface StepView {
-  tool: "src_list" | "src_read" | "src_write" | "src_edit";
+  tool: "src_list" | "src_read" | "src_write" | "src_edit" | "page_look";
+  /** The file; "" for a look. */
   path: string;
   /** The run's number of the take a write went into, from 1. */
   take?: number;
   from?: number;
   to?: number;
+  /** A look's ID. Its pictures are `shots`. */
+  look?: LookId;
+  /** A look's pictures, page first. Empty when the look missed. */
+  shots?: LookShot[];
+  /** Why a look has no picture. */
+  missed?: string;
 }
 
 /** One line of the thread. */
@@ -813,7 +922,16 @@ export interface Routes {
   "POST delete-preset": { req: { id: string }; res: Record<string, never> };
   /** Moves an option of a take: the person's write. */
   "POST option": { req: OptionRequest; res: OptionResponse };
+  /**
+   * The overlay's pictures for a look that `onsite:look` asked for. Its
+   * body may be larger than other routes' (LOOK_BODY_MAX). The picture
+   * files are served under LOOK_FILES_PATH, not as a JSON route.
+   */
+  "POST look": { req: LookRequest; res: Record<string, never> };
 }
+
+/** The largest body of `POST look`, in bytes: the pictures as base64. */
+export const LOOK_BODY_MAX = 24 * 1024 * 1024;
 export type RouteKey = keyof Routes;
 
 // ─── Events from the server (Vite's WebSocket, server.ws custom events) ─
@@ -836,6 +954,17 @@ export interface TextEvent {
   text: string;
 }
 
+/**
+ * The core asks the page for a look. The overlay draws the window and
+ * the elements of `stamps`, and answers with `POST look`.
+ */
+export interface LookEvent {
+  id: LookId;
+  run: RunId;
+  /** The stamps of the elements that the person selected for the run's ask. */
+  stamps: string[];
+}
+
 export interface WsEvents {
   /** The whole folded state, after every logged event. */
   "onsite:state": ThreadState;
@@ -843,6 +972,8 @@ export interface WsEvents {
   "onsite:text": TextEvent;
   /** Sent after Vite has sent the HMR update of a write into the shown take. The overlay waits for `vite:afterUpdate`, then flashes. */
   "onsite:flash": FlashEvent;
+  /** Sent after the HMR updates that went out before it. The first tab that answers wins. */
+  "onsite:look": LookEvent;
 }
 export type WsEventName = keyof WsEvents;
 
@@ -916,15 +1047,17 @@ export interface Workspace {
 }
 
 /**
- * The file tools; `take_note`, which notes a take's idea; and
+ * The file tools; `take_note`, which notes a take's idea;
  * `skill_read`, which returns a turned-on skill's SKILL.md (or another file
- * in its folder).
+ * in its folder); and `page_look`, which returns pictures of the page.
  */
-export type ToolName = "src_list" | "src_read" | "src_write" | "src_edit" | "take_note" | "skill_read";
+export type ToolName = "src_list" | "src_read" | "src_write" | "src_edit" | "take_note" | "skill_read" | "page_look";
 
 export interface ToolResult {
   text: string;
   isError?: boolean;
+  /** Pictures for the model, after the text. Only page_look gives them. */
+  images?: ToolImage[];
 }
 
 /** One tool the agent can call. The input schema is JSON Schema. */
@@ -966,6 +1099,12 @@ export interface AgentAsk {
   baseCard?: NoteCard;
   /** The base take's options, with their values now. The agent keeps their markers. */
   baseOptions?: OptionView[];
+  /**
+   * The look that the core took when the run started: the pictures go
+   * with the first message. Absent when no page was open to answer.
+   * Pictures of the page are untrusted, as page text is.
+   */
+  look?: AgentLook;
 }
 
 export type AgentEvent = { type: "text"; text: string };
@@ -1016,6 +1155,12 @@ export type CoreEvent =
   | { type: "writing"; change: ChangeId; files: string[] }
   /** The change stopped writing files: every file is written, or a write failed. */
   | { type: "written"; change: ChangeId }
+  /**
+   * The core asks the page for a look. The plugin sends `onsite:look`
+   * after the HMR updates that went out before it; the overlay answers
+   * with `POST look` (OnsiteCore.look).
+   */
+  | ({ type: "look" } & LookEvent)
   /**
    * What the app shows changed: `showing` and `before` are
    * ThreadState.showing after and before the change, `take` and `prev`
@@ -1115,6 +1260,14 @@ export interface OnsiteCore {
    * take's file and logs the write as the person's. No agent call.
    */
   setOption(req: OptionRequest): Promise<OptionResponse>;
+  /**
+   * The overlay's answer to a look: the core saves the pictures in
+   * `.onsite/looks/` and gives them to the agent. Throws "not_found" when
+   * no look waits with that ID, such as when another tab answered first.
+   */
+  look(req: LookRequest): Promise<void>;
+  /** The absolute path of a look's picture file, or null when no look has a file of that name. */
+  lookFile(file: string): string | null;
 }
 
 /** The plugin's options, in the app's own vite.config.ts: `onsite({ src: ["src"] })`. */

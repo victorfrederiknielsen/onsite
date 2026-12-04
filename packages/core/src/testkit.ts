@@ -100,3 +100,40 @@ export function pageContext(over: Partial<PageContext> = {}): PageContext {
     ...over,
   };
 }
+
+/**
+ * The bytes of a small JPEG header with a frame of w × h pixels: enough for
+ * the core's checks, which read the size and never decode the picture.
+ */
+export function fakeJpeg(w: number, h: number): Buffer {
+  const app0 = [
+    0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+  ];
+  const sof0 = [
+    0xff,
+    0xc0,
+    0x00,
+    0x11,
+    0x08,
+    h >> 8,
+    h & 0xff,
+    w >> 8,
+    w & 0xff,
+    0x03,
+    1,
+    0x22,
+    0,
+    2,
+    0x11,
+    1,
+    3,
+    0x11,
+    1,
+  ];
+  return Buffer.from([0xff, 0xd8, ...app0, ...sof0, 0xff, 0xd9]);
+}
+
+/** A picture of a look as the overlay posts it: a JPEG data URL with its size. */
+export function lookImage(w: number, h: number): { data: string; w: number; h: number } {
+  return { data: `data:image/jpeg;base64,${fakeJpeg(w, h).toString("base64")}`, w, h };
+}

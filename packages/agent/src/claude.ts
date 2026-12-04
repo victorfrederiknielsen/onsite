@@ -1,6 +1,8 @@
 // The real agent: one Claude Agent SDK query per run, with Onsite's tools
-// served in process: the four file tools, take_note, and skill_read when the
-// run has turned-on skills. All use of the SDK is in this file.
+// served in process: the four file tools, take_note, skill_read when the
+// run has turned-on skills, and page_look. The pictures of the start look go
+// with the first message; page_look answers with image content. All use of
+// the SDK is in this file.
 //
 // Lockdown: the session gets no built-in tool, no other MCP server, no
 // settings, hooks, plugins or skills from the developer's machine, and it
@@ -14,6 +16,7 @@ import {
   type Options,
   type SDKMessage,
   type SDKResultMessage,
+  type SDKUserMessage,
   type SdkMcpToolDefinition,
   query as sdkQuery,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -28,6 +31,7 @@ import {
   type PageContext,
   TIME_PER_TAKE_MS,
   type Tool,
+  type ToolResult,
   type Usage,
 } from "@onsite/core";
 import { z } from "zod";
@@ -44,7 +48,10 @@ export const maxCalls = (count: number) => Math.max(1, count) * CALLS_PER_TAKE;
 export const maxTurns = (count: number) => maxCalls(count) + 5;
 
 /** The SDK's `query`, or a stand-in for tests. */
-export type QueryFn = (params: { prompt: string; options: Options }) => AsyncIterable<SDKMessage>;
+export type QueryFn = (params: {
+  prompt: string | AsyncIterable<SDKUserMessage>;
+  options: Options;
+}) => AsyncIterable<SDKMessage>;
 
 export interface ClaudeAgentOptions {
   /** The model, such as "claude-opus-5-5". Default: the Agent SDK's default. */
@@ -111,8 +118,9 @@ async function runQuery(
 
   // Exactly the tools of this run: the SDK allows them, and the init check refuses any other.
   const allowed = tools.map((t) => sdkToolName(t.name));
-  const options = sdkOptions(opts, ask, serveTools(tools, ac.signal, maxCalls(ask.count)), allowed, ac);
-  const q = (opts.query ?? (sdkQuery as QueryFn))({ prompt: buildPrompt(ask, context), options });
+  const look = tools.some((t) => t.name === "page_look");
+  const options = sdkOptions(opts, ask, serveTools(tools, ac.signal, maxCalls(ask.count)), allowed, ac, look);
+  const q = (opts.query ?? (sdkQuery as QueryFn))({ prompt: firstMessage(ask, context), options });
   const it = q[Symbol.asyncIterator]();
 
   let result: SDKResultMessage | undefined;
@@ -177,6 +185,35 @@ async function runQuery(
   return { reply: text, usage: usageOf(result) };
 }
 
+/**
+ * The run's first message. With the pictures of the start look, it is one
+ * user message in streaming input: the prompt, then the pictures, page
+ * first. The SDK keeps the input open until the run ends, as the
+ * in-process tools need it. Without pictures, it is the prompt text.
+ */
+export function firstMessage(ask: AgentAsk, context: PageContext): string | AsyncIterable<SDKUserMessage> {
+  const text = buildPrompt(ask, context);
+  const images = ask.look?.images ?? [];
+  if (images.length === 0) return text;
+  const message: SDKUserMessage = {
+    type: "user",
+    parent_tool_use_id: null,
+    message: {
+      role: "user",
+      content: [
+        { type: "text", text },
+        ...images.map((i) => ({
+          type: "image" as const,
+          source: { type: "base64" as const, media_type: i.mediaType, data: i.data },
+        })),
+      ],
+    },
+  };
+  return (async function* () {
+    yield message;
+  })();
+}
+
 /** The SDK options of one run: Onsite's tools and nothing else. */
 function sdkOptions(
   opts: ClaudeAgentOptions,
@@ -184,6 +221,7 @@ function sdkOptions(
   tools: SdkMcpToolDefinition[],
   allowed: string[],
   ac: AbortController,
+  look: boolean,
 ): Options {
   const spawner = opts.spawner === undefined ? (opts.query ? null : processSpawner()) : opts.spawner;
   return {
@@ -196,7 +234,7 @@ function sdkOptions(
     cwd: opts.cwd ?? process.cwd(),
     // The model from the person's settings, else the plugin's option, else the SDK's default.
     ...(ask.model || opts.model ? { model: ask.model || opts.model } : {}),
-    systemPrompt: buildSystemPrompt(ask),
+    systemPrompt: buildSystemPrompt(ask, { look }),
     // No built-in tool: no shell, no web, no file tools of the SDK.
     tools: [],
     // Onsite's tools run without a prompt. "dontAsk" denies every other tool.
@@ -252,8 +290,13 @@ function serveTools(tools: Tool[], signal: AbortSignal, most: number): SdkMcpToo
   }));
 }
 
-function result(r: { text: string; isError?: boolean }) {
-  return { content: [{ type: "text" as const, text: r.text }], ...(r.isError ? { isError: true } : {}) };
+/** An MCP tool result: the text, then each picture as image content. */
+function result(r: ToolResult) {
+  const images = (r.images ?? []).map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mediaType }));
+  return {
+    content: [{ type: "text" as const, text: r.text }, ...images],
+    ...(r.isError ? { isError: true } : {}),
+  };
 }
 
 function usageOf(r: SDKResultMessage): Usage {

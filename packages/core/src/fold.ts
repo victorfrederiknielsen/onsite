@@ -156,6 +156,8 @@ export class Fold {
    * original (see showing()).
    */
   private rawShown = new Map<RunId, TakeId>();
+  /** The IDs of the looks in the log. */
+  private looks = new Set<string>();
 
   constructor(events: readonly LogEvent[] = []) {
     for (const e of events) this.apply(e);
@@ -208,7 +210,24 @@ export class Fold {
         if (i !== undefined) this.comments[i]!.resolved = e.payload.resolved;
         break;
       }
+      case "looked":
+        this.looked(e.payload);
+        break;
     }
+  }
+
+  /** A look of a run: a step with its pictures. It changes no take. */
+  private looked(p: LogPayloads["looked"]): void {
+    if (typeof p.look !== "string") return;
+    this.looks.add(p.look);
+    const s: StepView = { tool: "page_look", path: "", look: p.look, shots: (p.shots ?? []).map((x) => ({ ...x })) };
+    if (p.missed) s.missed = p.missed;
+    this.step(p.run, s);
+  }
+
+  /** True when the log has a look with this ID. */
+  look(id: string): boolean {
+    return this.looks.has(id);
   }
 
   /** The run of a take: from its writes, else from its ID, which is `${run}-${n}`. */

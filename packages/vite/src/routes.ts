@@ -7,6 +7,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   type ErrorBody,
   type ErrorCode,
+  LOOK_BODY_MAX,
   type OnsiteCore,
   OnsiteError,
   ROUTE_PREFIX,
@@ -42,12 +43,12 @@ export function sendError(res: ServerResponse, e: unknown) {
   send(res, 500, body);
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
+async function readBody(req: IncomingMessage, max = MAX_BODY): Promise<string> {
   const chunks: Buffer[] = [];
   let n = 0;
   for await (const c of req) {
     n += (c as Buffer).length;
-    if (n > MAX_BODY) throw new OnsiteError("too_large", "The request body is too large.");
+    if (n > max) throw new OnsiteError("too_large", "The request body is too large.");
     chunks.push(c as Buffer);
   }
   return Buffer.concat(chunks).toString("utf8");
@@ -107,6 +108,11 @@ const checks: Partial<Record<RouteKey, (o: Record<string, unknown>) => void>> = 
     str(o, "option");
     if (typeof o.value !== "string" && typeof o.value !== "number") throw bad("value must be a string or a number.");
   },
+  "POST look": (o) => {
+    str(o, "id");
+    if (o.page !== undefined && !isObj(o.page)) throw bad("page must be an object.");
+    if (o.elements !== undefined && !Array.isArray(o.elements)) throw bad("elements must be a list.");
+  },
 };
 
 /** The route key of a path under ROUTE_PREFIX, such as "GET state", or "" when the path is not a route. */
@@ -135,7 +141,8 @@ export async function serveRoute(
     if (req.method === "GET") {
       input = Object.fromEntries(query);
     } else {
-      const text = await readBody(req);
+      // A look carries pictures: its body may be larger.
+      const text = await readBody(req, key === "POST look" ? LOOK_BODY_MAX : MAX_BODY);
       try {
         input = text ? JSON.parse(text) : {};
       } catch {
