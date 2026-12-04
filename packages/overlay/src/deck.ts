@@ -5,7 +5,7 @@
 // controls as icons. The card on the page then holds only the take's note.
 
 import type { AskView } from "@onsite/core";
-import { type CardView, cardControls, versionItems } from "./card.ts";
+import { type CardView, cardControls, versionItems, workControls } from "./card.ts";
 import { altKey, h, svg } from "./dom.ts";
 import { ICONS } from "./icons.ts";
 import type { Overlay } from "./overlay.ts";
@@ -46,17 +46,19 @@ export const deckCss = `
 .panel > .tvlist { border-bottom: 1px solid var(--os-line); }
 `;
 
-/** The frame of an ask, and what its card would show, while the ask has a take or a run that works. */
+/** The frame of an ask, and what its card would show, while the ask has a take, or a run that works or waits. */
 function takeOf(o: Overlay, ask: AskView | undefined): CardView | undefined {
   const f = ask ? o.frames().find((x) => x.ask === ask.id) : undefined;
-  return f && (f.tabs.length > 0 || f.running) ? o.cardView(f) : undefined;
+  return f && (f.tabs.length > 0 || f.running || f.queued) ? o.cardView(f) : undefined;
 }
 
 /**
  * The docked panel's header, one row. In an ask's chat: "‹ Asks" back to
  * the list, the ask's title, then the take's controls as in its card
  * (Original, the take tabs with two takes or more, the version with two
- * versions or more, a divider, ✕ Skip and ✓ Keep), then Select and ⋯. On
+ * versions or more, a divider, ✕ Skip and ✓ Keep), then Select and ⋯.
+ * Until the ask has a take, the run's time and Stop take the place of the
+ * take's controls, or the queue's place and Cancel while the ask waits. On
  * the list of asks: "Asks", Select and ⋯. The header is no drag handle.
  */
 export function renderDeckHead(o: Overlay, ask: AskView | undefined): HTMLElement {
@@ -80,11 +82,17 @@ export function renderDeckHead(o: Overlay, ask: AskView | undefined): HTMLElemen
         )
       : null,
     h("h2", { class: `dtitle${ask ? "" : " quiet"}`, title: ask?.title ?? null }, ask ? ask.title : "Asks"),
+    // Until the ask has a take, the header holds the run's time and Stop, as the card does then.
     v
       ? h(
           "div",
-          { class: "dctl", role: "toolbar", "aria-label": `The take of ${v.f.title}`, "data-key": `dctl-${v.f.ask}` },
-          cardControls(v, o.layer.act),
+          {
+            class: "dctl",
+            role: "toolbar",
+            "aria-label": `${v.working ? "The run" : "The take"} of ${v.f.title}`,
+            "data-key": `dctl-${v.f.ask}`,
+          },
+          v.working ? workControls(v, o.layer.act) : cardControls(v, o.layer.act),
         )
       : null,
     v ? h("span", { class: "dsep", "aria-hidden": "true" }) : null,

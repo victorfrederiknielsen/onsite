@@ -735,7 +735,7 @@ export class PageLayer {
       const open = f.ask === s.selected;
       const ctl = this.keepCtl(f.ask, renderLabel(f, open && s.cardOpen, s.news.has(f.ask), this.act));
       this.frames.push({ run: f.ask, els, main, ctl, open, again, selected: f.selected, count: selected.length });
-      if (open && s.cardOpen && (f.tabs.length > 0 || f.running)) card = f;
+      if (open && s.cardOpen && (f.tabs.length > 0 || f.running || f.queued)) card = f;
     }
     this.dropCtls(new Set(s.frames.map((f) => f.ask)));
     this.drawTakeCard(card ? s.cardView(card) : undefined);

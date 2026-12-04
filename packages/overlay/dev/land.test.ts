@@ -8,6 +8,7 @@
 import type { WsEventName, WsEvents } from "@onsite/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { httpClient } from "../src/client.ts";
+import type { StudioLink } from "../src/link.ts";
 import { Overlay } from "../src/overlay.ts";
 import { FAKE_NOTES, FakeHot, FakeOnsite, fakeFetch, PAGE_STAMPS } from "./fake-server.ts";
 
@@ -41,6 +42,13 @@ const original = () => $(".tcard [data-original]")!;
 const skip = () => $(".tcard [data-card-skip]")!;
 const keep = () => $(".tcard [data-card-keep]")!;
 const off = (el: HTMLElement) => el.getAttribute("aria-disabled") === "true";
+/** The rows of the planned takes: the number, the concept and the state, joined by spaces. */
+const plans = () =>
+  $$(".tcard [data-card-plans]:not([hidden]) [data-plan]").map((r) =>
+    [...r.children].map((c) => c.textContent).join(" "),
+  );
+/** The classes of the controls in the card's header, in order. */
+const heads = () => [...($(".tcard .tch")?.children ?? [])].map((el) => el.className);
 const pressed = (el: HTMLElement) => el.getAttribute("aria-pressed") === "true";
 /** A key press, as the browser sends it: ⌥O is code KeyO, whatever character the layout types. */
 const press = (el: EventTarget, init: KeyboardEventInit) => {
@@ -50,8 +58,11 @@ const press = (el: EventTarget, init: KeyboardEventInit) => {
 };
 const optionO = (el: EventTarget) => press(el, { key: "ø", code: "KeyO", altKey: true });
 
-/** Mounts the overlay and sends an ask of three takes on the budget, with the run held at the gates. */
-async function start(gates = ["after-read", "after-1", "after-2"]) {
+/**
+ * Mounts the overlay and sends an ask of three takes on the budget, with the run held at the gates.
+ * With `studio`, the overlay docks its panel in that chat column, as in the side-by-side page.
+ */
+async function start(gates = ["after-read", "after-1", "after-2"], studio: StudioLink | null = null) {
   const h = new FakeHot();
   hot = h;
   fake = new FakeOnsite(
@@ -59,7 +70,7 @@ async function start(gates = ["after-read", "after-1", "after-2"]) {
     2,
   );
   for (const g of gates) fake.hold(g);
-  o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20 });
+  o = new Overlay({ client: httpClient({ fetch: fakeFetch(fake) }), hot, updateWait: 20, studio });
   o.togglePin(document.querySelector(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!);
   o.textarea.value = "Make the budget easier to read";
   o.textarea.dispatchEvent(new Event("input"));
@@ -85,29 +96,47 @@ afterEach(() => {
 });
 
 describe("takes as they land", () => {
-  it("shows one card from the ask, with a tab per take, and only the states change", async () => {
+  it("shows one card from the ask: what goes on until take 1 is ready, then a tab per take, and only the states change", async () => {
     await start();
     await until(() => fake.waitsAt("after-read") && bar() !== null);
     await until(() => o!.thread.seq === fake.state.seq);
     const el = bar()!;
-    // While the agent reads: the step on its own line, take 1 next, the rest waiting. Everything else is off.
+    // While the agent reads, no take is ready: the card says what goes on, with no take controls.
+    expect(el.classList.contains("working")).toBe(true);
+    expect($(".tcard .twtitle")?.textContent).toBe("ProjectCard");
+    expect($(".tcard [data-card-time]")?.textContent).toMatch(/^0:0\d$/);
+    expect($(".tcard [data-card-stop]")?.getAttribute("aria-label")).toBe("Stop this run");
+    expect(
+      $(".tcard [data-original], .tcard [data-take-tab], .tcard [data-card-skip], .tcard [data-card-keep]"),
+    ).toBeNull();
+    expect($(".tcard .tsep")).toBeNull();
+    expect($(".tcard [data-card-message]")?.textContent).toBe("Make the budget easier to read");
     expect($(".tcard .tstep")?.textContent).toBe("Reading ProjectCard.tsx");
-    expect(states()).toEqual(["writing", "wait", "wait"]);
-    expect(tag(1).querySelector(".spin")).not.toBeNull();
-    expect(tag(1).getAttribute("aria-label")).toBe("Take 1 · Reading ProjectCard.tsx");
-    expect(tag(2).getAttribute("aria-label")).toBe("Take 2 · a ring with the amount left · waits its turn");
-    expect(off(original())).toBe(true);
-    expect(off(skip()) && off(keep())).toBe(true);
+    expect($(".tcard .tstep .mono")?.textContent).toBe("ProjectCard.tsx");
+    // The planned takes from the reply's "Take N: …" lines: take 1 is written, the rest wait.
+    expect(plans()).toEqual([
+      "1 a budget bar Being written",
+      "2 a ring with the amount left Waits its turn",
+      "3 a bigger title Waits its turn",
+    ]);
+    expect($(".tcard [data-plan='1'] .spin")).not.toBeNull();
+    expect($(".tcard [data-plan='2'] .spin")).toBeNull();
     // The label is the white working pill with a spinner and the ask's title.
     const label = $("[data-flabel]")!;
     expect(label.dataset.state).toBe("working");
     expect(label.querySelector(".spin")).not.toBeNull();
     expect(label.textContent).toBe("ProjectCard");
 
-    // Take 1 is written and noted: it is ready, and take 2 gets the spinner.
+    // Take 1 is written and noted: it is ready. The card switches to the take controls; take 2 gets the spinner.
     await next("after-read", "after-1");
     expect(bar()).toBe(el);
+    expect(el.classList.contains("working")).toBe(false);
+    expect($(".tcard [data-card-message]")?.hidden).toBe(true);
+    expect($(".tcard [data-card-plans]")?.hidden).toBe(true);
+    expect($(".tcard .twtitle")).toBeNull();
     expect(states()).toEqual(["ready", "writing", "wait"]);
+    // While the run works, Stop sits in the header next to ✕ and ✓.
+    expect(heads()).toEqual(["tib torig", "ttabs", "tgrow", "tib tstop", "tsep", "fib skip", "fib keep"]);
     expect(tag(1).querySelector(".spin")).toBeNull();
     expect(tag(2).querySelector(".spin")).not.toBeNull();
     // The last write went into take 1, so take 2's tooltip names no step yet.
@@ -131,13 +160,14 @@ describe("takes as they land", () => {
     expect(fake.state.shown).toMatch(/-1$/);
     expect(pressed(tag(1)) && !pressed(tag(2))).toBe(true);
 
-    // The run ends: every tab is ready, the step goes, and the same card stays.
+    // The run ends: every tab is ready, the step and Stop go, and the same card stays.
     fake.release("after-2");
     await until(() => o!.thread.running.length === 0 && !o!.busy);
     expect(bar()).toBe(el);
     expect(states()).toEqual(["ready", "ready", "ready"]);
     expect(keep().title).toBe("Keep take 1: write it to your files");
     expect($(".tcard .tstep")?.hidden).toBe(true);
+    expect($(".tcard [data-card-stop]")).toBeNull();
     expect($("[data-flabel]")!.dataset.state).toBe("ready");
   });
 
@@ -168,10 +198,11 @@ describe("takes as they land", () => {
   it("toggles the original with ⌥O anywhere and in the composer, but not in the app's own text fields", async () => {
     await start(["after-read", "after-1"]);
     await until(() => fake.waitsAt("after-read") && bar() !== null);
-    // No take is ready: ⌥O does nothing yet.
+    // No take is ready: the card has no Original, and ⌥O does nothing yet.
+    expect($(".tcard [data-original]")).toBeNull();
     optionO(document.body);
     await sleep(20);
-    expect(pressed(original())).toBe(false);
+    expect(fake.state.shown).toBe("");
     await next("after-read", "after-1");
 
     let e = optionO(document.body);
@@ -260,8 +291,10 @@ describe("what the run does now", () => {
     await until(() => fake.waitsAt("writing-1"));
     const line = "Editing take 1 · ProjectCard.tsx · 3.2 kB";
     await until(() => $(".tcard .tstep")?.textContent === line);
-    // The tab of the take, the label and the ask's chat say it too.
-    expect(tag(1).getAttribute("aria-label")).toBe(line);
+    // The file name is in the mono font; the rest is in the UI font.
+    expect($$(".tcard .tstep .mono").map((m) => m.textContent)).toEqual(["ProjectCard.tsx"]);
+    // The planned take, the label and the ask's chat say it too.
+    expect(plans()[0]).toBe("1 a budget bar Being written");
     expect(label().getAttribute("aria-label")).toBe(`ProjectCard, working: ${line}. Open its card.`);
     expect(now()).toBe(line);
     expect($("[data-now]")?.classList.contains("write")).toBe(true);
@@ -295,5 +328,101 @@ describe("what the run does now", () => {
     await until(() => $(".tcard .tstep")?.textContent === "Reading ProjectCard.tsx");
     expect(now()).toBeNull();
     fake.release("after-read");
+  });
+});
+
+describe("the card before the first take", () => {
+  const time = () => $(".tcard [data-card-time]")?.textContent ?? "";
+
+  it("counts the run's time up, and Stop in its header stops the run", async () => {
+    await start(["after-read"]);
+    await until(() => fake.waitsAt("after-read") && bar() !== null);
+    await until(() => o!.thread.seq === fake.state.seq && !o!.busy);
+    const first = time();
+    expect(first).toMatch(/^0:0\d$/);
+    await until(() => time() !== first, 2500);
+    expect(time()).toMatch(/^0:0\d$/);
+    const stop = $(".tcard [data-card-stop]")!;
+    expect(stop.title).toBe("Stop");
+    expect(stop.querySelector("svg")).not.toBeNull();
+    stop.click();
+    await until(() => o!.thread.running.length === 0);
+    expect(fake.state.entries.find((e) => e.who === "agent" && e.stopped)).toBeDefined();
+    // The run stopped before any change: the ask has nothing to show, so its card and its label go.
+    await until(() => bar() === null && $("[data-flabel]") === null);
+  });
+
+  it("shows an ask that waits in the queue with its place and Cancel, and Cancel cancels it", async () => {
+    await start(["after-read"]);
+    fake.prefs = { ...fake.prefs, runsAtOnce: 1 };
+    await until(() => fake.waitsAt("after-read"));
+    o!.togglePin(document.querySelector(`[data-onsite-src="${PAGE_STAMPS.title}"]`)!);
+    o!.textarea.value = "Make the title bigger";
+    o!.textarea.dispatchEvent(new Event("input"));
+    o!.setCount(1);
+    await o!.send();
+    await until(() => (o!.thread.queue?.length ?? 0) === 1);
+    const queued = o!.thread.queue![0]!;
+    await until(() => bar()?.dataset.tcard === queued && !o!.busy);
+    expect(bar()!.classList.contains("working")).toBe(true);
+    expect($(".tcard .twtitle")?.textContent).toBe(o!.thread.asks.find((a) => a.id === queued)?.title);
+    expect(time()).toBe("Queued · next");
+    expect($(".tcard [data-card-stop]")).toBeNull();
+    expect($(".tcard [data-card-message]")?.textContent).toBe("Make the title bigger");
+    // It has not started: no step and no planned takes.
+    expect($(".tcard .tstep")?.hidden).toBe(true);
+    expect($(".tcard [data-card-plans]")?.hidden).toBe(true);
+    const cancel = $(".tcard [data-card-cancel]")!;
+    expect(cancel.textContent).toBe("Cancel");
+    cancel.click();
+    await until(() => o!.thread.queue === undefined);
+    // The first run goes on.
+    expect(o!.thread.running).toHaveLength(1);
+    fake.release("after-read");
+  });
+
+  it("keeps Stop in the header while take 2 is written, and Stop there stops the run but keeps take 1", async () => {
+    await start(["after-1"]);
+    await until(() => fake.waitsAt("after-1"));
+    await until(() => o!.thread.seq === fake.state.seq && !o!.busy);
+    expect(states()).toEqual(["ready", "writing", "wait"]);
+    expect(heads()).toContain("tib tstop");
+    $(".tcard [data-card-stop]")!.click();
+    await until(() => o!.thread.running.length === 0 && !o!.busy);
+    // Take 1 stays open and ready; the card keeps its take controls, and Stop goes.
+    expect(fake.state.takes[0]?.state).toBe("open");
+    await until(() => $(".tcard [data-card-stop]") === null);
+    expect(bar()!.classList.contains("working")).toBe(false);
+    expect(off(keep())).toBe(false);
+  });
+
+  it("in the side-by-side page, shows the title, the time and Stop in the chat's header until take 1 is ready", async () => {
+    const column = document.body.appendChild(document.createElement("div"));
+    const studio: StudioLink = { win: window, column, owns: () => true, docked: () => {}, leave: () => {} };
+    await start(["after-read", "after-1"], studio);
+    const head = () => o!.uiRoot.querySelector<HTMLElement>("[data-deck-head]");
+    const inHead = (sel: string) => head()?.querySelector<HTMLElement>(sel) ?? null;
+    await until(() => fake.waitsAt("after-read") && inHead("[data-card-stop]") !== null);
+    expect(inHead(".dtitle")?.textContent).toBe("ProjectCard");
+    expect(inHead("[data-card-time]")?.textContent).toMatch(/^0:0\d$/);
+    expect(inHead("[data-original], [data-card-skip], [data-card-keep], [data-take-tab]")).toBeNull();
+    // The card on the page has no header, and shows the message, the step and the planned takes.
+    expect($(".tcard .tch")?.hidden).toBe(true);
+    expect($(".tcard [data-card-message]")?.textContent).toBe("Make the budget easier to read");
+    expect($(".tcard .tstep")?.textContent).toBe("Reading ProjectCard.tsx");
+    expect(plans()).toHaveLength(3);
+
+    // Take 1 is ready: the chat's header holds the take's controls, with Stop while the run works.
+    await next("after-read", "after-1");
+    await until(() => inHead("[data-original]") !== null);
+    expect(inHead("[data-card-time]")).toBeNull();
+    expect(inHead("[data-card-keep]")?.getAttribute("aria-disabled")).toBeNull();
+    expect(inHead("[data-card-stop]")).not.toBeNull();
+    expect($(".tcard [data-card-plans]")?.hidden).toBe(true);
+    // Stop in the chat's header stops the run.
+    inHead("[data-card-stop]")!.click();
+    await until(() => o!.thread.running.length === 0 && !o!.busy);
+    await until(() => inHead("[data-card-stop]") === null);
+    column.remove();
   });
 });
