@@ -25,7 +25,13 @@ describe("update in place (morph, T-031)", () => {
     expect(add).toHaveBeenCalledWith(" and the button.");
     expect(live.firstChild).toBe(text);
     expect(word.toString()).toBe("heading");
-    // Text that changes in another way is set whole.
+    // Text that loses its end changes only after the start it keeps (T-049).
+    const cut = vi.spyOn(text, "replaceData");
+    morph(live, h("p", { class: "reply" }, "I look at the heading and the"));
+    expect(cut).toHaveBeenCalledWith(29, 8, "");
+    expect(live.firstChild).toBe(text);
+    expect(word.toString()).toBe("heading");
+    // Text that changes in another way changes after its first different letter.
     morph(live, h("p", { class: "reply" }, "Done."));
     expect(live.textContent).toBe("Done.");
     live.remove();

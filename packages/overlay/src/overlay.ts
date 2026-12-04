@@ -85,7 +85,7 @@ import { watchScheme } from "./scheme.ts";
 import { held, lower } from "./space.ts";
 import { css, MOTION, reducedCss } from "./styles.ts";
 import { IconTip } from "./tooltip.ts";
-import { NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
+import { liveReply, NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
 import { watchWheel } from "./wheel.ts";
 import { changeLine, plural, queuedTag, staleQuestion, staleToast, takeName } from "./words.ts";
 
@@ -340,6 +340,8 @@ export class Overlay {
   private sentAfter: string | null = null;
   /** The animation frame of the thread's glide to a new ask (glideDown), or 0. */
   private glide = 0;
+  /** Removes the glide's listeners for the person's own scroll. */
+  private glideEnd = () => {};
   private toastId = 0;
   private quickWas = false;
   /**
@@ -471,7 +473,8 @@ export class Overlay {
         this.refocusing = false;
       },
     });
-    this.logo = new LogoMotion(this.shadow);
+    // After a switch to Pulse during a run, the dot pulses once the brackets rest (T-049).
+    this.logo = new LogoMotion(this.shadow, undefined, () => this.render());
     setMotion(this.motion);
     this.tipEl = renderTip();
     this.menu = new SettingsMenu(this);
@@ -1115,8 +1118,12 @@ export class Overlay {
         this.setTab("thread");
         this.textarea.focus();
         return;
-      } else if (this.open && this.isOurs(e)) this.setOpen(false);
-      else return;
+      } else if (this.open && this.isOurs(e)) {
+        // The focus goes to the dock, not to the page, so Enter opens the panel again (T-049).
+        this.setOpen(false);
+        this.focusDock();
+        return;
+      } else return;
       this.render();
       return;
     }
@@ -1792,14 +1799,21 @@ export class Overlay {
   async send() {
     if (!this.canSend()) return;
     const message = this.draft.trim() || "Work on the comments I chose.";
-    // From the panel, the thread glides to the new ask when it shows, also when the person reads further up (T-043).
-    this.sentAfter = this.open ? this.lastAsk() : null;
     if (await this.ask(message, this.count, [...this.chosen])) {
       this.draft = "";
       this.textarea.value = "";
       this.chosen = [];
       this.render();
-    } else this.sentAfter = null;
+    }
+  }
+
+  /**
+   * With the panel open, the thread glides to the new ask when it shows,
+   * also when the person reads further up (T-043). That holds for an ask
+   * from Send, from a preset and from a take's card (T-049).
+   */
+  private glideToNextAsk(sent: boolean) {
+    this.sentAfter = sent && this.open ? this.lastAsk() : null;
   }
 
   /**
@@ -1815,6 +1829,7 @@ export class Overlay {
     // The take that serves the selection, else the take shown last (T-022).
     // With none, the ask starts from the files on disk.
     const base = this.baseTake();
+    this.glideToNextAsk(true);
     this.busy = "ask";
     this.render();
     try {
@@ -1840,6 +1855,7 @@ export class Overlay {
       store.set("tab", "thread");
       return true;
     } catch (e) {
+      this.glideToNextAsk(false);
       this.showToast((e as Error).message);
       return false;
     } finally {
@@ -1886,6 +1902,7 @@ export class Overlay {
     const ask = this.thread.entries.find((e) => e.id === take.of && e.who === "person");
     const els = findMarked({ stamps: (ask?.selection ?? []).map((s) => s.src) }, this.host);
     const context = pageContext(els, { host: this.host, scheme: this.pageScheme });
+    this.glideToNextAsk(true);
     this.busy = "ask";
     this.render();
     try {
@@ -1893,6 +1910,7 @@ export class Overlay {
       if (out.queued) this.showToast(`Queued: ${message}`);
       return true;
     } catch (e) {
+      this.glideToNextAsk(false);
       this.showToast((e as Error).message);
       return false;
     } finally {
@@ -2606,29 +2624,42 @@ export class Overlay {
   /**
    * Scrolls the thread to its bottom: a short glide, or a jump with
    * reduced motion. The glide aims at the bottom of each frame, so it
-   * follows a reply that grows meanwhile (T-043).
+   * follows a reply that grows meanwhile (T-043). A scroll of the person's
+   * own (the wheel, a touch, the scroll bar) stops it (T-049).
    */
   private glideDown(body: HTMLElement) {
-    cancelAnimationFrame(this.glide);
-    this.glide = 0;
+    this.stopGlide();
     if (reducedMotion()) {
       body.scrollTop = body.scrollHeight;
       return;
     }
     const from = body.scrollTop;
     const start = performance.now();
+    const own = ["wheel", "touchstart", "pointerdown"] as const;
+    const opts = { passive: true };
+    const stop = () => this.stopGlide();
+    for (const ev of own) body.addEventListener(ev, stop, opts);
+    this.glideEnd = () => {
+      for (const ev of own) body.removeEventListener(ev, stop);
+    };
     const step = (now: number) => {
       // The person closed the panel or opened another view: the glide stops.
-      if (!body.isConnected || !this.open || this.tab !== "thread") {
-        this.glide = 0;
-        return;
-      }
+      if (!body.isConnected || !this.open || this.tab !== "thread") return this.stopGlide();
       const k = Math.min(1, (now - start) / MOTION.glide);
       const to = body.scrollHeight - body.clientHeight;
       body.scrollTop = from + (to - from) * (1 - (1 - k) ** 3);
-      this.glide = k < 1 ? requestAnimationFrame(step) : 0;
+      if (k < 1) this.glide = requestAnimationFrame(step);
+      else this.stopGlide();
     };
     this.glide = requestAnimationFrame(step);
+  }
+
+  /** Stops the thread's glide (glideDown), if one runs. */
+  private stopGlide() {
+    cancelAnimationFrame(this.glide);
+    this.glide = 0;
+    this.glideEnd();
+    this.glideEnd = () => {};
   }
 
   /**
@@ -2670,9 +2701,11 @@ export class Overlay {
   }
 
   /**
-   * Puts the reply so far in place, without a whole render. The text node
-   * stays and takes only the new text at its end, so a selection in it
-   * holds (T-043). A thread at the bottom follows it.
+   * Puts the reply so far in place, without a whole render. It has the
+   * final reply's paragraphs and lines (T-049). The paragraphs that stay
+   * stay, and a text that grows takes only the new piece at its end
+   * (dom.ts, morph), so a selection in it holds (T-043). A thread at the
+   * bottom follows it.
    */
   private renderLive() {
     const el = this.ui.querySelector<HTMLElement>("[data-live]");
@@ -2680,16 +2713,7 @@ export class Overlay {
     const body = this.ui.querySelector<HTMLElement>(".body");
     // Read before the text grows: a long piece of text at once must not leave the bottom behind.
     const stick = body ? atEnd(body) : false;
-    const text = el.firstChild;
-    if (text instanceof Text) {
-      const now = this.live.text;
-      // Setting the whole text would drop a selection in it; adding the new piece keeps it.
-      if (now.startsWith(text.data)) {
-        if (now.length > text.data.length) text.appendData(now.slice(text.data.length));
-      } else text.data = now;
-    } else {
-      el.replaceChildren(document.createTextNode(this.live.text), h("span", { class: "caret", "aria-hidden": "true" }));
-    }
+    morphChildren(el, liveReply(this.live.text));
     if (body && stick) body.scrollTop = body.scrollHeight;
   }
 
@@ -2720,7 +2744,7 @@ export class Overlay {
     clearTimeout(this.resizeTimer);
     clearTimeout(this.snapTimer);
     clearTimeout(this.frameTimer);
-    cancelAnimationFrame(this.glide);
+    this.stopGlide();
     this.host.remove();
   }
 }

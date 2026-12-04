@@ -261,6 +261,47 @@ describe.skipIf(!chrome)("the logo while a run works (real Chrome, fake agent)",
     expect(errors).toEqual([]);
   });
 
+  it("shows the pulse after a switch to Pulse during a run only once the brackets sit on their corners (T-049)", async () => {
+    // Relay keeps a bracket moving most of the time, so the switch comes while one runs.
+    await setting("set:Working animation:relay");
+    await startSampling();
+    await startRun("switch");
+    await gate("switch");
+    await sleep(600);
+    await o("[data-dock]").click({ button: "right" });
+    await o("[data-menu] [data-mkey='item:settings']").click();
+    // Pulse, picked in the frame where a bracket has just left its corner.
+    await page.evaluate(
+      (h) =>
+        new Promise<void>((ok) => {
+          const root = document.querySelector(h)!.shadowRoot!;
+          const raf = (window as unknown as { __raf0: (cb: FrameRequestCallback) => number }).__raf0;
+          const tick = () => {
+            const moving = [...root.querySelectorAll(".dock svg[data-logo] path")].some((p) => {
+              const at = (((-Number.parseFloat(getComputedStyle(p).strokeDashoffset) % 96) + 96) % 96) / 24;
+              return Math.abs(at - Math.round(at)) > 0.01;
+            });
+            if (!moving) return raf(tick);
+            root.querySelector<HTMLElement>("[data-menu] [data-mkey='set:Working animation:pulse']")!.click();
+            ok();
+          };
+          raf(tick);
+        }),
+      HOST,
+    );
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await sleep(900);
+    const all = (await stopSampling()).filter((s) => s.at.length === 4);
+    await endRun("switch");
+    await setting("set:Working animation:hops");
+    const pulsing = all.filter((s) => s.pulse !== "");
+    expect(pulsing.length).toBeGreaterThan(10);
+    // Before T-049 the dot pulsed for about 18 frames while the brackets still ran to their corners.
+    expect(pulsing.filter((s) => !formed(s))).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
   it("pulses the dot and keeps the brackets still with Motion at Reduced, and Full moves them on a reduced system", async () => {
     await setting("set:Motion:reduce");
     expect(await page.evaluate((h) => document.querySelector(h)!.getAttribute("data-motion"), HOST)).toBe("reduce");

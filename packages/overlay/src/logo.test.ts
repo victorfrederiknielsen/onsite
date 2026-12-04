@@ -302,6 +302,34 @@ describe("the logo motion on the page", () => {
     expect(logo.moving).toBe(false);
   });
 
+  it("shows the pulse after a switch to Pulse only once the brackets sit on their corners (T-049)", () => {
+    const root = page();
+    const f = fakeClock();
+    let rests = 0;
+    const logo = new LogoMotion(root, f.clock, () => rests++);
+    logo.paint();
+    logo.update(true, "hops", false);
+    // Into the first hop: the brackets are between two corners.
+    f.frames(TRAVEL.hopRest + 100);
+    logo.update(true, "pulse", false);
+    expect(logo.places).not.toBeNull();
+    expect(logo.pulse).toBe(false);
+    expect(rests).toBe(0);
+    // The hop ends on the next corners: the motion stops, and the overlay draws the pulse.
+    f.frames(TRAVEL.hopMove + 100);
+    expect(logo.moving).toBe(false);
+    expect(offsets(root)).toEqual(["", "", "", ""]);
+    expect(logo.pulse).toBe(true);
+    expect(rests).toBe(1);
+    // A run that ends while the brackets move calls nothing: no pulse is due.
+    logo.update(true, "relay", false);
+    f.frames(TRAVEL.relayRun / 2);
+    logo.update(false, "relay", false);
+    f.frames(2000);
+    expect(logo.pulse).toBe(false);
+    expect(rests).toBe(1);
+  });
+
   it("waits while no logo shows, such as with the icon hidden, and goes on at the next render", () => {
     const root = h("div", null);
     const f = fakeClock();

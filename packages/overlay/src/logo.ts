@@ -195,14 +195,23 @@ export class LogoMotion {
   /** The places that the last draw set on the page. */
   private drawn = "";
 
+  /**
+   * @param rest Called when the brackets come to rest on their corners and
+   *   the dot should pulse: the overlay draws the pulse then.
+   */
   constructor(
     private readonly root: ParentNode,
     private readonly clock: Clock = browserClock,
+    private readonly rest: () => void = () => {},
   ) {}
 
-  /** True while the logo shows the dot pulse: a run works, and the rule is Pulse or the motion is reduced. */
+  /**
+   * True while the logo shows the dot pulse: a run works, the rule is Pulse
+   * or the motion is reduced, and the brackets sit on their corners. After
+   * a switch to Pulse, the pulse waits for the move to end (T-049).
+   */
   get pulse(): boolean {
-    return pulses(this.working, this.rule, this.reduced);
+    return pulses(this.working, this.rule, this.reduced) && !this.travel;
   }
 
   /** True while a frame is scheduled. Nothing is scheduled while the logo rests. */
@@ -271,6 +280,7 @@ export class LogoMotion {
     }
     this.draw();
     if (this.travel) this.raf = this.clock.request(this.tick);
+    else if (this.pulse) this.rest();
   };
 
   private draw(force = false) {

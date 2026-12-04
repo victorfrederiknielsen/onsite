@@ -517,9 +517,9 @@ describe("Working animation and Motion (T-039)", () => {
     expect(o!.logo.moving).toBe(true);
     $('[data-menu] [data-mkey="set:Working animation:pulse"]')!.click();
     await until(() => fake.prefs.working === "pulse");
-    expect(pulses()).toBe(true);
-    // The relay finishes its move and stops: the dot pulses with CSS, and no frame is scheduled.
+    // The relay finishes its move and stops: then the dot pulses with CSS, and no frame is scheduled (T-049).
     await until(() => !o!.logo.moving, 3000);
+    await until(() => pulses());
     // The other prefs stay.
     expect(fake.prefs.scheme).toBe("auto");
     expect(sessionStorage.getItem("onsite:working")).toBe("pulse");
