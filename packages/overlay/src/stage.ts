@@ -35,6 +35,9 @@ export const PRESET_LABEL: Readonly<Record<ViewportPreset, string>> = {
   phone: "Phone",
 };
 
+/** The name of each preset in the size line, where "1440" alone would repeat the width. */
+export const PRESET_NAME: Readonly<Record<ViewportPreset, string>> = { ...PRESET_LABEL, desktop: "Desktop" };
+
 /** The space between the stage's edge and the frame, in pixels. */
 export const STAGE_PAD = 24;
 /** The height of the size line above the frame, with its gap, in pixels. */
@@ -96,7 +99,7 @@ export function presetOf(size: Size): Exclude<ViewportPreset, "fit"> | undefined
 
 /** The size line above the frame, such as "1280 × 800 · Laptop" or "860 × 780 · Custom". */
 export function sizeLine(size: Size, pref: ViewportPref): string {
-  const name = pref.preset ? PRESET_LABEL[pref.preset] : "Custom";
+  const name = pref.preset ? PRESET_NAME[pref.preset] : "Custom";
   return `${Math.round(size.w)} × ${Math.round(size.h)} · ${name}`;
 }
 

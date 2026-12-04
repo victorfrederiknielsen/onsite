@@ -98,6 +98,7 @@ describe("a drag of the frame's edge", () => {
 describe("the size line", () => {
   it("names the size and the preset, or Custom", () => {
     expect(sizeLine({ w: 1280, h: 800 }, { preset: "laptop" })).toBe("1280 × 800 · Laptop");
+    expect(sizeLine({ w: 1440, h: 900 }, { preset: "desktop" })).toBe("1440 × 900 · Desktop");
     expect(sizeLine({ w: 952.4, h: 624 }, { preset: "fit" })).toBe("952 × 624 · Fit");
     expect(sizeLine({ w: 860, h: 780 }, { w: 860, h: 780 })).toBe("860 × 780 · Custom");
   });

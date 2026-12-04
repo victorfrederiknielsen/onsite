@@ -65,7 +65,7 @@ const studioCss = `
   -webkit-font-smoothing: antialiased; }
 @media (max-width: 900px) { .studio { --col: 340px; } }
 button, input { font: inherit; color: inherit; }
-.sbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-width: 0;
+.sbar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px; min-width: 0;
   background: var(--os-panel); border-bottom: 1px solid var(--os-line); }
 .brand { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; letter-spacing: -.01em; flex: 0 0 auto; }
 .path { display: flex; align-items: center; flex: 1 1 220px; min-width: 120px; max-width: 420px; height: 32px; padding: 0 2px 0 10px;
