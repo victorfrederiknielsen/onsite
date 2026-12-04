@@ -72,14 +72,20 @@ if (bump) {
 }
 
 const problems = [];
-const dirty = read("git", ["status", "--porcelain", "--", "packages", "package.json", "package-lock.json"]);
-if (dirty)
-  problems.push(
-    `Commit or stash these changes first: ${dirty
-      .split("\n")
-      .map((l) => l.slice(3))
-      .join(", ")}.`,
-  );
+// The status lines are read untrimmed: each starts with two status letters and a space, which may be a space too.
+const status = execFileSync(
+  "git",
+  ["status", "--porcelain=v1", "-z", "--", "packages", "package.json", "package-lock.json"],
+  {
+    cwd: repo,
+    encoding: "utf8",
+  },
+);
+const dirty = status
+  .split("\0")
+  .filter(Boolean)
+  .map((l) => l.slice(3));
+if (dirty.length) problems.push(`Commit or stash these changes first: ${dirty.join(", ")}.`);
 if (read("git", ["fetch", "--quiet"]) === null) problems.push("git fetch failed. Check the network and the remote.");
 const behind = read("git", ["rev-list", "--count", "HEAD..@{u}"]);
 if (behind === null) problems.push("The branch has no remote branch. Push it with `git push -u` first.");
@@ -124,16 +130,20 @@ if (check) {
   }
 }
 
-// 3. The bump.
+// 3. The bump. A dry run sets the new version only for step 4, so npm's own
+// dry run sees it, and then puts both files back as they were.
+const before = { pkg: readFileSync(pkgFile, "utf8"), lock: readFileSync(lockFile, "utf8") };
+const setVersion = () => {
+  writeFileSync(pkgFile, before.pkg.replace(`"version": "${pkg.version}"`, `"version": "${version}"`));
+  const lock = JSON.parse(before.lock);
+  lock.packages["packages/vite"].version = version;
+  writeFileSync(lockFile, `${JSON.stringify(lock, null, 2)}\n`);
+};
 if (version !== pkg.version) {
+  setVersion();
   if (dry) {
     console.log(`\nOnsite: a real run sets ${pkg.version} → ${version}, commits it and pushes.`);
   } else {
-    const text = readFileSync(pkgFile, "utf8");
-    writeFileSync(pkgFile, text.replace(`"version": "${pkg.version}"`, `"version": "${version}"`));
-    const lock = JSON.parse(readFileSync(lockFile, "utf8"));
-    lock.packages["packages/vite"].version = version;
-    writeFileSync(lockFile, `${JSON.stringify(lock, null, 2)}\n`);
     step("git", ["commit", "--quiet", "-m", `Release ${pkg.name} ${version}`, "--", pkgFile, lockFile]);
     step("git", ["push", "--quiet"]);
     console.log(`\nOnsite: set ${pkg.version} → ${version}, committed and pushed.`);
@@ -152,5 +162,10 @@ try {
     console.error(
       `Onsite: ${version} is committed and pushed but not published. Run \`npm run release\` to try again.`,
     );
-  process.exit(1);
+  process.exitCode = 1;
+} finally {
+  if (dry) {
+    writeFileSync(pkgFile, before.pkg);
+    writeFileSync(lockFile, before.lock);
+  }
 }
