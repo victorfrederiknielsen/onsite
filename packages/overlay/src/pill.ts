@@ -1,5 +1,4 @@
-// The toast as a pill that grows out of the dock (T-037; the mock "Morph"
-// in design/mocks/toast-from-logo.html). The round dock stretches into a
+// The toast as a pill that grows out of the dock (T-037). The round dock stretches into a
 // pill with the logo at its end, and the words fade in once the pill has
 // room. When the toast goes, the words fade out and the pill folds back
 // into the dock.

@@ -7,8 +7,6 @@
 // - serves the shown take's files in place of the disk's (`load`,
 //   `resolveId`) and switches takes in one HMR round;
 // - adds the overlay to the page.
-//
-// See docs/adr/0001-one-npm-package-inside-the-vite-dev-server.md.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";

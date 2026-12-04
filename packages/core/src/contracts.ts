@@ -3,9 +3,6 @@
 //
 // Owner: the lead. A stream that needs a change asks the lead, who changes
 // it on main and tells every stream to merge main (AGENTS.md).
-//
-// Sources: Loupe's internal/inapp/thread.go and ADR 0062. Names follow
-// docs/adr/0001-one-npm-package-inside-the-vite-dev-server.md.
 
 // ─── Names ──────────────────────────────────────────────────────────────
 

@@ -1,17 +1,7 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "files": {
-    "includes": [
-      "**",
-      "!**/dist",
-      "!**/node_modules",
-      "!**/.onsite",
-      "!**/.pack",
-      "!**/*.dc.html",
-      "!design",
-      "!**/*.md",
-      "!**/.claude"
-    ]
+    "includes": ["**", "!**/dist", "!**/node_modules", "!**/.onsite", "!**/.pack", "!design", "!**/*.md", "!**/.claude"]
   },
   "formatter": {
     "indentStyle": "space",

@@ -1,6 +1,6 @@
 # Onsite brand
 
-Chosen 2026-11-28 (T-200). Source: the design canvas "Loupe in-app overlay", artboard "Onsite logo" (https://claude.ai/artifact/Jxj5jyG9JMXtfMKm9koNbn).
+Chosen 2026-11-28.
 
 - **Mark (A, Corners):** four selection corners around one amber dot. `mark-dark.svg` on dark grounds, `mark-light.svg` on light grounds.
 - **Wordmark (D):** "onsite" in lowercase, Inter Bold, letter-spacing −1.5 px at 44 px. Set next to the mark: mark height ≈ 1.3 × the x-height of the wordmark, gap 16 px at that size.

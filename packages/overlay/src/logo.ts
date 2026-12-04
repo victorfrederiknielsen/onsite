@@ -1,6 +1,6 @@
 // The logo while a run works (T-039). The four corner brackets of the mark
-// move round its square, clockwise along the edge, by one of two rules from
-// the mock design/mocks/working-logo.html: Corner hops or Relay. Each
+// move round its square, clockwise along the edge, by one of two rules:
+// Corner hops or Relay. Each
 // bracket is a 12-unit dash of one closed path round the square, 96 units
 // long (icons.ts, mark). At rest each dash sits on a corner.
 //

@@ -14,9 +14,8 @@ Line: **"Onsite: design in your running app."**
 | `packages/overlay`   | The in-page UI. One bundled browser file. `dev/` has a fake server for working on it alone.                                                                          |
 | `examples/react-app` | Ledgerly, the example app with made-up data.                                                                                                                         |
 | `test/e2e`           | Tests in a real Chrome.                                                                                                                                              |
-| `design/`            | The design canvas source (`canvas/`) and the logo (`brand/`).                                                                                                        |
-| `docs/adr/`          | Decisions.                                                                                                                                                           |
-| `work/tickets/`      | Work.                                                                                                                                                                |
+| `design/brand`       | The logo.                                                                                                                                                            |
+| `work/`              | Local notes: decisions (`adr/`) and tickets (`tickets/`). Git ignores it.                                                                                            |
 
 ## Rules
 
@@ -25,8 +24,8 @@ Line: **"Onsite: design in your running app."**
 3. **Tests run offline.** No network, no model, no login. Use the fakes: `FakeAgent` (`packages/agent/src/fake.ts`) replays scripted tool calls; the fake server (`packages/overlay/dev/fake-server.ts`) answers the overlay. A test that needs Chrome skips when `test/e2e/chrome.ts` finds none. A test with the real Agent SDK runs only when `ONSITE_REAL_AGENT=1`.
 4. **TypeScript, strict.** ESM only. Imports between files in one package use the `.ts` extension. Packages import each other by name (`@onsite/core`).
 5. **The contracts are shared.** `packages/core/src/contracts.ts` holds types and constants only. Change it only through the lead.
-6. **Decisions are short ADRs** in `docs/adr/`, from `docs/adr/template.md`. Write one when you choose between real options or break an earlier rule.
-7. **Work is Markdown tickets** in `work/tickets/`, from `work/tickets/template.md`. Tick the "Done when" items as they land. Write what changed, the tests and the rough edges in the ticket's notes.
+6. **Notes stay local.** Decisions (`work/adr/`) and tickets (`work/tickets/`) are optional notes in `work/`, which git ignores. Use them when they help. Nothing in the repository depends on them, and a clone does not have them.
+7. **Explain in the code and the commit.** Write why a change is needed in the commit message, and why code is shaped the way it is in a comment next to it. Some comments name a ticket or an ADR, such as "(T-039)": that note is in the author's local `work/`.
 8. **Commit after each working step.** Small commits with a plain message. Never publish to npm until the person says so.
 9. **Few runtime dependencies.** Each one lands in the person's dev server. Ask the lead before you add one.
 10. **Never change the app's layout.** Everything Onsite draws lives in its own layer, in a shadow root. Never set a style, class or attribute on the app's elements.
@@ -65,7 +64,3 @@ Line: **"Onsite: design in your running app."**
   Add `-- --dry-run` to check everything without publishing or tagging.
 - The Vite 6 test run installs in `packages/vite/test/vite6` through the plugin's postinstall (ADR 0004). Update its lockfile with `npm i` in that folder.
 - `npm run check:pack` packs the plugin, installs the tarball offline into a fresh Vite and React app, and checks the overlay, a stamp and a route. Run it before a publish.
-
-## Source of the design
-
-The prototype was built inside Loupe (`~/Documents/designthingy`): ADR 0062 and tickets T-194 to T-200 there. The design canvas is `design/canvas/` (artboards: Prototype `Main.dc.html`, Overlay parts `States.dc.html`, Motion spec `Motion.dc.html`, Graphite `Graphite.dc.html`, Onsite logo `Logo.dc.html`). Ignore the canvas's mock Instruqt page and its scripted fake runs.

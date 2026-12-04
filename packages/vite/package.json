@@ -5,6 +5,13 @@
   "type": "module",
   "description": "Onsite: design in your running app. The Vite plugin.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/victorfrederiknielsen/onsite.git",
+    "directory": "packages/vite"
+  },
+  "homepage": "https://github.com/victorfrederiknielsen/onsite#readme",
+  "bugs": "https://github.com/victorfrederiknielsen/onsite/issues",
   "keywords": [
     "vite",
     "vite-plugin",
