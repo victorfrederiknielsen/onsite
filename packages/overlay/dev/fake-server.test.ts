@@ -21,7 +21,7 @@ describe("FakeOnsite", () => {
   it("streams a scripted run into takes, text and flashes", async () => {
     const { fake, sent } = make();
     const { run } = await fake.routes["POST ask"]({ message: "Budget", count: 2, context });
-    await until(() => fake.state.running === "");
+    await until(() => fake.state.running.length === 0);
     expect(fake.state.takes.map((t) => t.id)).toEqual([`${run}-1`, `${run}-2`]);
     expect(fake.state.shown).toBe(`${run}-1`);
     expect(sent.some((s) => s.event === "onsite:text")).toBe(true);
@@ -32,7 +32,7 @@ describe("FakeOnsite", () => {
     const { fake } = make();
     const a = await fake.routes["POST ask"]({ message: "a", context });
     const b = await fake.routes["POST ask"]({ message: "b", context });
-    await until(() => fake.state.running === "" && !fake.state.queue);
+    await until(() => fake.state.running.length === 0 && !fake.state.queue);
     expect(fake.state.showing).toEqual([`${a.run}-1`, `${b.run}-1`]);
     expect(fake.state.shown).toBe(`${b.run}-1`);
     // Both write the card and the style: the older take is covered by the newer.
@@ -46,7 +46,7 @@ describe("FakeOnsite", () => {
   it("keeps, then undoes", async () => {
     const { fake } = make();
     const { run } = await fake.routes["POST ask"]({ message: "x", context });
-    await until(() => fake.state.running === "");
+    await until(() => fake.state.running.length === 0);
     const kept = await fake.routes["POST keep"]({ take: `${run}-1` });
     expect(fake.state.takes[0]?.state).toBe("kept");
     await fake.routes["POST undo"]({ change: kept.change });
@@ -145,7 +145,7 @@ describe("FakeOnsite", () => {
     const { fake } = make();
     const { run } = await fake.routes["POST ask"]({ message: "x", context });
     await fake.routes["POST stop"]({ run });
-    expect(fake.state.running).toBe("");
+    expect(fake.state.running).toEqual([]);
     expect(fake.state.entries.at(-1)?.stopped).toBe(true);
   });
 });

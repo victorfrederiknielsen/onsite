@@ -66,7 +66,9 @@ describe.skipIf(!chrome)("the toast grows out of the dock (real Chrome, fake age
   const disk = () => readFileSync(join(app.root, FILE), "utf8");
   const h1 = (text: string) => page.waitForFunction((t) => document.querySelector("h1")?.textContent === t, text);
   const idle = () =>
-    expect.poll(async () => (await route<ThreadState>(page, "GET", "state")).running, { timeout: 10_000 }).toBe("");
+    expect
+      .poll(async () => (await route<ThreadState>(page, "GET", "state")).running.length, { timeout: 10_000 })
+      .toBe(0);
   const words = () => o(".dockpill .toast").textContent();
 
   /** Pins a comment on an element from the quick chat: Onsite says so in a toast. */

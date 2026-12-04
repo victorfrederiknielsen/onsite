@@ -125,7 +125,7 @@ describe.skipIf(!chrome)("quick option moves on a take's card (real Chrome, fake
       await page.click(BUTTON, { modifiers: ["Alt"] });
       await o("[data-quick] textarea").fill("Try spacing");
       await o("[data-quick] [data-send]").click();
-      await expect.poll(() => app.core.state().running, { timeout: 10_000 }).toBe("");
+      await expect.poll(() => app.core.state().running.length, { timeout: 10_000 }).toBe(0);
       take = app.core.state().takes[0]!.id;
       await expect.poll(shows).toEqual(["1px", "none"]);
       await o(".tcard").waitFor();

@@ -53,7 +53,9 @@ describe.skipIf(!chrome)("the logo while a run works (real Chrome, fake agent)",
     expect(app.agent.waitsAt(name)).toBe(true);
   };
   const idle = () =>
-    expect.poll(async () => (await route<ThreadState>(page, "GET", "state")).running, { timeout: 10_000 }).toBe("");
+    expect
+      .poll(async () => (await route<ThreadState>(page, "GET", "state")).running.length, { timeout: 10_000 })
+      .toBe(0);
 
   /** Starts a run that reads a file a few times, so state events render the dock, and then waits at a gate. */
   const startRun = async (name: string) => {

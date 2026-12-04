@@ -126,7 +126,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     });
     // A take shows before the dev server starts, as after a restart.
     const { run } = await core.ask({ message: "Make the card big", context });
-    await until("the first run", () => core.state().running === "");
+    await until("the first run", () => core.state().running.length === 0);
     take1 = `${run}-1`;
     expect(core.state().shown).toBe(take1);
 
@@ -255,7 +255,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
       ],
     };
     const { run } = await ok<{ run: string }>(post("ask", { message: "Refine", context }));
-    await until("the run", () => core.state().running === "");
+    await until("the run", () => core.state().running.length === 0);
     const take2 = `${run}-1`;
     expect(core.state().shown).toBe(take2);
     await until("the flashes", () => custom("onsite:flash").length >= 2);
@@ -448,7 +448,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     };
     msgs.length = 0;
     const { run } = await ok<{ run: string }>(post("ask", { message: "Again", context }));
-    await until("the run", () => core.state().running === "");
+    await until("the run", () => core.state().running.length === 0);
     const take3 = `${run}-1`;
     expect(core.state().shown).toBe(take3);
     await until("the writes' updates", () => paths().includes("/src/styles.css"));
@@ -482,7 +482,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
   });
 
   it("serves the takes of two asks at once, and switches one ask with an update of its files only", async () => {
-    // Ask A works; ask B waits in the queue, so it starts from the disk.
+    // Ask A works; ask B starts beside it, since two runs work at once, so it starts from the disk.
     byMessage.A = {
       steps: [
         { wait: 150 },
@@ -498,8 +498,8 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     };
     const a = await ok<{ run: string }>(post("ask", { message: "A", context }));
     const b = await ok<{ run: string; queued?: number }>(post("ask", { message: "B", context }));
-    expect(b.queued).toBe(1);
-    await until("both runs", () => core.state().running === "" && core.state().showing.length === 2);
+    expect(b.queued).toBeUndefined();
+    await until("both runs", () => core.state().running.length === 0 && core.state().showing.length === 2);
     await new Promise((r) => setTimeout(r, 300));
     const [a1, b1] = [`${a.run}-1`, `${b.run}-1`];
     expect(core.state().showing).toEqual([a1, b1]);
@@ -582,7 +582,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
       ],
     };
     const { run } = await ok<{ run: string }>(post("ask", { message: "Option", context }));
-    await until("the run", () => core.state().running === "");
+    await until("the run", () => core.state().running.length === 0);
     const take = `${run}-1`;
     expect(core.state().showing).toContain(take);
     await new Promise((r) => setTimeout(r, 300));
@@ -657,7 +657,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     };
     msgs.length = 0;
     const { run } = await ok<{ run: string }>(post("ask", { message: "Pair", context }));
-    await until("the run", () => core.state().running === "");
+    await until("the run", () => core.state().running.length === 0);
     await until("the writes' updates", () => paths().includes("/src/styles.css"));
     // The page fetches the style's update: the transform reads the take's style and waits.
     await new Promise((r) => setTimeout(r, 5));
@@ -692,7 +692,7 @@ describe.each(VERSIONS)("the plugin in a real Vite $name dev server", (v) => {
     };
     msgs.length = 0;
     const { run } = await ok<{ run: string }>(post("ask", { message: "Disk", context }));
-    await until("the run", () => core.state().running === "");
+    await until("the run", () => core.state().running.length === 0);
     await until("the writes' updates", () => paths().includes("/src/styles.css"));
     const h = holdNext("src/styles.css");
     const old = code("/src/styles.css");

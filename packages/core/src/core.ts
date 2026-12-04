@@ -36,12 +36,12 @@ import type {
   Tool,
   Workspace,
 } from "./contracts.ts";
-import { MAX_QUEUE, MAX_TAKES, TIME_PER_TAKE_MS } from "./contracts.ts";
+import { DEFAULT_RUNS_AT_ONCE, MAX_QUEUE, MAX_RUNNING, MAX_TAKES, TIME_PER_TAKE_MS } from "./contracts.ts";
 import { OnsiteError } from "./errors.ts";
 import { buildChanges, buildDiff } from "./export/changes.ts";
 import { changedLines, fileStat } from "./export/diff.ts";
 import { buildExport } from "./export/export.ts";
-import { Fold, parseStamp, STOPPED_REASON, takeReady } from "./fold.ts";
+import { askTitle, Fold, parseStamp, STOPPED_REASON, takeReady } from "./fold.ts";
 import { Log } from "./log.ts";
 import { checkValue, stripMarks, writeOption } from "./options.ts";
 import { readPrefs, writePrefs } from "./prefs.ts";
@@ -91,26 +91,34 @@ export const CANCELED_REASON = "You canceled this ask before it started.";
 /** The reason of an ask that waited in the queue when Onsite closed. */
 export const CLOSED_REASON = "Onsite closed before this ask started.";
 
-/** An ask that waits in the queue for the runs before it. It is in the log already. */
+/** An ask that waits in the queue for a free run. It is in the log already. */
 interface Waiting {
   run: RunId;
+  /** The ask of the run. A run of an ask whose run works waits until that run ends. */
+  ask: RunId;
   req: AskRequest;
   count: number;
   comments: CommentView[];
-  /** The take of a finished run that the ask builds on. It stays open until the ask starts. */
-  base?: Take;
+  /**
+   * The take that the ask builds on: a take of a run that has ended, or a
+   * take of the run's own ask. It stays open until the ask starts, and the
+   * run reads its files when it starts.
+   */
+  baseId?: TakeId;
 }
 
-/** The run that works now. */
+/** A run that works now. */
 interface Active {
   run: RunId;
+  /** The ask of the run. */
+  ask: RunId;
   ctrl: AbortController;
   ws?: TakeWorkspace;
   /** The person pressed Stop. */
   stopped: boolean;
   /** The run reached its time limit, after this many milliseconds. 0 while it has not. */
   timedOut: number;
-  /** The person showed a take of this run, or the original for it, since the ask. */
+  /** The person showed a take of this run's ask, or the original for it, since the ask. */
   personShowed: boolean;
   /** The core showed this run's take 1 after its first write. */
   autoShown: boolean;
@@ -139,6 +147,11 @@ function bad(message: string): never {
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** The runs at once from the prefs: 1 to MAX_RUNNING, else the default. */
+function runsAtOnceOf(v: unknown): number {
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_RUNNING ? v : DEFAULT_RUNS_AT_ONCE;
 }
 
 function checkContext(v: unknown, what: string): PageContext {
@@ -185,10 +198,13 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   const listeners = new Set<(e: CoreEvent) => void>();
   let lastShown = fold.shown();
   let lastShowing = fold.showing();
-  let active: Active | undefined;
+  /** The runs that work now, by run, in the order they started. */
+  const active = new Map<RunId, Active>();
+  /** The most runs that work at once, from the prefs. */
+  let runsAtOnce = runsAtOnceOf((await readPrefs(onsiteDir)).runsAtOnce);
   /** The keeps that stopped a run and are not done yet: the queue waits for them. */
   let holding = 0;
-  /** The asks that wait for the running run, first in, first out. */
+  /** The asks that wait for a free run, first in, first out. */
   const waiting: Waiting[] = [];
   let closed = false;
   let queue: Promise<unknown> = Promise.resolve();
@@ -206,16 +222,26 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     }
   }
 
+  /** The runs that work now and have not ended, in the order they started. */
+  const workingRuns = (): Active[] => [...active.values()].filter((a) => !a.ended);
+  /** The run, when it works now. */
+  const workingRun = (run: RunId | undefined): Active | undefined => {
+    const a = run === undefined ? undefined : active.get(run);
+    return a && !a.ended ? a : undefined;
+  };
+  /** The run of an ask that works now, if any. */
+  const workingInAsk = (ask: RunId): Active | undefined => workingRuns().find((a) => a.ask === ask);
+
   function state() {
     return fold.state(
-      active && !active.ended ? { run: active.run, text: active.live } : undefined,
+      workingRuns().map((a) => ({ run: a.run, text: a.live })),
       waiting.map((w) => w.run),
       stale,
     );
   }
 
   /**
-   * The shown takes that serve these files, in run order. A file's take is
+   * The shown takes that serve these files, in ask order. A file's take is
    * the newest shown take that holds it; an older take that holds it too is
    * covered and serves nothing. A file that no shown take holds adds
    * none.
@@ -346,11 +372,11 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
 
   /**
    * Reads the disk for every open take and notes the stale ones.
-   * When a shown take is stale, its run shows the original: at start
+   * When a shown take is stale, its ask shows the original: at start
    * (changed undefined) always, later only when one of the changed paths
    * is the take's. So a person who chose to show a stale take keeps it
-   * until a file of it changes again. The other runs keep what they show
-   *. The state goes out when it changed.
+   * until a file of it changes again. The other asks keep what they show.
+   * The state goes out when it changed.
    */
   async function checkStale(changed?: ReadonlySet<string>): Promise<void> {
     const next = new Map<TakeId, string[]>();
@@ -368,7 +394,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         (id) =>
           next.has(id) && (changed === undefined || (fold.take(id)?.take.files ?? []).some((f) => changed.has(f.path))),
       );
-    for (const id of hits) append("shown", { take: "", run: fold.runOf(id) }, "stale");
+    for (const id of hits) append("shown", { take: "", run: fold.askOf(id) }, "stale");
     if (hits.length === 0 && JSON.stringify([...next]) !== before) emit({ type: "state", state: state() });
   }
 
@@ -390,59 +416,61 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   }
 
   /**
-   * The files that the working run has read or written so far. A keep, a
-   * skip or an undo waits for them: the run reads the disk, and must see
-   * one version of each file. Other files stay free while it works.
+   * The files that the working runs have read or written so far. A keep, a
+   * skip or an undo waits for them: a run reads the disk, and must see
+   * one version of each file. Other files stay free while the runs work.
    */
   function inUse(): Set<string> {
     const out = new Set<string>();
-    if (!active || active.ended) return out;
-    const steps = state().entries.find((e) => e.id === active?.run && e.who === "person")?.steps ?? [];
-    for (const st of steps) if (st.tool !== "src_list" && st.path) out.add(st.path);
-    for (const t of active.ws?.takes() ?? []) for (const f of t.files) out.add(f.path);
+    for (const a of workingRuns()) {
+      for (const st of fold.stepsOf(a.run)) if (st.tool !== "src_list" && st.path) out.add(st.path);
+      for (const t of a.ws?.takes() ?? []) for (const f of t.files) out.add(f.path);
+    }
     return out;
   }
 
+  /** Refuses a change of a take that an ask in the queue builds on. */
+  function notQueuedOn(what: string, take: TakeId): void {
+    if (waiting.some((w) => w.baseId === take)) {
+      throw new OnsiteError("busy", `an ask in the queue builds on this take; ${what} after it starts, or cancel it`);
+    }
+  }
+
   /**
-   * Refuses a change of a take of the working run, or of a file that the
-   * working run uses. A keep or a skip of a ready take of the working run
+   * Refuses a change of a take of a working run, or of a file that a
+   * working run uses. A keep or a skip of a ready take of a working run
    * does not come here.
    */
   function notInUse(what: string, paths: string[], take?: Take): void {
-    if (active && !active.ended && take && fold.take(take.id)?.view.of === active.run) {
+    if (take && workingRun(fold.take(take.id)?.view.of)) {
       throw new OnsiteError("busy", "the agent still writes this take; wait until it is done, or stop the run");
     }
     // A take that a run or a waiting ask builds on stays open until that run ends.
-    if (take && active && !active.ended && fold.ask(active.run)?.base === take.id) {
+    if (take && workingRuns().some((a) => fold.ask(a.run)?.base === take.id)) {
       throw new OnsiteError("busy", `the run that works builds on this take; ${what} after it ends`);
     }
-    if (take && waiting.some((w) => w.base?.id === take.id)) {
-      throw new OnsiteError("busy", `an ask in the queue builds on this take; ${what} after it starts, or cancel it`);
-    }
+    if (take) notQueuedOn(what, take.id);
     const used = inUse();
     const hit = paths.find((p) => used.has(p));
     if (hit) throw new OnsiteError("busy", `the run that works uses ${hit}; ${what} after it ends`);
   }
 
-  /** The run that works now and has not ended, if any. */
-  const working = (): Active | undefined => (active && !active.ended ? active : undefined);
-
-  /** True when the take is a ready take of the run that works. */
-  function readyInRun(id: unknown): boolean {
-    const a = working();
+  /** The working run of a take, when the take is a ready take of it. */
+  function readyIn(id: unknown): Active | undefined {
     const v = typeof id === "string" ? fold.take(id)?.view : undefined;
-    return Boolean(a && v && v.state === "open" && v.of === a.run && takeReady(v, a.run));
+    const a = workingRun(v?.of);
+    return a && v && v.state === "open" && takeReady(v, [a.run]) ? a : undefined;
   }
 
   /**
-   * A keep of a ready take of the run that works stops the run first, and
+   * A keep of a ready take of a working run stops that run first, and
    * waits for its end. The next ask in the queue waits
    * until the caller calls release, so it reads the kept files. Returns
-   * false when the take is not a ready take of the working run.
+   * false when the take is not a ready take of a working run.
    */
   async function stopFor(id: unknown): Promise<boolean> {
-    const a = working();
-    if (!a || !readyInRun(id)) return false;
+    const a = readyIn(id);
+    if (!a) return false;
     holding++;
     a.stopped = true;
     a.ctrl.abort();
@@ -457,14 +485,14 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   }
 
   /**
-   * The ready take that a run shows after the person skipped `after` while
-   * the run works: the next one by number, else the first one. A
+   * The ready take that a run's ask shows after the person skipped `after`
+   * while the run works: the run's next one by number, else its first one. A
    * stale take never. Undefined when none is ready.
    */
   function nextReady(run: RunId, after: number): TakeId | undefined {
     const ready = fold
       .takeViews()
-      .filter((v) => v.of === run && v.state === "open" && takeReady(v, run) && !stale.has(v.id))
+      .filter((v) => v.of === run && v.state === "open" && takeReady(v, [run]) && !stale.has(v.id))
       .sort((x, y) => x.no - y.no);
     return (ready.find((v) => v.no > after) ?? ready[0])?.id;
   }
@@ -500,13 +528,17 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
 
   function startRun(
     run: RunId,
+    ask: RunId,
     req: AskRequest,
     count: number,
-    base: Take | undefined,
+    baseId: TakeId | undefined,
     comments: CommentView[],
   ): Active {
+    // The base take as it is when the run starts: a waiting ask reads it now.
+    const base = baseId ? fold.take(baseId)?.take : undefined;
     const a: Active = {
       run,
+      ask,
       ctrl: new AbortController(),
       stopped: false,
       timedOut: 0,
@@ -517,6 +549,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       ended: false,
       done: Promise.resolve(),
     };
+    active.set(run, a);
     a.done = work(a, req, count, base, comments).catch((err) => {
       console.error("Onsite: a run failed in the core:", err);
     });
@@ -535,10 +568,10 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         emit({ type: "wrote", take: p.take, path: p.path, from: p.from, to: p.to });
         // The first write into take 1 shows it, so each next write lands in
         // the page as it happens; not when the person showed a take of this
-        // run, or its original, meanwhile. Other runs keep what they show.
+        // run's ask, or its original, meanwhile. Other asks keep what they show.
         if (p.n === 1 && !a.autoShown && !a.personShowed) {
           a.autoShown = true;
-          append("shown", { take: p.take, run: a.run }, "run");
+          append("shown", { take: p.take, run: a.ask }, "run");
         }
       },
       step: (p) => {
@@ -582,6 +615,11 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       const baseView = base ? fold.take(base.id)?.view : undefined;
       if (baseView) {
         ask.baseNo = baseView.no;
+        // A refine in the take's own ask makes the line's next version.
+        if (fold.askOf(baseView.id) === a.ask) {
+          const line = fold.takeViews().filter((t) => t.line === baseView.line);
+          ask.version = Math.max(...line.map((t) => t.version)) + 1;
+        }
         if (baseView.note) ask.baseNote = baseView.note;
         if (baseView.card) ask.baseCard = baseView.card;
         if (baseView.options?.length) ask.baseOptions = baseView.options.map((o) => ({ ...o }));
@@ -639,7 +677,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     a.ws?.close();
     const takes = a.ws?.takes() ?? [];
     const ids = takes.map((t) => t.id);
-    if (active === a) active = undefined;
+    if (active.get(a.run) === a) active.delete(a.run);
     if (closed) return;
     // The next ask in the queue starts once this run's outcome is in the log.
     queueMicrotask(startNext);
@@ -648,7 +686,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     const usage = o.res?.usage;
     if (a.timedOut) {
       append("failed", { id: a.run, reason: `The run took longer than ${duration(a.timedOut)}.` });
-      showOriginalAfterFailure(a.run);
+      showBackAfterFailure(a);
     } else if (a.stopped || o.res?.stopped) {
       const p: LogPayloads["took"] = { id: a.run, reply: (o.res?.reply ?? "").trim(), takeIds: ids, stopped: true };
       if (usage) p.usage = usage;
@@ -657,7 +695,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     } else if (o.err !== undefined || !o.res) {
       const reason = o.err instanceof Error ? o.err.message : String(o.err ?? "the agent ended without a reply");
       append("failed", { id: a.run, reason: reason || "the agent failed" });
-      showOriginalAfterFailure(a.run);
+      showBackAfterFailure(a);
     } else {
       const p: LogPayloads["took"] = { id: a.run, reply: o.res.reply.trim(), takeIds: ids };
       if (usage) p.usage = usage;
@@ -666,25 +704,46 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     }
   }
 
-  /** Starts the first ask that waits, when no run works and no keep holds the queue. */
+  /** True when a new run may start: a run is free and no keep holds the queue. */
+  const free = () => !closed && holding === 0 && workingRuns().length < runsAtOnce;
+
+  /**
+   * Starts the asks that wait, first in, first out, while runs are free
+   * and no keep holds the queue. An ask whose run works waits until that
+   * run ends; the asks after it may start before it.
+   */
   function startNext(): void {
-    if (closed || active || holding > 0) return;
-    const next = waiting.shift();
-    if (!next) return;
-    active = startRun(next.run, next.req, next.count, next.base, next.comments);
-    emit({ type: "state", state: state() });
+    let started = false;
+    while (free()) {
+      const i = waiting.findIndex((w) => !workingInAsk(w.ask));
+      if (i < 0) break;
+      const [next] = waiting.splice(i, 1);
+      startRun(next!.run, next!.ask, next!.req, next!.count, next!.baseId, next!.comments);
+      started = true;
+    }
+    if (started) emit({ type: "state", state: state() });
   }
 
   /** When take 1 got no write, the run's end shows its first take; never a stale one. */
   function showFirstTake(a: Active, ids: TakeId[]): void {
     if (a.autoShown || a.personShowed || ids.length === 0) return;
     if (fold.take(ids[0]!)?.state !== "open" || stale.has(ids[0]!)) return;
-    append("shown", { take: ids[0]!, run: a.run }, "run");
+    append("shown", { take: ids[0]!, run: a.ask }, "run");
   }
 
-  /** A run that fails after its first write shows the original again; its takes stay open. */
-  function showOriginalAfterFailure(run: RunId): void {
-    if (fold.shownOf(run) !== "") append("shown", { take: "", run }, "run");
+  /**
+   * A run that fails after its first write stops showing its take; its
+   * takes stay open. A refine shows the version it started from again;
+   * any other run shows the original. When the ask shows a take of an
+   * earlier run, nothing changes.
+   */
+  function showBackAfterFailure(a: Active): void {
+    const shown = fold.shownOf(a.ask);
+    if (shown === "" || fold.take(shown)?.view.of !== a.run) return;
+    const base = fold.ask(a.run)?.base;
+    const back =
+      base && fold.askOf(base) === a.ask && fold.take(base)?.state === "open" && !stale.has(base) ? base : "";
+    append("shown", back ? { take: back, run: a.ask } : { take: "", run: a.ask }, "run");
   }
 
   /**
@@ -697,57 +756,75 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     fromDisk: boolean,
     designBase: DesignBase | undefined,
   ): AskResponse {
-    // While a run works, the ask waits its turn, first in, first out.
-    const queued = Boolean(active) || waiting.length > 0;
+    // The ask that the run continues; the person's ask() checked that the log has it.
+    const parent = req.ask === undefined ? undefined : fold.askOfRun(req.ask);
+    const run = newId("r");
+    const ask = parent ?? run;
+    // The ask waits when no run is free, when a run of its ask works or
+    // waits, or when an ask that waits could start before it.
+    const queued = !free() || Boolean(workingInAsk(ask)) || waiting.some((w) => w.ask === ask || !workingInAsk(w.ask));
     if (queued && waiting.length >= MAX_QUEUE) {
       throw new OnsiteError("busy", `${MAX_QUEUE} asks wait already; wait for one to start, or cancel one`);
     }
-    // An ask that waits builds only on a take of a finished run: the working
-    // run's takes and those of other waiting asks are not done yet.
-    const unfinished = new Set([...(active ? [active.run] : []), ...waiting.map((w) => w.run)]);
-    const usable = (id: TakeId) => fold.take(id)?.state === "open" && !unfinished.has(fold.take(id)!.view.of);
-    // An ask builds on the take it names. Else on the shown take that serves
-    // the selected elements' files, the newest when they show takes of more
-    // than one ask; when only unfinished runs serve them, it starts
-    // from the disk. When no shown take serves them, on the take shown last.
+    // A run builds only on a take of a run that has ended: the working
+    // runs' takes and those of waiting asks are not done yet. A run of an
+    // ask may build on a take of its own ask: it waits until the ask's run ends.
+    const unfinished = new Set([...workingRuns().map((a) => a.run), ...waiting.map((w) => w.run)]);
+    const finished = (id: TakeId) => {
+      const t = fold.take(id);
+      return Boolean(t) && (!unfinished.has(t!.view.of) || fold.askOf(id) === parent);
+    };
+    const usable = (id: TakeId) => finished(id) && fold.take(id)?.state === "open";
+    // In an ask that shows a take, the run refines that take: it makes one
+    // take, the next version of it. Else an ask builds on the take it
+    // names. Else, for a new ask, on the shown take that serves the
+    // selected elements' files, the newest when they show takes of more
+    // than one ask; when only unfinished runs serve them, it starts from
+    // the disk. When no shown take serves them, on the take shown last.
     // The overlay picks by the same rule (overlay/src/base.ts).
     let wanted: TakeId | undefined;
-    if (!fromDisk) {
-      const serving = req.base ? [] : servers(req.context.selection.map((s) => parseStamp(s.src).file));
-      wanted = req.base || (serving.length > 0 ? serving.findLast(usable) : fold.shown() || undefined);
+    const showsInAsk = parent === undefined ? "" : fold.shownOf(parent);
+    if (showsInAsk) {
+      wanted = showsInAsk;
+    } else if (!fromDisk) {
+      const serving =
+        req.base || parent !== undefined ? [] : servers(req.context.selection.map((s) => parseStamp(s.src).file));
+      wanted =
+        req.base ||
+        (parent !== undefined ? undefined : serving.length > 0 ? serving.findLast(usable) : fold.shown() || undefined);
     }
-    const baseId = wanted && queued && !usable(wanted) ? undefined : wanted;
-    let base: Take | undefined;
-    if (baseId) {
-      const t = fold.take(baseId);
-      if (!t) throw new OnsiteError("not_found", `no take with the id ${baseId}`);
-      base = t.take;
-    }
+    if (wanted && !fold.take(wanted)) throw new OnsiteError("not_found", `no take with the id ${wanted}`);
+    // An ask that waits builds only on an open take: it must stay open until the ask starts.
+    const baseId = wanted && (queued ? usable(wanted) : finished(wanted)) ? wanted : undefined;
+    // A version is one take.
+    const n = baseId && fold.askOf(baseId) === parent ? 1 : count;
     const comments: CommentView[] = [];
     for (const id of req.comments ?? []) {
       const c = fold.commentView(id);
       if (!c) throw new OnsiteError("not_found", `no comment with the id ${id}`);
       comments.push(c);
     }
-    const run = newId("r");
     const p: LogPayloads["asked"] = {
       id: run,
-      kind: count > 1 ? "takes" : "ask",
+      kind: n > 1 ? "takes" : "ask",
       message: req.message,
-      count,
+      count: n,
       context: req.context,
     };
+    if (parent !== undefined) p.ask = parent;
+    else p.title = askTitle(req.message, req.context.selection, req.title);
     if (baseId) p.base = baseId;
     if (comments.length > 0) p.comments = comments.map((c) => c.id);
     if (designBase) p.designBase = designBase;
     if (queued) {
       // In the queue before the log has it, so no state shows it working.
-      waiting.push({ run, req, count, comments, ...(base ? { base } : {}) });
+      waiting.push({ run, ask, req, count: n, comments, ...(baseId ? { baseId } : {}) });
       append("asked", p);
+      queueMicrotask(startNext);
       return { run, queued: waiting.findIndex((w) => w.run === run) + 1 };
     }
     append("asked", p);
-    active = startRun(run, req, count, base, comments);
+    startRun(run, ask, req, n, baseId, comments);
     return { run };
   }
 
@@ -770,29 +847,29 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       if (cur !== after) plan.push({ path: f.path, before: cur, after });
     }
     // The keep answers the ask of the kept take, and the asks of the
-    // takes it refined: their other takes go aside. Other asks keep
-    // their takes; a take that holds a kept file goes stale
-    // once the files land. The working run's takes stay open:
-    // the run still writes them.
-    const runs = new Set<RunId>();
+    // takes it refined: their other takes, of every line and version, go
+    // aside. Other asks keep their takes; a take that holds a kept file
+    // goes stale once the files land. The working runs' takes stay
+    // open: the runs still write them.
+    const asks = new Set<RunId>();
     const seen = new Set<TakeId>();
     for (let id: TakeId | undefined = t.id; id && !seen.has(id); id = fold.take(id)?.take.base) {
       seen.add(id);
-      runs.add(fold.runOf(id));
+      asks.add(fold.askOf(id));
     }
     const aside = fold
       .takeViews()
-      .filter((v) => v.state === "open" && v.id !== t.id && runs.has(v.of) && v.of !== active?.run)
+      .filter((v) => v.state === "open" && v.id !== t.id && asks.has(fold.askOf(v.id)) && !workingRun(v.of))
       .map((v) => v.id);
     const p: LogPayloads["changing"] = { id: newId("c"), kind: "keep", files: plan, takeId: t.id };
     if (aside.length > 0) p.aside = aside;
-    const kept = fold.runOf(t.id);
+    const kept = fold.askOf(t.id);
     return apply(p, () => {
       // Stop serving the takes that the keep ends before any file
-      // lands. The runs it refined first, as a plain switch to the
-      // original; the kept take's run last, with no HMR round when it
+      // lands. The asks it refined first, as a plain switch to the
+      // original; the kept take's ask last, with no HMR round when it
       // shows the kept take, since its files land on disk now.
-      for (const r of [...runs].filter((r) => r !== kept)) {
+      for (const r of [...asks].filter((r) => r !== kept)) {
         if (fold.shownOf(r) !== "") append("shown", { take: "", run: r }, "show");
       }
       const shown = fold.shownOf(kept);
@@ -823,10 +900,15 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         bad("comments must be a list of comment IDs");
       }
       if (req.base !== undefined && typeof req.base !== "string") bad("base must be a take ID");
+      if (req.ask !== undefined && (typeof req.ask !== "string" || req.ask === "")) bad("ask must be an ask ID");
+      if (req.title !== undefined && typeof req.title !== "string") bad("title must be text");
       return serial(async (): Promise<AskResponse> => {
         await settle();
-        const { designBase } = await readPrefs(onsiteDir);
-        return submit({ ...req, context }, count, false, designBase);
+        if (req.ask !== undefined && !fold.ask(req.ask))
+          throw new OnsiteError("not_found", `no ask with the id ${req.ask}`);
+        const prefs = await readPrefs(onsiteDir);
+        runsAtOnce = runsAtOnceOf(prefs.runsAtOnce);
+        return submit({ ...req, context }, count, false, prefs.designBase);
       });
     },
 
@@ -852,8 +934,9 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
               : `Do these asks, in order:\n\n${asks.map((m, i) => `${i + 1}. ${m}`).join("\n\n")}`;
         if (message.length > MAX_MESSAGE) message = message.slice(0, MAX_MESSAGE);
         const context = fold.ask(fold.take(t.id)!.view.of)!.context;
-        const { designBase } = await readPrefs(onsiteDir);
-        return submit({ message, count: 1, context }, 1, true, designBase);
+        const prefs = await readPrefs(onsiteDir);
+        runsAtOnce = runsAtOnceOf(prefs.runsAtOnce);
+        return submit({ message, count: 1, context }, 1, true, prefs.designBase);
       });
     },
 
@@ -866,10 +949,10 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     },
 
     async stop(run) {
-      if (!active || active.run !== run || active.ended)
-        throw new OnsiteError("not_running", "this run is not working");
-      active.stopped = true;
-      active.ctrl.abort();
+      const a = typeof run === "string" ? workingRun(run) : undefined;
+      if (!a) throw new OnsiteError("not_running", "this run is not working");
+      a.stopped = true;
+      a.ctrl.abort();
     },
 
     async cancel(run) {
@@ -888,22 +971,25 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         await settle();
         if (take !== "") {
           openTake(take);
-          // A take shows for its own run; the other runs keep what they show.
-          const of = fold.runOf(take);
-          if (active?.run === of) active.personShowed = true;
+          // A take shows for its own ask; the other asks keep what they show.
+          const ask = fold.askOf(take);
+          const a = workingInAsk(ask);
+          if (a) a.personShowed = true;
           if (fold.shown() === take) return;
-          append("shown", { take, run: of }, "show");
+          append("shown", { take, run: ask }, "show");
           return;
         }
         if (run !== undefined) {
           if (!fold.ask(run)) throw new OnsiteError("not_found", `no run with the id ${run}`);
-          if (active?.run === run) active.personShowed = true;
-          if (fold.shownOf(run) === "") return;
-          append("shown", { take: "", run }, "show");
+          const ask = fold.askOfRun(run);
+          const a = workingInAsk(ask);
+          if (a) a.personShowed = true;
+          if (fold.shownOf(ask) === "") return;
+          append("shown", { take: "", run: ask }, "show");
           return;
         }
-        // The original for every run.
-        if (active) active.personShowed = true;
+        // The original for every ask.
+        for (const a of workingRuns()) a.personShowed = true;
         if (fold.showing().length === 0) return;
         append("shown", { take: "" }, "show");
       });
@@ -912,7 +998,9 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     async keep(take) {
       return serial(async () => {
         await settle();
-        // A ready take of the run that works: the keep stops the run first,
+        // A take that an ask in the queue builds on stays open: refuse before a stop.
+        if (typeof take === "string") notQueuedOn("keep it", take);
+        // A ready take of a run that works: the keep stops that run first,
         // and the rest of its takes stay as they are.
         const stopped = await stopFor(take);
         try {
@@ -927,17 +1015,24 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       return serial(async () => {
         await settle();
         const t = openTake(take);
-        const a = working();
-        // A ready take of the run that works: the skip drops it, and the
+        const view = fold.take(t.id)!.view;
+        // A ready take of a run that works: the skip drops it, and the
         // run goes on with the next take.
-        const ready = readyInRun(t.id);
-        if (!ready) notInUse("skip it", [], t);
-        const shown = Boolean(a && ready && fold.shownOf(a.run) === t.id);
+        const a = readyIn(t.id);
+        if (!a) notInUse("skip it", [], t);
+        else notQueuedOn("skip it", t.id);
+        // The skip drops the take's whole line: each other open version must be free too.
+        for (const v of fold.takeViews()) {
+          if (v.line === view.line && v.id !== t.id && v.state === "open") {
+            notInUse("skip it", [], fold.take(v.id)!.take);
+          }
+        }
+        const shown = Boolean(a && fold.shownOf(a.ask) === t.id);
         const out = await apply({ id: newId("c"), kind: "skip", files: [], takeId: t.id });
         // The page moves to the run's next ready take, else it shows the original.
-        if (a && shown && !a.ended && fold.shownOf(a.run) === "") {
-          const next = nextReady(a.run, t.n);
-          if (next) append("shown", { take: next, run: a.run }, "show");
+        if (a && shown && !a.ended && fold.shownOf(a.ask) === "") {
+          const next = nextReady(a.run, view.no);
+          if (next) append("shown", { take: next, run: a.ask }, "show");
         }
         return out;
       });
@@ -1049,7 +1144,11 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       // keeps its saved value. A toggle of a skill that does not exist drops.
       return serial(async () => {
         const found = await findSkills().catch(() => null);
-        return writePrefs(onsiteDir, p, found ? { skills: new Set(found.map((s) => s.info.id)) } : {});
+        const saved = await writePrefs(onsiteDir, p, found ? { skills: new Set(found.map((s) => s.info.id)) } : {});
+        // More runs at once may start the asks that wait now. Fewer stop none.
+        runsAtOnce = runsAtOnceOf(saved.runsAtOnce);
+        startNext();
+        return saved;
       });
     },
 
@@ -1092,7 +1191,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         if (!o) throw new OnsiteError("not_found", `take ${view.no} has no option ${req.option}`);
         const value = checkValue(o, req.value);
         // The person's write: the take's file with the new value, logged as
-        // tuned, not as the agent's write. A take of the run that works
+        // tuned, not as the agent's write. A take of a run that works
         // takes it between two tool calls, so the agent's next write keeps it.
         const write = () => {
           const f = fold.take(t.id)?.take.files.find((x) => x.path === o.path);
@@ -1103,8 +1202,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
           emit({ type: "wrote", take: t.id, path: o.path, from: lines.from, to: lines.to, by: "person" });
           return { path: o.path, content };
         };
-        const a = working();
-        if (a?.ws && view.of === a.run) await a.ws.adopt(view.no, write);
+        const a = workingRun(view.of);
+        if (a?.ws) await a.ws.adopt(t.n, write);
         else write();
         return { value, path: o.path };
       });
@@ -1114,12 +1213,12 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       if (closed) return;
       // The asks that wait never start: the log says why.
       for (const w of waiting.splice(0)) append("failed", { id: w.run, reason: CLOSED_REASON });
-      const a = active;
-      if (a && !a.ended) {
+      const runs = workingRuns();
+      for (const a of runs) {
         a.stopped = true;
         a.ctrl.abort();
-        await a.done;
       }
+      await Promise.all(runs.map((a) => a.done));
       await queue;
       closed = true;
       listeners.clear();

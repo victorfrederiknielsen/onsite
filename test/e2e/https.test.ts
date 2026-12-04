@@ -59,7 +59,7 @@ describe.skipIf(!chrome)("Onsite over HTTPS and HTTP/2 (real Chrome)", () => {
     await listen(page);
 
     const state = await route<ThreadState>(page, "GET", "state");
-    expect(state.running).toBe("");
+    expect(state.running.length).toBe(0);
     app.script({
       steps: [
         { text: "Over HTTP/2." },

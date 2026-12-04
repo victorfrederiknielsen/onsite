@@ -43,7 +43,7 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
     expect(app.agent.waitsAt(name)).toBe(true);
   };
   const idle = async () => {
-    for (let i = 0; i < 200 && (await route<ThreadState>(page, "GET", "state")).running; i++) await sleep(50);
+    for (let i = 0; i < 200 && (await route<ThreadState>(page, "GET", "state")).running.length; i++) await sleep(50);
   };
 
   /** Starts a sampler in the page: it reads the panel and the dock on every animation frame. */

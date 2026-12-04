@@ -112,7 +112,7 @@ describe.skipIf(!chrome)("placement that holds (real Chrome, fake agent)", () =>
       .poll(
         async () => {
           const s = await route<ThreadState>(page, "GET", "state");
-          return s.running || (s.queue ?? []).join(" ");
+          return s.running.join(" ") || (s.queue ?? []).join(" ");
         },
         { timeout: 10_000 },
       )
@@ -131,7 +131,8 @@ describe.skipIf(!chrome)("placement that holds (real Chrome, fake agent)", () =>
 
   /** Starts a new app and opens a page on it. */
   async function open(hash: string, viewport: { width: number; height: number }, scroll = 0) {
-    app = await startApp();
+    // One run at a time: these tests send a second ask while the first works, and it waits.
+    app = await startApp({ runsAtOnce: 1 });
     page = await browser.newPage({ viewport });
     await page.goto(`${app.url}/#${hash}`);
     await o("[data-dock]").waitFor();

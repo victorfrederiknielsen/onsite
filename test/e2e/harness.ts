@@ -3,7 +3,7 @@
 // core with the fake agent, and a real Chrome through playwright-core.
 // Offline: nothing leaves this machine.
 
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,11 +48,16 @@ export function copyApp(): string {
 }
 
 export async function startApp(
-  opts: { https?: boolean; plugins?: unknown[]; prepare?: (root: string) => void } = {},
+  opts: { https?: boolean; plugins?: unknown[]; prepare?: (root: string) => void; runsAtOnce?: number } = {},
 ): Promise<App> {
   const root = copyApp();
   // Changes the copy before the server starts, such as to add a package to its node_modules.
   opts.prepare?.(root);
+  // A test of the queue lets one run work at a time.
+  if (opts.runsAtOnce !== undefined) {
+    mkdirSync(join(root, ".onsite"), { recursive: true });
+    writeFileSync(join(root, ".onsite", "prefs.json"), JSON.stringify({ scheme: "auto", runsAtOnce: opts.runsAtOnce }));
+  }
   let next: Script = { steps: [] };
   const agent = new FakeAgent(() => next);
   const core = await createCore({ root, agent, makeTools: createTools });

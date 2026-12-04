@@ -231,7 +231,7 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     await heading("New customer");
     const skipped = await stage("6-skipped-1", ["gone", "writing", "wait"], "h1");
     same(first, skipped);
-    expect((await state()).running).not.toBe("");
+    expect((await state()).running.length).not.toBe(0);
     // A take was ready once: the status line does not come back, and [O] stays solid and pressed.
     expect(skipped.status).toBe("");
     expect(await o("[data-original]").getAttribute("aria-pressed")).toBe("true");
@@ -249,7 +249,7 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
       .poll(async () => (await state()).takes.map((t) => t.state), { timeout: 10_000 })
       .toEqual(["skipped", "kept"]);
     const s = await state();
-    expect(s.running).toBe("");
+    expect(s.running.length).toBe(0);
     expect(s.entries.findLast((e) => e.who === "agent" && e.kind === "takes")?.stopped).toBe(true);
     expect(readFileSync(join(app.root, FILE), "utf8")).toContain("<h1>Add a customer</h1>");
     await heading("Add a customer");
@@ -287,7 +287,7 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     await atGate(app.agent, g("ready-1"));
     same(first, await stage("3-ready-1", ["ready*", "writing", "wait"], "p.lead"));
     for (const x of ["ready-1", "write-2", "ready-2"]) app.agent.open(g(x));
-    await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+    await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
     same(first, await stage("4-done", ["ready*", "ready", "ready"], "p.lead"));
     await page.close();
   });

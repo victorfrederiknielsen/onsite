@@ -51,7 +51,8 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
   };
 
   beforeAll(async () => {
-    app = await startApp();
+    // One run at a time: these tests send a second ask while the first works, and it waits.
+    app = await startApp({ runsAtOnce: 1 });
     browser = await launch();
     page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
     await watchPage(page);
@@ -97,7 +98,7 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     await sameLayout();
 
     // After the run: a still frame and the bar, on Take 1.
-    await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+    await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
     await o(".framebar").waitFor();
     await h1("Take one");
     // React set attributes on the new form that the update rendered: from here on, only Onsite acts.
@@ -163,7 +164,7 @@ describe.skipIf(!chrome)("the frame of a run (real Chrome, fake agent)", () => {
     await page.waitForFunction(() => document.querySelector("p.lead")?.textContent === "Queued two.", null, {
       timeout: 15_000,
     });
-    await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+    await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
     expect((await state()).queue).toBeUndefined();
     await expect.poll(() => o(".framequeue").count()).toBe(0);
     expect(disk()).toContain("<h1>Take two</h1>");

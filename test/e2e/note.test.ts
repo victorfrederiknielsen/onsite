@@ -73,7 +73,7 @@ describe.skipIf(!chrome)("the card of a take's note (real Chrome, fake agent)", 
     await page.click("h1", { modifiers: ["Alt"] });
     await o("[data-quick] textarea").fill("A louder heading");
     await o("[data-quick] [data-send]").click();
-    await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+    await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
     const take = (await state()).takes[0]!;
     expect(take.card?.why).toBe("A bigger heading in Customers.tsx, so people know at once what this page is for.");
     expect(take.options?.map((x) => [x.id, x.path, x.value])).toEqual([
@@ -153,7 +153,7 @@ describe.skipIf(!chrome)("the card of a take's note (real Chrome, fake agent)", 
     await expect
       .poll(async () => (await state()).entries.some((e) => e.who === "person" && e.text === message))
       .toBe(true);
-    await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+    await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
     const refine = app.agent.calls.at(-1)!;
     expect(refine.ask.baseOptions?.map((x) => x.value)).toEqual(["uppercase", 40]);
     // The refine read the take's current values in the file.
@@ -193,7 +193,7 @@ describe.skipIf(!chrome)("the card of a take's note (real Chrome, fake agent)", 
     await page.click("p.lead", { modifiers: ["Alt"] });
     await o("[data-quick] textarea").fill("A softer hint");
     await o("[data-quick] [data-send]").click();
-    await expect.poll(async () => (await state()).running, { timeout: 10_000 }).toBe("");
+    await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
     await o(".tcard").waitFor();
     await o(".tcard [data-card-close]").click();
     await expect.poll(() => o(".tcard").count()).toBe(0);

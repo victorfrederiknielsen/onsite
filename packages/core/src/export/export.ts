@@ -182,14 +182,18 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
     fold,
     chosen.map((c) => c.take),
   );
-  // Each run numbers its takes from 1, so a take is named with its ask
-  // when the export holds more than one ask: "Take 2 of Ask 1".
+  // The asks of those runs, in order: an ask is a chat of runs.
+  const asks = [...new Set(runs.map((r) => fold.askOfRun(r)))];
+  // Each ask numbers its takes from 1, so a take is named with its ask
+  // when the export holds more than one ask: "Take 2 of Ask 1". A later
+  // version names its version: "Take 2 v3".
   const takeRef = (id: string): string | undefined => {
     const v = fold.take(id)?.view;
     if (!v) return undefined;
-    const k = runs.indexOf(v.of) + 1;
-    if (k === 0) return `Take ${v.no} of an earlier ask`;
-    return runs.length > 1 ? `Take ${v.no} of Ask ${k}` : `Take ${v.no}`;
+    const name = `Take ${v.no}${v.version > 1 ? ` v${v.version}` : ""}`;
+    const k = asks.indexOf(fold.askOf(id)) + 1;
+    if (k === 0) return `${name} of an earlier ask`;
+    return asks.length > 1 ? `${name} of Ask ${k}` : name;
   };
   const files = new Set<string>();
   for (const c of chosen) for (const f of c.take.files) files.add(f.path);
@@ -252,19 +256,24 @@ export async function buildExport(fold: Fold, scope: Scope, req: ExportRequest, 
 
   md.push("", "## What the person asked", "");
   if (runs.length === 0) md.push("The chosen comments came without an ask.", "");
-  runs.forEach((run, i) => {
-    const ask = fold.ask(run) as LogPayloads["asked"];
+  asks.forEach((id, i) => {
     md.push(`### Ask ${i + 1}`, "");
-    if (ask.count > 1) md.push(`The person asked for ${ask.count} takes.`, "");
-    if (ask.designBase && DESIGN_BASES.includes(ask.designBase)) {
-      md.push(`It ran with the design base ${DESIGN_BASE_NAMES[ask.designBase]}.`, "");
-    }
-    if (ask.base) {
-      md.push(`This ask refined ${takeRef(ask.base) ?? "an earlier take"}.`, "");
-    }
-    md.push(block("message", run, ask.message || "(no message)", "text"), "");
-    md.push("The page as the person saw it:", "", block("page", run, pageText(ask.context.page), "text"), "");
-    md.push(...selectionLines(run, ask.context.selection ?? []));
+    // An ask of more than one message lists each one that led to the chosen takes, in order.
+    const mine = runs.filter((r) => fold.askOfRun(r) === id);
+    mine.forEach((run, j) => {
+      const ask = fold.ask(run) as LogPayloads["asked"];
+      if (mine.length > 1) md.push(`#### Message ${j + 1}`, "");
+      if (ask.count > 1) md.push(`The person asked for ${ask.count} takes.`, "");
+      if (ask.designBase && DESIGN_BASES.includes(ask.designBase)) {
+        md.push(`It ran with the design base ${DESIGN_BASE_NAMES[ask.designBase]}.`, "");
+      }
+      if (ask.base) {
+        md.push(`This ${mine.length > 1 ? "message" : "ask"} refined ${takeRef(ask.base) ?? "an earlier take"}.`, "");
+      }
+      md.push(block("message", run, ask.message || "(no message)", "text"), "");
+      md.push("The page as the person saw it:", "", block("page", run, pageText(ask.context.page), "text"), "");
+      md.push(...selectionLines(run, ask.context.selection ?? []));
+    });
   });
 
   if (chosen.length > 0) {

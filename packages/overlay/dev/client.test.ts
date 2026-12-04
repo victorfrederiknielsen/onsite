@@ -26,7 +26,7 @@ describe("httpClient", () => {
     const state = await client.call("GET state", {});
     expect(state.entries).toEqual([]);
     const { run } = await client.call("POST ask", { message: "Budget", count: 2, context });
-    await until(() => fake.state.running === "");
+    await until(() => fake.state.running.length === 0);
     const diff = await client.call("GET diff", { take: `${run}-1`, path: "src/components/ProjectCard.tsx" });
     expect(diff.path).toBe("src/components/ProjectCard.tsx");
     const prefs = await client.call("POST prefs", { scheme: "dark" });
@@ -68,8 +68,8 @@ describe("connect", () => {
     await until(() => states.length === 1);
     expect(states[0]?.seq).toBe(0);
     await client.call("POST ask", { message: "Budget", context });
-    await until(() => fake.state.running === "");
-    expect(states.at(-1)?.running).toBe("");
+    await until(() => fake.state.running.length === 0);
+    expect(states.at(-1)?.running).toEqual([]);
     expect(states.at(-1)?.takes).toHaveLength(1);
     expect(texts.at(-1)).toContain("budget");
     expect(flashes).toBeGreaterThan(0);
@@ -84,20 +84,20 @@ describe("connect", () => {
     const seqs: number[] = [];
     connect(client, hot, { state: (s) => seqs.push(s.seq), text() {}, flash() {}, afterUpdate() {} });
     await until(() => seqs.length === 1);
-    hot.emit("onsite:state", { entries: [], takes: [], comments: [], shown: "", running: "", seq: 5 });
-    hot.emit("onsite:state", { entries: [], takes: [], comments: [], shown: "", running: "", seq: 3 });
+    hot.emit("onsite:state", { entries: [], takes: [], comments: [], shown: "", running: [], seq: 5 });
+    hot.emit("onsite:state", { entries: [], takes: [], comments: [], shown: "", running: [], seq: 3 });
     expect(seqs).toEqual([0, 5]);
   });
 
   it("restores the reply so far after a reload", async () => {
     const { client, fake } = setup();
     await client.call("POST ask", { message: "Budget", context });
-    await until(() => (fake.state.live?.text ?? "").length > 0);
+    await until(() => (fake.state.live?.[0]?.text ?? "").length > 0);
     // A reload: a new connection reads the state with the live reply.
     const states: ThreadState[] = [];
     connect(client, new FakeHot(), { state: (s) => states.push(s), text() {}, flash() {}, afterUpdate() {} });
     await until(() => states.length === 1);
-    expect(states[0]?.live?.text).toContain("budget");
+    expect(states[0]?.live?.[0]?.text).toContain("budget");
     fake.close();
   });
 });

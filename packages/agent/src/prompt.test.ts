@@ -341,6 +341,16 @@ describe("buildPrompt", () => {
     expect(p).toContain("Make 3 takes, each around its own concept. Each write names its take: 1 to 3.");
   });
 
+  it("tells a refine in the take's own ask that its take is the next version", () => {
+    const v = buildPrompt({ ...ask, count: 1, baseNo: 2, version: 3 }, context);
+    expect(v).toContain(
+      "The page shows take 2 of this ask. The developer refines it: your take is version 3 of take 2. It starts from the version that shows",
+    );
+    expect(v).not.toContain("an earlier ask");
+    expect(fenced(v, "BASE-NOTE")).toBe(true);
+    expect(v).toMatch(/Make one take\.$/);
+  });
+
   it("handles one take, no selection, no comments and no base", () => {
     const q = buildPrompt(
       { run: "r2", message: "  ", count: 1, comments: [], rules: [], src: ["src"], skills: [] },

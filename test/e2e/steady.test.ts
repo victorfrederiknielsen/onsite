@@ -162,7 +162,7 @@ describe.skipIf(!chrome)("the panel while a run streams (real Chrome, fake agent
     expect(before.top).toBeGreaterThan(0);
     expect(before.top).toBeLessThan(before.view);
     app.agent.open("end");
-    for (let i = 0; i < 100 && (await route<ThreadState>(page, "GET", "state")).running; i++) await sleep(50);
+    for (let i = 0; i < 100 && (await route<ThreadState>(page, "GET", "state")).running.length; i++) await sleep(50);
     await sleep(300);
     const after = await reply();
     expect(after.top).toBeGreaterThanOrEqual(0);
