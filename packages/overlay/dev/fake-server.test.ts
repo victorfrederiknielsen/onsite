@@ -43,6 +43,39 @@ describe("FakeOnsite", () => {
     await fake.routes["POST show"]({ take: "" });
     expect(fake.state.showing).toEqual([]);
   });
+  it("groups runs into asks: a refine in an ask that shows a take makes its next version", async () => {
+    const { fake } = make();
+    const ctx = { ...context, selection: [{ src: "src/A.tsx:1:1", comp: "Budget" }] };
+    const a = await fake.routes["POST ask"]({ message: "Make it bold", count: 2, context: ctx });
+    await until(() => fake.state.running.length === 0);
+    expect(fake.state.asks.map((x) => [x.id, x.title, x.runs])).toEqual([[a.run, "Budget", [a.run]]]);
+    const seq = fake.state.asks[0]!.seq;
+    const b = await fake.routes["POST ask"]({ message: "Tighter", ask: a.run, context });
+    await until(() => fake.state.running.length === 0);
+    expect(fake.state.asks).toHaveLength(1);
+    expect(fake.state.asks[0]!.runs).toEqual([a.run, b.run]);
+    expect(fake.state.asks[0]!.seq).toBeGreaterThan(seq);
+    const v2 = fake.state.takes.find((t) => t.of === b.run)!;
+    expect(v2).toMatchObject({ no: 1, version: 2, line: `${a.run}-1` });
+    expect(fake.state.asks[0]!.shown).toBe(v2.id);
+    // With the original showing, the ask makes new takes, numbered after its last take.
+    await fake.routes["POST show"]({ take: "", run: b.run });
+    const c = await fake.routes["POST ask"]({ message: "Something else", ask: a.run, context });
+    await until(() => fake.state.running.length === 0);
+    expect(fake.state.takes.filter((t) => t.of === c.run).map((t) => [t.no, t.version])).toEqual([[3, 1]]);
+    // A skip drops every version of the take.
+    await fake.routes["POST skip"]({ take: v2.id });
+    expect(fake.state.takes.filter((t) => t.line === `${a.run}-1`).map((t) => t.state)).toEqual(["skipped", "skipped"]);
+    expect(fake.asks.at(-1)).toMatchObject({ ask: a.run });
+  });
+
+  it("names a new ask by its title, else by the component, else by three words", async () => {
+    const { fake } = make();
+    await fake.routes["POST ask"]({ message: "a b c d", title: "  Revenue\nchart ", context });
+    await fake.routes["POST ask"]({ message: "one two three four", context });
+    expect(fake.state.asks.map((a) => a.title)).toEqual(["Revenue chart", "one two three"]);
+  });
+
   it("keeps, then undoes", async () => {
     const { fake } = make();
     const { run } = await fake.routes["POST ask"]({ message: "x", context });
