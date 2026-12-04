@@ -31,6 +31,7 @@ import type {
 } from "@onsite/core";
 import { DEFAULT_RUNS_AT_ONCE, MAX_QUEUE, MAX_RUNNING, MAX_TAKES, SRC_ATTR } from "@onsite/core";
 import { type Base, pickBase } from "./base.ts";
+import { type CardView, cardView } from "./card.ts";
 import { type Client, type Connection, connect, type HotLike, httpClient, viteHot } from "./client.ts";
 import { pageContext } from "./context/index.ts";
 import { DECK_TAG, deckCss } from "./deck.ts";
@@ -56,23 +57,13 @@ import {
   type Viewport,
 } from "./dock.ts";
 import { altKey, ENTRANCE, frame, h, morphChildren, reducedMotion, setMotion, sleep } from "./dom.ts";
-import {
-  addMarks,
-  anyReady,
-  barRun,
-  chosenTake,
-  type FrameRun,
-  frameRuns,
-  isReady,
-  showingOf,
-  showsOriginal,
-  takeOf,
-} from "./frames.ts";
+import { addMarks, askOf, asksOf, chosenTab, type FrameAsk, frameAsks, isReady, showingOf, takeOf } from "./frames.ts";
 import {
   findMarked,
   foundAgain,
   hasLayout,
   keepSpot,
+  type LayerState,
   type ListSpot,
   listSpot,
   otherItem,
@@ -92,10 +83,11 @@ import { type QuickSpot, quickSpot, quickWidth } from "./quick.ts";
 import { watchScheme } from "./scheme.ts";
 import { held, lower } from "./space.ts";
 import { css, MOTION, reducedCss } from "./styles.ts";
+import { askTitleFor } from "./title.ts";
 import { IconTip } from "./tooltip.ts";
 import { liveReply, NOT_A_HANDLE, renderDock, renderPanel, renderQuick, renderTip, renderToast } from "./views.ts";
 import { watchWheel } from "./wheel.ts";
-import { changeLine, plural, queuedTag, staleQuestion, staleToast, takeName } from "./words.ts";
+import { changeLine, coverNote, plural, queuedTag, staleQuestion, staleToast, takeName } from "./words.ts";
 
 /** The tag of the overlay's host element. */
 export const HOST_TAG = "onsite-overlay";
@@ -215,6 +207,23 @@ const store = {
   },
 };
 
+/** A JSON value that the tab keeps, or `fallback` when it has none. */
+function storedJson<T>(k: string, fallback: T): T {
+  try {
+    const v = store.get(k);
+    return v === null ? fallback : (JSON.parse(v) as T);
+  } catch {
+    return fallback;
+  }
+}
+
+/** What the person had seen of an ask when they last looked at it: its seq, its runs that had ended and its ready takes. */
+interface Seen {
+  seq: number;
+  done: number;
+  ready: string[];
+}
+
 /** A per-browser convenience: hints that show once. */
 const local = {
   get(k: string): string | null {
@@ -327,31 +336,47 @@ export class Overlay {
   altMarks: AltMarks | null = null;
   altMenu = "";
 
-  // The frames of runs (frames.ts).
+  // The frames of asks (frames.ts).
   /** What the open takes change, for the frames. */
   frameMarks: AltMarks | null = null;
   /** What each run's writes flashed as they landed. */
   readonly liveMarks = new Map<RunId, Marks>();
-  /** The run whose bar the person opened; "" when they closed every bar; undefined for the newest. */
-  chosenBar: RunId | "" | undefined = undefined;
-  /** The take of each run that the person showed last. Original toggles back to it (frames.ts, chosenTake). */
+  /**
+   * The ask that the person selected: its card shows on the page and its
+   * chat in the panel. "" when none is: the panel shows the list of asks.
+   */
+  askId: RunId | "" = store.get("ask") ?? "";
+  /** The person closed the selected ask's card with Escape. Its label opens it again. */
+  cardClosed = store.get("card") === "closed";
+  /** The person folded the card's description away. The tab remembers it. */
+  fold = store.get("fold") === "1";
+  /** The card's list of versions is open. */
+  versionList = false;
+  /** The take of each ask that the person showed last. Original toggles back to it (frames.ts, chosenTab). */
   readonly picked = new Map<RunId, TakeId>();
-  /** The run of the take that the person showed last: the panel's take switch shows its takes. */
-  lastRun: RunId | "" = "";
-  /** The ask that the person moved the panel's take bar to; "" to follow the shown take. */
-  barAsk: RunId | "" = "";
+  /** The version of each take that the person showed last, by the take's line. */
+  readonly linePick = new Map<TakeId, TakeId>();
+  /** What the person had seen of each ask when they last looked at it: the label's dot shows news after that. */
+  private seen = new Map<RunId, Seen>(Object.entries(storedJson<Record<string, Seen>>("seen", {})));
+  /** The tab had no record of seen asks: the first state counts as seen. */
+  private seenNew = store.get("seen") === null;
+  /** The ask of each keep, skip and undo that this tab made, so its line shows in that ask's chat. */
+  private readonly changeAsks = new Map<string, RunId>(
+    Object.entries(storedJson<Record<string, RunId>>("changes", {})),
+  );
+  /**
+   * The ask that the quick chat sends to: "" starts a new ask. It is set
+   * when the person chose "Refine … instead".
+   */
+  quickAsk: RunId | "" = "";
+  /** The ask whose frame holds the quick chat's element: the quick chat offers to refine it. */
+  quickNear: RunId | "" = "";
   /**
    * What the page showed before "Show the original everywhere":
    * the shown takes in run order, and the take shown last. Null when there
    * is nothing to go back to.
    */
   beforeOriginal: { showing: TakeId[]; shown: TakeId | "" } | null = null;
-  /**
-   * The person closed the cards of the takes' notes: with ✕ or
-   * Escape in a card, or the note icon. It holds for every bar until they
-   * open a card again, and it lasts across reloads in the tab.
-   */
-  cardsClosed = store.get("cards") === "closed";
 
   /** Keys of the thread lines already drawn, so only new lines animate in. */
   readonly drawn = new Set<string>();
@@ -380,6 +405,10 @@ export class Overlay {
 
   /** A state from the server arrived since the mount. */
   private stateSeen = false;
+  /** The first state looked for an ask to open after a page load. */
+  private stateSeenAsk = false;
+  /** Draws the panel again each second while the list of asks shows a run's time. */
+  private listTimer = 0;
   private wasOpen = false;
   /** The panel's view at the last render: "" when the panel was closed. */
   private viewWas: Tab | "" = "";
@@ -479,7 +508,8 @@ export class Overlay {
     this.reducedStyle = h("style", { "data-reduced": "", media: "not all" }, reducedCss);
     this.shadow.append(h("style", null, css), this.reducedStyle);
     this.layer = new PageLayer(this.host, () => this.layerState(), {
-      show: (t, run) => this.show(t, run),
+      show: (t) => void this.show(t),
+      selectAsk: (ask) => this.selectAsk(ask),
       hideTakes: (takes) => void this.hideTakes(takes),
       toggleAltMenu: (k) => {
         this.altMenu = this.altMenu === k ? "" : k;
@@ -496,21 +526,22 @@ export class Overlay {
       altKeyName: altKey,
       keep: (t) => void this.keep(t),
       skip: (t) => void this.skip(t),
-      toggleOriginal: (run) => this.toggleOriginal(run),
-      cancel: (run) => void this.cancel(run),
+      toggleOriginal: (ask) => this.toggleOriginal(ask),
       again: (t) => void this.again(t),
-      openFrame: (run) => this.openFrame(run),
-      // Expand on a frame's bar: the full chat, on that ask's thread and takes.
-      openChat: (run) => {
-        this.barAsk = run;
-        this.setTab("thread");
-        this.setOpen(true);
-      },
-      // The cards of the takes' notes.
-      toggleCard: () => this.setCardsClosed(!this.cardsClosed),
-      closeCard: () => this.setCardsClosed(true),
+      closeCard: () => this.closeCard(),
       setOption: (take, option, value) => this.setOption(take, option, value),
       refine: (take, message) => this.refine(take, message),
+      setFold: (fold) => {
+        this.fold = fold;
+        store.set("fold", fold ? "1" : null);
+        this.layer.draw();
+      },
+      toggleVersions: (open) => {
+        this.versionList = open ?? !this.versionList;
+        // Docked, the list opens under the chat's header: the panel draws it.
+        if (this.docked) this.render();
+        else this.layer.draw();
+      },
       // After the draw that changed them: the panel checks its targets again.
       framesChanged: () => queueMicrotask(() => this.avoid()),
       // The quick chat follows its element as the page scrolls and changes. A selected
@@ -721,19 +752,19 @@ export class Overlay {
 
   // ─── State from the server ───────────────────────────────────────────
 
-  private onState(s: ThreadState) {
+  private onState(state: ThreadState) {
     const before = this.thread;
+    // A state from an older server has no asks: each run is its own ask.
+    const s = state.asks?.length || !state.entries.length ? state : { ...state, asks: asksOf(state) };
     this.thread = s;
     this.sayStale(before, s);
-    // Each shown take is its run's chosen take, wherever the switch came from.
+    // Each shown take is its ask's chosen take, and its line's chosen version, wherever the switch came from.
     for (const id of showingOf(s)) {
       const t = s.takes.find((x) => x.id === id);
-      if (t) this.picked.set(t.of, t.id);
+      if (!t) continue;
+      this.picked.set(askOf(s, t.of), t.id);
+      this.linePick.set(t.line, t.id);
     }
-    const shownTake = s.takes.find((t) => t.id === s.shown);
-    // A new shown take: the panel's take bar follows it again.
-    if (s.shown !== before.shown) this.barAsk = "";
-    if (shownTake) this.lastRun = shownTake.of;
     // The reply so far of each working run: the longer of the state's and the text events'.
     for (const run of [...this.live.keys()]) if (!s.running.includes(run)) this.live.delete(run);
     for (const l of s.live ?? []) {
@@ -750,9 +781,19 @@ export class Overlay {
       JSON.stringify(before.takes.map(stateOf)) !== JSON.stringify(s.takes.map(stateOf));
     if (takesChanged && this.alt !== "off") void this.loadMarks();
     if (takesChanged) this.diff = null;
-    // A new run: its bar opens at once, in place of the bar the person chose.
-    const started = s.running.some((r) => !before.running.includes(r));
-    if (started) this.chosenBar = undefined;
+    // A new tab has seen every ask so far: only news after now shows a dot.
+    if (this.seenNew) {
+      this.seenNew = false;
+      for (const a of s.asks ?? []) this.markSeen(a.id);
+    }
+    this.lookedAt();
+    // An ask that the person opened on another page opens here after the load.
+    const go = store.get("openask");
+    if (go !== null && !this.stateSeenAsk) {
+      this.stateSeenAsk = true;
+      store.set("openask", null);
+      if ((s.asks ?? []).some((a) => a.id === go)) queueMicrotask(() => this.goToAsk(go));
+    }
     if (takesChanged || s.running.join(" ") !== before.running.join(" ") || writes(s) !== writes(before))
       this.loadFrameMarksSoon();
     this.render();
@@ -1112,7 +1153,19 @@ export class Overlay {
       }
     }
     if (!this.open) {
+      const was = this.quick;
       this.quick = this.pins.length > 0;
+      // An element inside the frame of an ask with takes: the quick chat offers to refine that ask instead.
+      if (!was && this.quick) {
+        const near = this.layer.frameOf(el);
+        const f = near ? this.frames().find((x) => x.ask === near) : undefined;
+        this.quickNear = f && f.takes.length > 0 ? near : "";
+        this.quickAsk = "";
+      }
+      if (!this.quick) {
+        this.quickNear = "";
+        this.quickAsk = "";
+      }
       this.setTip(false);
       this.menu.close();
     }
@@ -1125,15 +1178,31 @@ export class Overlay {
   closeQuick() {
     if (!this.quick) return;
     this.quick = false;
+    this.quickAsk = "";
+    this.quickNear = "";
     this.pins = [];
     this.hover = null;
     this.render();
   }
 
-  /** Moves the quick chat into the panel: the draft, the selection and the number of takes come along. */
+  /**
+   * Moves the quick chat into the panel: the draft, the selection and the
+   * number of takes come along. The panel shows the chat of the ask that
+   * the quick chat sent to, or the list of asks for a new ask.
+   */
   expandQuick() {
+    this.setAsk(this.quickAsk);
     this.quick = false;
+    this.quickAsk = "";
+    this.quickNear = "";
     this.setOpen(true);
+  }
+
+  /** "Refine Budget instead" in the quick chat: it sends to that ask; "" goes back to a new ask. */
+  setQuickAsk(ask: RunId | "") {
+    this.quickAsk = ask;
+    this.render();
+    this.textarea.focus({ preventScroll: true });
   }
 
   /** A selection's number and spot. A selection made with no mark, such as by a test, gets one now. */
@@ -1334,7 +1403,7 @@ export class Overlay {
       e.stopPropagation();
       return;
     }
-    if (!e.altKey && !e.metaKey && !e.ctrlKey && this.isOurs(e) && this.layer.frameKey(e)) {
+    if (!e.altKey && !e.metaKey && !e.ctrlKey && this.isOurs(e) && this.layer.cardKey(e)) {
       e.preventDefault();
       e.stopPropagation();
       return;
@@ -1523,11 +1592,187 @@ export class Overlay {
     }
   }
 
-  // ─── The frames of runs ──────────────────────────────────────────────
+  // ─── Asks: their frames, cards and news ─────────────────────────────
 
-  /** The runs that show a frame now. The page layer draws none while the Alt view is on. */
-  frames(): FrameRun[] {
-    return frameRuns(this.thread);
+  /** The asks that show a frame now. The page layer draws none while the Alt view is on. */
+  frames(): FrameAsk[] {
+    return frameAsks(this.thread, this.linePick);
+  }
+
+  /** The ask of a run, by the state's asks. */
+  askOf(run: RunId): RunId {
+    return askOf(this.thread, run);
+  }
+
+  /** An ask's title, by the id of any of its runs; "" when the state has no such ask. */
+  titleOf(run: RunId): string {
+    const ask = this.askOf(run);
+    return this.thread.asks?.find((a) => a.id === ask)?.title ?? "";
+  }
+
+  /** The selected ask, while the state has it. */
+  selectedAsk() {
+    return this.askId ? this.thread.asks?.find((a) => a.id === this.askId) : undefined;
+  }
+
+  /**
+   * What the card of an ask's frame shows now (card.ts). Docked in the
+   * side-by-side page, the chat's header holds the take's controls: the
+   * card on the page does not repeat them.
+   */
+  cardView(f: FrameAsk): CardView {
+    return cardView(f, {
+      ...(this.picked.has(f.ask) ? { picked: this.picked.get(f.ask)! } : {}),
+      running: this.thread.running,
+      made: (t) =>
+        t.version > 1 ? (this.thread.entries.find((e) => e.id === t.of && e.who === "person")?.text ?? "") : "",
+      cover: (t) => coverNote(t, this.thread.takes, (run) => this.titleOf(run)),
+      busy: Boolean(this.busy),
+      fold: this.fold,
+      list: this.versionList,
+      controls: !this.docked,
+    });
+  }
+
+  /** The runs of an ask that have ended, and its ready takes: what news counts. */
+  private progress(ask: RunId): { done: number; ready: string[] } {
+    const a = this.thread.asks?.find((x) => x.id === ask);
+    if (!a) return { done: 0, ready: [] };
+    const done = a.runs.filter((r) =>
+      this.thread.entries.some((e) => e.id === r && (e.who === "agent" || e.who === "error")),
+    ).length;
+    const ready = this.thread.takes
+      .filter((t) => a.runs.includes(t.of) && t.state === "open" && isReady(t, this.thread.running))
+      .map((t) => t.id);
+    return { done, ready };
+  }
+
+  /** Notes that the person has seen the ask as it is now: its label's dot goes. */
+  markSeen(ask: RunId) {
+    const a = this.thread.asks?.find((x) => x.id === ask);
+    if (!a) return;
+    const was = this.seen.get(ask);
+    if (was && was.seq === a.seq) return;
+    this.seen.set(ask, { seq: a.seq, ...this.progress(ask) });
+    store.set("seen", JSON.stringify(Object.fromEntries(this.seen)));
+  }
+
+  /**
+   * True when the ask has news that the person has not seen since they
+   * last opened it: a run of it ended, or a take of it became ready.
+   */
+  hasNews(ask: RunId): boolean {
+    const a = this.thread.asks?.find((x) => x.id === ask);
+    const was = this.seen.get(ask);
+    if (!a || (was && a.seq <= was.seq)) return false;
+    const now = this.progress(ask);
+    if (!was) return now.done > 0 || now.ready.length > 0;
+    return now.done > was.done || now.ready.some((id) => !was.ready.includes(id));
+  }
+
+  /** The asks with news (hasNews). */
+  news(): Set<RunId> {
+    return new Set((this.thread.asks ?? []).map((a) => a.id).filter((id) => this.hasNews(id)));
+  }
+
+  /** The person looks at the selected ask now, in its card or its chat: what it shows is seen. */
+  private lookedAt() {
+    const a = this.selectedAsk();
+    if (!a) return;
+    const card = !this.cardClosed && this.layer.cardEl() !== null;
+    const chat = this.open && this.tab === "thread";
+    if (card || chat) this.markSeen(a.id);
+  }
+
+  /** Selects an ask, or none. The panel shows its chat, or the list of asks for none. */
+  setAsk(ask: RunId | "") {
+    if (ask !== this.askId) this.versionList = false;
+    this.askId = ask;
+    store.set("ask", ask || null);
+  }
+
+  /**
+   * A click on an ask's label or frame: selects the ask and opens its card.
+   * An ask with no card yet, such as one that waits in the queue, opens its chat.
+   */
+  selectAsk(ask: RunId) {
+    this.setAsk(ask);
+    this.setCardClosed(false);
+    this.markSeen(ask);
+    const f = this.frames().find((x) => x.ask === ask);
+    if (f && f.tabs.length === 0 && !f.running) {
+      this.setTab("thread");
+      this.setOpen(true);
+      return;
+    }
+    this.render();
+    queueMicrotask(() => this.layer.focusCard());
+  }
+
+  /** Escape in the card: it closes. Its label opens it again. */
+  closeCard() {
+    this.setCardClosed(true);
+    this.versionList = false;
+    this.layer.draw();
+  }
+
+  private setCardClosed(closed: boolean) {
+    this.cardClosed = closed;
+    store.set("card", closed ? "closed" : null);
+  }
+
+  /** The page of each ask that this browser started, by its id: a row of the list opens the ask there. */
+  private routes(): Record<string, string> {
+    try {
+      return JSON.parse(local.get("routes") ?? "{}") as Record<string, string>;
+    } catch {
+      return {};
+    }
+  }
+
+  /** Remembers the page that an ask was made on. */
+  private keepRoute(ask: RunId) {
+    const all = this.routes();
+    all[ask] = here();
+    // The newest 200 asks are enough.
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete all[k];
+    local.set("routes", JSON.stringify(all));
+  }
+
+  /**
+   * A row of the list of asks: goes to the ask. An ask made on another
+   * page of the app opens that page first, and the ask opens after the
+   * load. Then its element scrolls into view, its frame is selected and
+   * its chat opens.
+   */
+  openAsk(ask: RunId) {
+    const route = this.routes()[ask];
+    if (route && route !== here()) {
+      store.set("openask", ask);
+      location.assign(route);
+      return;
+    }
+    this.goToAsk(ask);
+  }
+
+  /** Selects an ask, opens its chat, and scrolls its element into view. */
+  goToAsk(ask: RunId) {
+    this.setAsk(ask);
+    this.setCardClosed(false);
+    this.markSeen(ask);
+    this.tab = "thread";
+    store.set("tab", "thread");
+    this.setOpen(true);
+    const f = this.frames().find((x) => x.ask === ask);
+    const el = this.layer.frameEls(ask)[0] ?? findMarked({ stamps: f?.selected ?? [] }, this.host)[0];
+    el?.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+  }
+
+  /** Back from an ask's chat to the list of asks. */
+  showList() {
+    this.setAsk("");
+    this.render();
   }
 
   /** Reads what the open takes change again, for the frames, once the calls in a short while settle. */
@@ -1548,16 +1793,6 @@ export class Overlay {
         // The server did not answer: the frames keep what they had.
       }
     }, ms);
-  }
-
-  /** Opens the bar of a run's frame; "" closes every bar. */
-  openFrame(run: RunId | "") {
-    this.chosenBar = run;
-    this.layer.draw();
-    if (run)
-      this.layer.root
-        .querySelector<HTMLElement>(`[data-framebar="${CSS.escape(run)}"]`)
-        ?.focus({ preventScroll: true });
   }
 
   // ─── The menu's settings ─────────────────────────────────────────────
@@ -2179,18 +2414,47 @@ export class Overlay {
   }
 
   /**
+   * The ask that the composer sends to now: the quick chat's ask when the
+   * person chose to refine one there, else the ask whose chat the panel
+   * shows. "" starts a new ask.
+   */
+  target(): RunId | "" {
+    if (this.quick) return this.quickAsk;
+    return this.open && this.selectedAsk() ? this.askId : "";
+  }
+
+  /** The take that a message to an ask refines: the take that the ask shows, once it is ready. */
+  refines(ask: RunId | ""): TakeView | undefined {
+    if (!ask) return undefined;
+    const f = this.frames().find((x) => x.ask === ask);
+    const t = f?.takes.find((x) => x.id === f.shown);
+    return t && isReady(t, this.thread.running) ? t : undefined;
+  }
+
+  /**
    * Starts a run on the selection: from the composer, or from a preset in
-   * the menu. The selection and the composer's count go back to their
-   * defaults. Returns false when the server refused the ask.
+   * the menu. With a target ask (target), the run continues that ask:
+   * it refines the take that the ask shows, or makes new takes while the
+   * ask shows the original. Else it starts a new ask, with a title from the
+   * first selected element. The selection and the composer's count go
+   * back to their defaults. Returns false when the server refused the ask.
    */
   async ask(message: string, count: number, comments: CommentId[] = []): Promise<boolean> {
     if (this.busy || this.queueFull()) return false;
     // The context reads the selected elements now: one that React replaced is found first.
     this.refindPins();
-    const context = pageContext(this.pins, { host: this.host, scheme: this.pageScheme });
-    // The take that serves the selection, else the take shown last.
-    // With none, the ask starts from the files on disk.
-    const base = this.baseTake();
+    const target = this.target();
+    const ask = this.thread.asks?.find((a) => a.id === target);
+    // A message to an ask with no selection reads the elements that the ask selected.
+    const els =
+      this.pins.length || !ask
+        ? this.pins
+        : findMarked({ stamps: this.frames().find((f) => f.ask === target)?.selected ?? [] }, this.host);
+    const context = pageContext(els, { host: this.host, scheme: this.pageScheme });
+    // A new ask builds on the take that serves the selection, else the take shown last.
+    // With none, it starts from the files on disk.
+    const base = ask ? undefined : this.baseTake();
+    const title = ask ? "" : askTitleFor(this.pins[0]);
     this.glideToNextAsk(true);
     this.busy = "ask";
     this.render();
@@ -2201,16 +2465,26 @@ export class Overlay {
         ...(base ? { base: base.id } : {}),
         context,
         ...(comments.length ? { comments } : {}),
+        ...(ask ? { ask: ask.id } : {}),
+        ...(title ? { title } : {}),
       });
       if (out.queued) {
         this.showToast(
           out.queued === 1
-            ? "Queued. It starts when the run that works ends."
-            : `Queued, ${out.queued} in line. Each ask starts when the one before it ends.`,
+            ? "Queued. It starts when a run that works ends."
+            : `Queued, ${out.queued} in line. Each ask starts when a run before it ends.`,
         );
+      }
+      // A new ask is the selected one from now on: its card and its chat show.
+      if (!ask) {
+        this.keepRoute(out.run);
+        this.setAsk(out.run);
+        this.setCardClosed(false);
       }
       this.pins = [];
       this.quick = false;
+      this.quickAsk = "";
+      this.quickNear = "";
       this.count = this.takes;
       this.mode = "idle";
       this.tab = "thread";
@@ -2224,13 +2498,6 @@ export class Overlay {
       this.busy = "";
       this.render();
     }
-  }
-
-  /** Opens or closes the cards of the takes' notes, for every bar; the tab remembers it. */
-  setCardsClosed(closed: boolean) {
-    this.cardsClosed = closed;
-    store.set("cards", closed ? "closed" : null);
-    this.layer.draw();
   }
 
   /**
@@ -2250,10 +2517,11 @@ export class Overlay {
   }
 
   /**
-   * Sends an ask from a take's card that refines the take: one
-   * take, with the take as its base, on the elements that its ask
-   * selected. It shows in the thread like any ask, and waits in the queue
-   * while a run works. The composer's selection and draft stay as they are.
+   * Sends a message from a take's card to the take's ask: it refines the
+   * take and makes its next version, on the elements that the ask
+   * selected. It shows in the ask's chat like any message, and waits in
+   * the queue while a run works. The composer's selection and draft stay
+   * as they are.
    */
   async refine(take: TakeView, message: string): Promise<boolean> {
     if (this.busy || message.trim() === "") return false;
@@ -2261,14 +2529,15 @@ export class Overlay {
       this.showToast(`${MAX_QUEUE} asks wait already. Wait for one to start, or cancel one.`);
       return false;
     }
-    const ask = this.thread.entries.find((e) => e.id === take.of && e.who === "person");
-    const els = findMarked({ stamps: (ask?.selection ?? []).map((s) => s.src) }, this.host);
+    const ask = this.askOf(take.of);
+    const f = this.frames().find((x) => x.ask === ask);
+    const els = findMarked({ stamps: f?.selected ?? [] }, this.host);
     const context = pageContext(els, { host: this.host, scheme: this.pageScheme });
     this.glideToNextAsk(true);
     this.busy = "ask";
     this.render();
     try {
-      const out = await this.client.call("POST ask", { message, count: 1, base: take.id, context });
+      const out = await this.client.call("POST ask", { message, count: 1, ask, base: take.id, context });
       if (out.queued) this.showToast(`Queued: ${message}`);
       return true;
     } catch (e) {
@@ -2301,82 +2570,52 @@ export class Overlay {
   }
 
   /**
-   * Original, apart from the takes: shows the code on disk for this run, or,
-   * when the run shows the original, its chosen take again. Other runs keep
-   * what they show. While the run works, it goes back to a ready
+   * Original, apart from the takes: shows the code on disk for this ask, or,
+   * when the ask shows the original, its chosen take again. Other asks keep
+   * what they show. While a run works, it goes back to a ready
    * take: the chosen one when it is ready, else the first.
    */
-  toggleOriginal(run: RunId) {
-    const takes = this.openTakes().filter((t) => t.of === run);
-    const showing = showingOf(this.thread);
-    if (!showsOriginal(takes, showing)) return void this.show("", run);
-    const chosen = chosenTake(run, takes, showing, this.picked);
-    const ready = takes.filter((t) => isReady(t, this.thread.running));
-    const t = (chosen && ready.includes(chosen) ? chosen : ready[0]) ?? chosen;
-    if (t) void this.show(t.id);
+  toggleOriginal(ask: RunId) {
+    const f = this.frames().find((x) => x.ask === ask);
+    if (!f) return;
+    if (f.shown) return void this.show("", ask);
+    const tab = chosenTab(f, this.picked.get(ask));
+    if (tab?.state === "ready" && tab.take) void this.show(tab.take.id);
   }
 
   /**
-   * ⌥O toggles the original for the open bar's ask: anywhere on
-   * the page and in Onsite's composer, but not in the app's own text
-   * fields, where it types as usual. It matches the O key, not the
-   * character, so it works on every keyboard layout. Returns true when it
-   * used the key.
+   * ⌥O toggles the original for the selected ask, else for the newest ask
+   * with a frame: anywhere on the page and in Onsite's composer, but not
+   * in the app's own text fields, where it types as usual. It matches the
+   * O key, not the character, so it works on every keyboard layout.
+   * Returns true when it used the key.
    */
   private originalKey(e: KeyboardEvent): boolean {
     if (!e.altKey || e.metaKey || e.ctrlKey || e.code !== "KeyO") return false;
     if (!this.isOurs(e) && this.typing()) return false;
     const frames = this.frames();
-    const f = frames.find((x) => x.run === barRun(frames, this.chosenBar));
+    const f = frames.find((x) => x.ask === this.askId) ?? frames.findLast((x) => !x.queued || x.takes.length > 0);
     if (!f) return false;
-    if (anyReady(f) && !this.busy) this.toggleOriginal(f.run);
+    if (f.tabs.some((t) => t.state === "ready") && !this.busy) this.toggleOriginal(f.ask);
     return true;
   }
 
   /**
-   * The run whose takes the panel's switch shows: the ask the person moved
-   * the bar to, else the shown take's run, else the run the person showed
-   * last, else the newest run with an open take. "" when no take is open.
-   */
-  takeRun(): RunId | "" {
-    const open = this.openTakes();
-    if (this.barAsk && open.some((t) => t.of === this.barAsk)) return this.barAsk;
-    const shown = open.find((t) => t.id === this.thread.shown);
-    if (shown) return shown.of;
-    if (this.lastRun && open.some((t) => t.of === this.lastRun)) return this.lastRun;
-    return open.at(-1)?.of ?? "";
-  }
-
-  /** The runs with an open take, in thread order: the asks the panel's take bar moves between. */
-  takeRuns(): RunId[] {
-    const runs = new Set(this.openTakes().map((t) => t.of));
-    return this.thread.entries.filter((e) => e.who === "person" && runs.has(e.id)).map((e) => e.id);
-  }
-
-  /** Moves the panel's take bar to the previous (-1) or next (1) ask with open takes. It shows nothing new. */
-  stepAsk(dir: -1 | 1) {
-    const runs = this.takeRuns();
-    if (runs.length < 2) return;
-    const i = Math.max(0, runs.indexOf(this.takeRun()));
-    this.barAsk = runs[(i + dir + runs.length) % runs.length]!;
-    this.render();
-  }
-
-  /**
-   * Shows a take for its run, or the original (for `run` when it is set,
-   * else for every run), by HMR. The other runs keep what they show
-   *. The elements it switches get a short unblur.
+   * Shows a take for its ask, or the original (for the ask of `run` when it
+   * is set, else for every ask), by HMR. The other asks keep what they
+   * show. The elements it switches get a short unblur.
    */
   async show(take: TakeId | "", run?: RunId) {
     if (this.busy) return;
     const showing = showingOf(this.thread);
-    const runOf = (id: TakeId) => this.thread.takes.find((t) => t.id === id)?.of ?? id.replace(/-\d+$/, "");
-    // The takes that this switch hides: the run's shown take, or every shown take.
+    const askOfTake = (id: TakeId) =>
+      this.askOf(this.thread.takes.find((t) => t.id === id)?.of ?? id.replace(/-\d+$/, ""));
+    // The takes that this switch hides: the ask's shown take, or every shown take.
     const prev =
       take !== ""
-        ? showing.filter((id) => runOf(id) === runOf(take))
+        ? showing.filter((id) => askOfTake(id) === askOfTake(take))
         : run
-          ? showing.filter((id) => runOf(id) === run)
+          ? showing.filter((id) => askOfTake(id) === this.askOf(run))
           : showing;
     if (take !== "" ? showing.includes(take) : prev.length === 0) return;
     const chosen = this.thread.takes.find((t) => t.id === take);
@@ -2384,9 +2623,8 @@ export class Overlay {
     const asked = Boolean(chosen?.stale?.length);
     if (chosen && asked && (!(await this.askFirst(chosen)) || this.busy)) return;
     if (chosen) {
-      this.picked.set(chosen.of, chosen.id);
-      this.lastRun = chosen.of;
-      this.barAsk = "";
+      this.picked.set(this.askOf(chosen.of), chosen.id);
+      this.linePick.set(chosen.line, chosen.id);
       // The person chose a take: "Show the original everywhere" has nothing to go back to.
       this.beforeOriginal = null;
     }
@@ -2489,10 +2727,13 @@ export class Overlay {
     const hide = showing.filter((id) => takes.includes(id));
     if (hide.length === 0) return;
     if (hide.length === showing.length) return this.show("");
-    const runs = new Set(
-      hide.map((id) => this.thread.takes.find((t) => t.id === id)?.of).filter((r): r is RunId => Boolean(r)),
+    const asks = new Set(
+      hide
+        .map((id) => this.thread.takes.find((t) => t.id === id)?.of)
+        .filter((r): r is RunId => Boolean(r))
+        .map((r) => this.askOf(r)),
     );
-    for (const run of runs) await this.show("", run);
+    for (const ask of asks) await this.show("", ask);
   }
 
   async keep(take: TakeView) {
@@ -2501,8 +2742,9 @@ export class Overlay {
     this.render();
     try {
       const out = await this.client.call("POST keep", { take: take.id });
+      this.noteChange(out.change, take);
       const files = out.files.length ? ` · ${plural(out.files.length, "file")} written` : "";
-      this.showToast(`Kept ${takeName(take.no)}${files}${out.note ? `. ${out.note}` : ""}`, out.change);
+      this.showToast(`Kept ${versionName(take)}${files}${out.note ? `. ${out.note}` : ""}`, out.change);
     } catch (e) {
       this.showToast((e as Error).message);
     } finally {
@@ -2517,6 +2759,7 @@ export class Overlay {
     this.render();
     try {
       const out = await this.client.call("POST skip", { take: take.id });
+      this.noteChange(out.change, take);
       this.showToast(`${takeName(take.no)} skipped · no file changed${out.note ? `. ${out.note}` : ""}`);
     } catch (e) {
       this.showToast((e as Error).message);
@@ -2524,6 +2767,30 @@ export class Overlay {
       this.busy = "";
       this.render();
     }
+  }
+
+  /** Remembers the ask of a keep or a skip, so its line shows in that ask's chat. */
+  private noteChange(change: string, take: TakeView) {
+    this.changeAsks.set(change, this.askOf(take.of));
+    const all = [...this.changeAsks].slice(-200);
+    store.set("changes", JSON.stringify(Object.fromEntries(all)));
+  }
+
+  /**
+   * The ask of a keep, a skip or an undo: the one that this tab noted, or
+   * the ask of the undone change, else the newest ask with a take of that
+   * number in the change's state. "" when none fits.
+   */
+  changeAsk(e: { id: string; kind?: string; take?: number; undoes?: string }): RunId | "" {
+    const known = this.changeAsks.get(e.id);
+    if (known) return known;
+    if (e.kind === "undo" && e.undoes) {
+      const u = this.thread.entries.find((x) => x.id === e.undoes);
+      return u ? this.changeAsk(u) : "";
+    }
+    const want = e.kind === "keep" ? ["kept"] : ["skipped"];
+    const take = this.thread.takes.findLast((t) => t.no === e.take && want.includes(t.state));
+    return take ? this.askOf(take.of) : "";
   }
 
   /** Asks again for a stale take: its asks, on the code on disk. The take stays open. */
@@ -2838,7 +3105,7 @@ export class Overlay {
 
   // ─── Rendering ───────────────────────────────────────────────────────
 
-  private layerState() {
+  private layerState(): LayerState {
     const frames = this.frames();
     return {
       pageScheme: this.pageScheme,
@@ -2848,7 +3115,6 @@ export class Overlay {
       chosen: this.chosen,
       openComment: this.openComment,
       takes: this.thread.takes,
-      shown: this.thread.shown,
       showing: showingOf(this.thread),
       alt: this.alt,
       altMarks: this.altMarks,
@@ -2857,13 +3123,14 @@ export class Overlay {
       // Docked, the page has no dock to keep off.
       dock: this.deck ? null : dockBox(this.resizeAnchor ?? this.anchor, viewport()),
       frames,
-      barRun: barRun(frames, this.chosenBar),
+      selected: frames.some((f) => f.ask === this.askId) ? this.askId : "",
+      cardOpen: !this.cardClosed,
+      news: this.news(),
+      cardView: (f) => this.cardView(f),
+      titleOf: (run) => this.titleOf(run),
       frameMarks: this.frameMarks,
       liveMarks: this.liveMarks,
       busy: Boolean(this.busy),
-      picked: this.picked,
-      asks: this.thread.entries.filter((e) => e.who === "person").map((e) => e.id),
-      cardOpen: !this.cardsClosed,
     };
   }
 
@@ -2892,6 +3159,7 @@ export class Overlay {
     else this.renderMover();
     this.renderQuick();
     this.iconTip.refresh();
+    this.tickList();
     const toast = noDock ? renderToast(this) : null;
     morphChildren(this.extras, toast ? [toast] : []);
     if (this.pill.shows) this.setTip(false);
@@ -2901,6 +3169,25 @@ export class Overlay {
     // A new logo takes the brackets' place at once, not one frame later.
     this.logo.paint();
     this.goBack();
+  }
+
+  /**
+   * While the panel shows the list of asks and a run works, the list draws
+   * again each second, so the time of each working ask counts up.
+   */
+  private tickList() {
+    const ticks = this.open && this.tab === "thread" && !this.selectedAsk() && this.thread.running.length > 0;
+    if (!ticks) {
+      clearTimeout(this.listTimer);
+      this.listTimer = 0;
+      return;
+    }
+    if (this.listTimer) return;
+    this.listTimer = window.setTimeout(() => {
+      this.listTimer = 0;
+      if (!this.drag && !this.snapTimer) this.renderMover();
+      this.tickList();
+    }, 1000);
   }
 
   /**
@@ -3117,6 +3404,7 @@ export class Overlay {
     clearTimeout(this.resizeTimer);
     clearTimeout(this.snapTimer);
     clearTimeout(this.frameTimer);
+    clearTimeout(this.listTimer);
     this.stopGlide();
     this.unmountDeck();
     this.host.remove();
@@ -3124,6 +3412,9 @@ export class Overlay {
 }
 
 const stateOf = (t: TakeView) => `${t.id}:${t.state}`;
+
+/** The page's address within the app: path, query and hash. */
+const here = () => `${location.pathname}${location.search}${location.hash}`;
 
 /** True when a scroll box is at its bottom, or less than 24 px from it. A box that fits is at its bottom. */
 const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -3187,6 +3478,9 @@ const writes = (s: ThreadState) =>
   s.entries
     .filter((e) => e.who === "person" && s.running.includes(e.id))
     .reduce((n, e) => n + (e.steps ?? []).filter((x) => x.take).length, 0);
+
+/** A take's name with its version after the first: "Take 2", "Take 2 v3". */
+const versionName = (t: TakeView) => `${takeName(t.no)}${t.version > 1 ? ` v${t.version}` : ""}`;
 
 /** A number of takes from 1 to MAX_TAKES; 1 for anything else. */
 function clampTakes(v: unknown): number {

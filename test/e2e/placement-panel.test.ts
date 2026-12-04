@@ -67,7 +67,7 @@ describe.skipIf(!chrome)("placement with the panel open (real Chrome, fake agent
   let page: Page;
   const o = (sel: string): Locator => page.locator(`${HOST} ${sel}`);
   // A part can be in the DOM but not laid out for a frame, such as a frame's
-  // bar before its first placement: wait until it has a box.
+  // label before its first placement: wait until it has a box.
   const box = async (l: Locator): Promise<Box> => {
     let b = await l.boundingBox();
     for (let i = 0; !b && i < 40; i++) {
@@ -175,9 +175,10 @@ describe.skipIf(!chrome)("placement with the panel open (real Chrome, fake agent
     await altClick(s.left + s.width / 2, s.top + s.height / 2);
     await send("Try spacing");
     await atGate(app.agent, "w");
-    // The chat opens: the panel takes the right side of the window.
-    await tap(o(".framebar [data-frame-expand]"));
+    // The chat opens: the panel takes the right side of the window, on the new ask's chat.
+    await tap(o("[data-dock]"));
     await o("[data-panel]").waitFor();
+    expect(await o("[data-panel] .head h2").textContent()).toBe("Save customer");
     await page.waitForTimeout(400);
     app.agent.open("w");
     await o(".tcard").waitFor();
@@ -200,12 +201,14 @@ describe.skipIf(!chrome)("placement with the panel open (real Chrome, fake agent
     await page.waitForTimeout(600);
     expect((await box(o('.tcard input[data-option="space"]'))).top).toBe(range.top);
     const released = await recorded(page);
-    // The top never changed; left moves at most by the few pixels that the frame's edge settles.
+    // The top never changed. With no bar wider than the button, the card follows the button's right edge as
+    // the spacing widens it, and stays right of it.
     const xy = released.map((p) => (p.split(" ")[0] ?? "").split(",").map((n) => Number.parseFloat(n)));
     expect(new Set(xy.map(([, top]) => top)).size, JSON.stringify(released)).toBe(1);
-    expect(Math.max(...xy.map(([l = 0]) => l)) - Math.min(...xy.map(([l = 0]) => l))).toBeLessThan(4);
     expect(sides(released)).toEqual(["right"]);
-    // Capitals widen the button past its bar: the card stays right of it, narrowed to the panel's edge.
+    const grown = await box(save);
+    expect((await box(o(".tcard"))).left).toBeGreaterThanOrEqual(grown.left + grown.width);
+    // Capitals widen the button: the card stays right of it, narrowed to the panel's edge.
     const wide = (await box(save)).width;
     await page.evaluate(record, HOST);
     await tap(o('.tcard [data-value="uppercase"]'));
@@ -314,17 +317,17 @@ describe.skipIf(!chrome)("placement with the panel open (real Chrome, fake agent
     const p = await box(page.locator("p.lead"));
     await altClick(p.left + 20, p.top + p.height / 2);
     await send("Remove this");
-    await o(".framebar").waitFor();
+    await o(".flabel").waitFor();
     await atGate(app.agent, "w");
     await page.waitForTimeout(400);
     app.agent.open("w");
     await expect.poll(() => page.locator("p.lead").count(), { timeout: 10_000 }).toBe(0);
     await idle();
     await page.waitForTimeout(600);
-    // The card shows beside the lead's last place, off the bar that stays there.
+    // The card shows beside the lead's last place, off the label that stays there.
     expect(await o(".tcard").isVisible()).toBe(true);
     const card = await box(o(".tcard"));
-    expect(overlaps(card, await box(o(".framebar")))).toBe(false);
+    expect(overlaps(card, await box(o(".flabel")))).toBe(false);
     expect(Math.abs(card.top - (p.top + p.height + 4 + 12))).toBeLessThan(60);
   });
 });

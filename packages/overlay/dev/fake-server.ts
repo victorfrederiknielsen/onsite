@@ -38,6 +38,7 @@ import type {
   WsEvents,
 } from "@onsite/core";
 import {
+  ASK_TITLE_MAX,
   BUILTIN_PRESETS,
   DEFAULT_RUNS_AT_ONCE,
   type InfoResponse,
@@ -193,6 +194,29 @@ export function emptyState(): ThreadState {
   return { entries: [], takes: [], comments: [], asks: [], shown: "", showing: [], running: [], seq: 0 };
 }
 
+/** A title cleaned as the core cleans it: one line, at most ASK_TITLE_MAX characters. */
+function cleanTitle(s: string): string {
+  const t = s.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return t.length > ASK_TITLE_MAX ? `${t.slice(0, ASK_TITLE_MAX - 1).trimEnd()}…` : t;
+}
+
+/** The title of a new ask, as the core derives it: the given one, else the component or tag, else three words. */
+export function fakeTitle(req: Pick<AskRequest, "message" | "title" | "context">): string {
+  const given = typeof req.title === "string" ? cleanTitle(req.title) : "";
+  if (given) return given;
+  const first = req.context.selection[0];
+  for (const name of [first?.comp, first?.tag]) if (name && cleanTitle(name)) return cleanTitle(name);
+  return cleanTitle(req.message.trim().split(/\s+/).slice(0, 3).join(" ")) || "Ask";
+}
+
+/** An ask of the fake: its first run's id, its title, its runs and the seq of its newest event. */
+interface FakeAsk {
+  id: string;
+  title: string;
+  runs: string[];
+  seq: number;
+}
+
 type Handler<K extends RouteKey> = (req: Routes[K]["req"]) => Routes[K]["res"] | Promise<Routes[K]["res"]>;
 
 class Refusal extends Error {
@@ -246,11 +270,21 @@ export class FakeOnsite {
   private changes: Array<{ id: string; kind: "keep" | "skip"; take: string; prev: TakeView["state"][] }> = [];
   /** The take count of each ask that waits. */
   private readonly counts = new Map<string, number>();
-  /** The take that each run shows, in the order of the switches, as the core's fold holds it. */
+  /** The take that each ask shows, in the order of the switches, as the core's fold holds it. */
   private readonly shownByRun = new Map<string, string>();
   /** The gates that hold a scripted run, and the runs that wait at one. */
   private readonly held = new Set<string>();
   private waiting: Array<{ run: string; gate: string; go: () => void }> = [];
+  /** Every ask, in the order the asks started. */
+  private readonly askList: FakeAsk[] = [];
+  /** The ask of each run. */
+  private readonly askOfRun = new Map<string, string>();
+  /** The take that a run refines: its one take is the next version of that take. */
+  private readonly bases = new Map<string, string>();
+  /** The number before the first new take of each run that makes new takes. */
+  private readonly offsets = new Map<string, number>();
+  /** The asks with news since the last push: they get the new seq. */
+  private readonly touched = new Set<string>();
 
   constructor(
     private readonly send: <E extends WsEventName>(event: E, data: WsEvents[E]) => void,
@@ -258,12 +292,43 @@ export class FakeOnsite {
     initial: ThreadState = emptyState(),
   ) {
     this.state = structuredClone(initial);
+    // New ids come after the ids of the initial state, so a new run never takes an old run's id.
+    for (const x of [...initial.entries, ...initial.comments]) {
+      const n = Number(/(\d+)$/.exec(x.id)?.[1] ?? 0);
+      if (n > this.ids) this.ids = n;
+    }
+    // The asks of the initial state; a run that no ask names is its own ask.
+    for (const a of initial.asks ?? []) {
+      this.askList.push({ id: a.id, title: a.title, runs: [...a.runs], seq: a.seq });
+      for (const r of a.runs) this.askOfRun.set(r, a.id);
+    }
+    for (const e of initial.entries) {
+      if (e.who !== "person" || this.askOfRun.has(e.id)) continue;
+      const title = e.selection?.[0]?.comp ?? e.text.split(/\s+/).slice(0, 3).join(" ");
+      this.askList.push({ id: e.id, title: title || "Ask", runs: [e.id], seq: initial.seq });
+      this.askOfRun.set(e.id, e.id);
+    }
     // A state from an older version has no showing: its shown take is the only one.
     const showing = initial.showing ?? (initial.shown ? [initial.shown] : []);
     for (const id of [...showing.filter((x) => x !== initial.shown), ...(initial.shown ? [initial.shown] : [])]) {
-      this.shownByRun.set(this.runOf(id), id);
+      this.shownByRun.set(this.askOf(id), id);
     }
     this.sync();
+  }
+
+  /** The ask of a run: the id of the ask's first run. */
+  askOfRunId(run: string): string {
+    return this.askOfRun.get(run) ?? run;
+  }
+
+  /** The ask of a take. */
+  private askOf(take: string): string {
+    return this.askOfRunId(this.runOf(take));
+  }
+
+  /** The ask had news: the next push gives it the new seq. */
+  private touch(run: string) {
+    this.touched.add(this.askOfRunId(run));
   }
 
   private id(prefix: string) {
@@ -279,54 +344,56 @@ export class FakeOnsite {
     return this.state.takes.find((t) => t.id === take)?.of ?? take.replace(/-\d+$/, "");
   }
 
-  /** Shows a take for its run; "" shows the original for `run`, or for every run when run is unset. */
+  /** Shows a take for its ask; "" shows the original for the ask of `run`, or for every ask when run is unset. */
   private setShown(take: string, run?: string) {
     if (take === "") {
-      if (run === undefined) this.shownByRun.clear();
-      else this.shownByRun.delete(run);
+      if (run === undefined) {
+        for (const a of this.shownByRun.keys()) this.touch(a);
+        this.shownByRun.clear();
+      } else {
+        this.shownByRun.delete(this.askOfRunId(run));
+        this.touch(run);
+      }
     } else {
-      const of = this.runOf(take);
-      this.shownByRun.delete(of);
-      this.shownByRun.set(of, take);
+      const ask = this.askOf(take);
+      this.shownByRun.delete(ask);
+      this.shownByRun.set(ask, take);
+      this.touch(ask);
     }
     this.sync();
   }
 
   /**
    * Puts shown, showing, covered and the asks in the state from
-   * shownByRun, as the core's fold does. Each run of the fake is its own ask.
+   * shownByRun, as the core's fold does.
    */
   private sync() {
     const open = (id: string) => this.open(id);
-    const runs = this.state.entries.filter((e) => e.who === "person").map((e) => e.id);
-    const showing = runs.flatMap((r) => {
-      const id = this.shownByRun.get(r);
+    const showing = this.askList.flatMap((a) => {
+      const id = this.shownByRun.get(a.id);
       return id && open(id) ? [id] : [];
     });
     this.state.showing = showing;
     this.state.shown = [...this.shownByRun.values()].reverse().find(open) ?? "";
-    this.state.asks = this.state.entries
-      .filter((e) => e.who === "person")
-      .map((e) => {
-        const takes = this.state.takes.filter((t) => t.of === e.id);
-        const state = this.state.running.includes(e.id)
-          ? ("working" as const)
-          : this.state.queue?.includes(e.id)
-            ? ("waiting" as const)
-            : takes.length > 0 && takes.every((t) => t.state !== "open")
-              ? ("done" as const)
-              : ("ready" as const);
-        const shown = this.shownByRun.get(e.id);
-        const title = e.selection?.[0]?.comp ?? e.text.split(/\s+/).slice(0, 3).join(" ");
-        return {
-          id: e.id,
-          title: title || "Ask",
-          runs: [e.id],
-          shown: shown && open(shown) ? shown : "",
-          state,
-          seq: this.state.seq,
-        };
-      });
+    this.state.asks = this.askList.map((a) => {
+      const takes = this.state.takes.filter((t) => a.runs.includes(t.of));
+      const state = a.runs.some((r) => this.state.running.includes(r))
+        ? ("working" as const)
+        : a.runs.some((r) => this.state.queue?.includes(r))
+          ? ("waiting" as const)
+          : takes.length > 0 && takes.every((t) => t.state !== "open")
+            ? ("done" as const)
+            : ("ready" as const);
+      const shown = this.shownByRun.get(a.id);
+      return {
+        id: a.id,
+        title: a.title,
+        runs: [...a.runs],
+        shown: shown && open(shown) ? shown : "",
+        state,
+        seq: a.seq,
+      };
+    });
     const files = (id: string) => this.state.takes.find((t) => t.id === id)?.files.map((f) => f.path) ?? [];
     for (const t of this.state.takes) {
       delete t.covered;
@@ -341,8 +408,10 @@ export class FakeOnsite {
   }
 
   private push() {
-    this.sync();
     this.state.seq += 1;
+    for (const a of this.askList) if (this.touched.has(a.id)) a.seq = this.state.seq;
+    this.touched.clear();
+    this.sync();
     this.send("onsite:state", structuredClone(this.state));
   }
 
@@ -353,13 +422,33 @@ export class FakeOnsite {
   readonly routes: { [K in RouteKey]: Handler<K> } = {
     "GET state": () => structuredClone(this.state),
     "POST ask": (req: AskRequest) => {
-      this.asks.push({ message: req.message, count: req.count, base: req.base });
+      this.asks.push({
+        message: req.message,
+        count: req.count,
+        base: req.base,
+        ...(req.ask ? { ask: req.ask } : {}),
+        ...(req.title !== undefined ? { title: req.title } : {}),
+      });
+      const parentId = req.ask ? this.askOfRun.get(req.ask) : undefined;
+      const parent = parentId === undefined ? undefined : this.askList.find((a) => a.id === parentId);
+      // A run of an ask that works waits for that run, as in the core.
+      const own = parent?.runs.some((r) => this.state.running.includes(r)) ?? false;
       // While every run at once works, the ask waits its turn, as in the core.
-      const queued = this.state.running.length >= this.runsAtOnce() || (this.state.queue?.length ?? 0) > 0;
+      const queued = own || this.state.running.length >= this.runsAtOnce() || (this.state.queue?.length ?? 0) > 0;
       if (queued && (this.state.queue?.length ?? 0) >= MAX_QUEUE)
         throw refuse(409, "busy", `${MAX_QUEUE} asks wait already.`);
       const run = this.id("r");
-      const count = Math.max(1, Math.min(req.count ?? 1, 3));
+      // In an ask that shows a take, the run refines it: one take, its next version. A base in
+      // the ask, as from a take's card while the ask shows the original, makes a version too.
+      const shown = parent ? this.shownByRun.get(parent.id) : undefined;
+      const inAsk = (id: string | undefined) => id !== undefined && this.open(id) && this.askOf(id) === parent?.id;
+      const base = parent ? (inAsk(shown) ? shown : inAsk(req.base) ? req.base : undefined) : undefined;
+      const count = base ? 1 : Math.max(1, Math.min(req.count ?? 1, 3));
+      if (parent) parent.runs.push(run);
+      else this.askList.push({ id: run, title: fakeTitle(req), runs: [run], seq: 0 });
+      this.askOfRun.set(run, parent?.id ?? run);
+      if (base) this.bases.set(run, base);
+      this.touch(run);
       this.entry({
         id: run,
         who: "person",
@@ -385,6 +474,7 @@ export class FakeOnsite {
       if (!this.state.queue?.includes(req.run)) throw refuse(409, "not_queued", "This ask does not wait.");
       this.state.queue = this.state.queue.filter((r) => r !== req.run);
       if (!this.state.queue.length) delete this.state.queue;
+      this.touch(req.run);
       this.entry({ id: req.run, who: "error", text: "You canceled this ask before it started." });
       this.push();
       return {};
@@ -628,8 +718,29 @@ export class FakeOnsite {
   readonly moves: OptionRequest[] = [];
   /** Each look answer that the overlay sent, in order. */
   readonly looks: LookRequest[] = [];
-  /** Each ask that the overlay sent: its message, count and base, in order. */
-  readonly asks: Array<Pick<AskRequest, "message" | "count" | "base">> = [];
+  /** Each ask that the overlay sent: its message, count, base, ask and title, in order. */
+  readonly asks: Array<Pick<AskRequest, "message" | "count" | "base" | "ask" | "title">> = [];
+
+  /**
+   * The number, version and line of a new take n of a run, as the core's
+   * fold places it. A run that refines a take of its own ask makes that
+   * take's next version; any other run numbers its takes after the ask's
+   * last take.
+   */
+  private place(take: string, run: string, n: number): Pick<TakeView, "no" | "version" | "line"> {
+    const ask = this.askOfRunId(run);
+    const base = this.state.takes.find((t) => t.id === this.bases.get(run));
+    if (base) {
+      const newest = Math.max(0, ...this.state.takes.filter((t) => t.line === base.line).map((t) => t.version));
+      return { no: base.no, version: newest + 1, line: base.line };
+    }
+    let off = this.offsets.get(run);
+    if (off === undefined) {
+      off = Math.max(0, ...this.state.takes.filter((t) => t.of !== run && this.askOf(t.id) === ask).map((t) => t.no));
+      this.offsets.set(run, off);
+    }
+    return { no: off + n, version: 1, line: take };
+  }
 
   /** True when a take is ready, by the core's rule (takeReady): noted, or its run no longer works. */
   private ready(t: TakeView) {
@@ -652,7 +763,7 @@ export class FakeOnsite {
 
   /**
    * A keep or a skip. While the take's run works, only a ready take: a keep
-   * stops the run first; a skip lets the run go on, and the run shows its
+   * stops the run first; a skip lets the run go on, and the ask shows its
    * next ready take, as in the core.
    */
   private change(kind: "keep" | "skip", takeId: string): ChangeResponse {
@@ -662,12 +773,14 @@ export class FakeOnsite {
     if (working && !this.ready(take)) {
       throw refuse(409, "busy", "The agent still writes this take; wait until it is done, or stop the run.");
     }
-    if (working && kind === "keep") this.finish(take.of, true);
-    const shown = this.shownByRun.get(take.of) === takeId;
+    const ask = this.askOf(takeId);
+    if (kind === "keep")
+      for (const r of this.state.running.filter((x) => this.askOfRunId(x) === ask)) this.finish(r, true);
+    const shown = this.shownByRun.get(ask) === takeId;
     const out = this.record(kind, take);
     if (working && kind === "skip" && shown) {
       const ready = this.state.takes
-        .filter((t) => t.of === take.of && t.state === "open" && this.ready(t))
+        .filter((t) => this.askOf(t.id) === ask && t.state === "open" && this.ready(t))
         .sort((a, b) => a.no - b.no);
       const next = ready.find((t) => t.no > take.no) ?? ready[0];
       if (next) {
@@ -682,12 +795,18 @@ export class FakeOnsite {
     const takeId = take.id;
     const id = this.id("c");
     this.changes.push({ id, kind, take: takeId, prev: this.state.takes.map((t) => t.state) });
+    const ask = this.askOf(takeId);
     take.state = kind === "keep" ? "kept" : "skipped";
-    // A keep sets aside the other takes of its ask; other asks keep theirs.
-    if (kind === "keep") {
-      for (const t of this.state.takes) if (t.state === "open" && t.of === take.of) t.state = "aside";
+    // A keep sets aside the other takes and versions of its ask; other asks keep theirs.
+    // A skip drops the take's whole line: every open version of it.
+    for (const t of this.state.takes) {
+      if (t.state !== "open" || this.askOf(t.id) !== ask) continue;
+      if (kind === "keep") t.state = "aside";
+      else if (t.line === take.line) t.state = "skipped";
     }
-    if (kind === "keep" || this.shownByRun.get(take.of) === takeId) this.setShown("", take.of);
+    this.touch(ask);
+    const shownGone = !this.open(this.shownByRun.get(ask) ?? "");
+    if (kind === "keep" || shownGone) this.setShown("", ask);
     const files = kind === "keep" ? take.files : [];
     this.entry({ id, who: "agent", kind, text: kind === "keep" ? "Kept." : "Skipped.", files, take: take.no });
     this.push();
@@ -718,11 +837,12 @@ export class FakeOnsite {
       // The core refuses a write into a take that the person skipped.
       if (take && take.state !== "open") return;
       if (!take) {
-        take = { id, no: n, of: run, version: 1, line: id, state: "open", files: [] };
+        take = { id, of: run, state: "open", files: [], ...this.place(id, run, n) };
         this.state.takes.push(take);
-        // Take 1 shows for its run; the other runs keep what they show.
+        // The run's first take shows for its ask; the other asks keep what they show.
         if (n === 1) this.setShown(id);
       }
+      this.touch(run);
       const f = take.files.find((x) => x.path === path);
       if (f) f.added += to - from + 1;
       else take.files.push({ path, status: "changed", added: to - from + 1, removed: 1 });
@@ -736,10 +856,14 @@ export class FakeOnsite {
     const note = (n: number) => {
       const take = this.state.takes.find((t) => t.id === takeIds[n - 1]);
       if (take?.state !== "open") return;
-      take.note = FAKE_NOTES[n - 1];
-      // The note card, and take 1's options.
-      take.card = structuredClone(FAKE_CARDS[n - 1]!);
-      if (n === 1) take.options = structuredClone([...FAKE_OPTIONS]);
+      const i = (take.no - 1) % FAKE_CARDS.length;
+      take.note = FAKE_NOTES[i];
+      // The note card, and take 1's options. A later version says which it is.
+      const card = structuredClone(FAKE_CARDS[i]!);
+      if (take.version > 1) card.title = `${card.title}, version ${take.version}`;
+      take.card = card;
+      if (take.no === 1) take.options = structuredClone([...FAKE_OPTIONS]);
+      this.touch(run);
       this.push();
     };
     // A string is a gate: a test can hold the run there (hold, release).
@@ -783,7 +907,10 @@ export class FakeOnsite {
             this.waiting.push({ run, gate: step, go: () => next(i + 1) });
             return;
           }
-          if (typeof step === "function") step();
+          if (typeof step === "function") {
+            this.touch(run);
+            step();
+          }
           if (i + 1 < plan.length) next(i + 1);
         }, this.pace),
       );
@@ -820,10 +947,9 @@ export class FakeOnsite {
     const made = this.state.takes.filter((t) => t.of === run);
     if (stopped) for (const t of made) t.stopped = true;
     if (made.length > 1) {
-      made.forEach((t, i) => {
-        t.label = FAKE_LABELS[i];
-      });
+      for (const t of made) t.label = FAKE_LABELS[(t.no - 1) % FAKE_LABELS.length];
     }
+    this.touch(run);
     let text = this.state.live?.find((l) => l.run === run)?.text ?? "";
     if (stopped && !text) {
       text = made.length === 0 ? "Stopped before any change." : "Stopped. The take keeps what was written.";
@@ -847,14 +973,21 @@ export class FakeOnsite {
     this.startNext();
   }
 
-  /** Starts the asks that wait while runs are free, first in, first out, as in the core. */
+  /**
+   * Starts the asks that wait while runs are free, first in, first out, as
+   * in the core: a run of an ask that works waits until that run ends.
+   */
   private startNext() {
     const started: string[] = [];
-    while (this.state.queue?.length && this.state.running.length < this.runsAtOnce()) {
-      const next = this.state.queue[0]!;
-      this.state.queue = this.state.queue.slice(1);
+    const works = (run: string) => this.state.running.some((r) => this.askOfRunId(r) === this.askOfRunId(run));
+    for (;;) {
+      if (this.state.running.length >= this.runsAtOnce()) break;
+      const next = this.state.queue?.find((r) => !works(r));
+      if (!next) break;
+      this.state.queue = this.state.queue!.filter((r) => r !== next);
       if (!this.state.queue.length) delete this.state.queue;
       this.state.running = [...this.state.running, next];
+      this.touch(next);
       started.push(next);
     }
     this.push();

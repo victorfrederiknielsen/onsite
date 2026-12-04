@@ -284,10 +284,9 @@ describe.skipIf(!chrome)("the live reply and the panel's edges (real Chrome, fak
     await o("[data-panel]").waitFor();
   });
 
-  it("leaves the composer room in Export with the take bar in a short window", async () => {
+  it("leaves the composer room in Export in a short window", async () => {
     await page.setViewportSize({ width: 1280, height: 340 });
     await sleep(500);
-    expect(await o(".panel [data-takebar]").count()).toBe(1);
     await o("[data-panel] [data-menu-button]").click();
     await o("[data-menu]")
       .getByRole("menuitem", { name: /Export/ })

@@ -56,19 +56,19 @@ export function pickBase(
 
 /**
  * The composer's words for the base. When the selected elements
- * show takes of more than one ask, the words always name the ask, and say
- * when the base is the newer ask's take:
+ * show takes of more than one ask, the words always name the ask by its
+ * title, and say when the base is the newer ask's take:
  *
- * - idle: "On Take 2 of ask 3, the newer ask"; else "On Take 2".
- * - queued: "it builds on Take 2 of ask 3"; else "it builds on Take 2".
+ * - idle: "On Take 2 of Budget, the newer ask"; else "On Take 2".
+ * - queued: "it builds on Take 2 of Budget"; else "it builds on Take 2".
  *
- * `name` is the take's name in the panel ("Take 2", or "Take 2 · ask 3").
- * `asks` holds the runs in thread order. `queued` is true while a run works.
+ * `name` is the take's name in the panel ("Take 2", or "Take 2 · Budget").
+ * `titleOf` names the ask of a run. `queued` is true while a run works.
  */
-export function baseWords(b: Base, name: string, asks: readonly string[], queued: boolean): string {
-  const k = asks.indexOf(b.take.of) + 1;
-  const many = b.asks > 1 && k > 0;
-  const label = many ? `${takeName(b.take.no)} of ask ${k}` : name;
+export function baseWords(b: Base, name: string, titleOf: (run: string) => string, queued: boolean): string {
+  const title = titleOf(b.take.of);
+  const many = b.asks > 1 && title !== "";
+  const label = many ? `${takeName(b.take.no)} of ${title}` : name;
   if (queued) return `it builds on ${label}`;
   return many ? `On ${label}, the newer ask` : `On ${label}`;
 }

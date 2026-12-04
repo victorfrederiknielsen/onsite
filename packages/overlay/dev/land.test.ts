@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-// Takes as they land: one bar on the frame from the ask to the
-// end. The fake server holds its scripted run between takes, so each stage
-// can be checked: the tags' states, [O] off then on, ✕ and ✓ off until the
+// Takes as they land: the card of the ask from the ask to the end. The
+// fake server holds its scripted run between takes, so each stage can be
+// checked: the tabs' states, Original off then on, ✕ and ✓ off until the
 // shown take is ready, ⌥O, Left and Right over the ready takes only, ✕
 // during the run, and ✓ that stops the run.
 
@@ -32,14 +32,14 @@ let hot: FakeHot;
 
 const $ = (sel: string) => o!.shadow.querySelector<HTMLElement>(sel);
 const $$ = (sel: string) => [...o!.shadow.querySelectorAll<HTMLElement>(sel)];
-const bar = () => $(".framebar");
-/** The state class of each take's tag, by number. */
+const bar = () => $(".tcard");
+/** The state class of each take's tab, by number. */
 const states = () =>
-  $$(".framebar [data-tag]").map((b) => ["wait", "writing", "ready", "gone"].find((c) => b.classList.contains(c)));
-const tag = (no: number) => $(`.framebar [data-tag="${no}"]`)!;
-const original = () => $(".framebar [data-original]")!;
-const skip = () => $(".framebar [data-frame-skip]")!;
-const keep = () => $(".framebar [data-frame-keep]")!;
+  $$(".tcard [data-take-tab]").map((b) => ["wait", "writing", "ready", "gone"].find((c) => b.classList.contains(c)));
+const tag = (no: number) => $(`.tcard [data-take-tab="${no}"]`)!;
+const original = () => $(".tcard [data-original]")!;
+const skip = () => $(".tcard [data-card-skip]")!;
+const keep = () => $(".tcard [data-card-keep]")!;
 const off = (el: HTMLElement) => el.getAttribute("aria-disabled") === "true";
 const pressed = (el: HTMLElement) => el.getAttribute("aria-pressed") === "true";
 /** A key press, as the browser sends it: ⌥O is code KeyO, whatever character the layout types. */
@@ -85,24 +85,24 @@ afterEach(() => {
 });
 
 describe("takes as they land", () => {
-  it("shows one bar from the ask, with a tag per take, and only the states change", async () => {
+  it("shows one card from the ask, with a tab per take, and only the states change", async () => {
     await start();
-    // The status line shows while the chat is open; with it closed, the bar has expand instead.
-    o!.setOpen(true);
     await until(() => fake.waitsAt("after-read") && bar() !== null);
     await until(() => o!.thread.seq === fake.state.seq);
     const el = bar()!;
     // While the agent reads: the step on its own line, take 1 next, the rest waiting. Everything else is off.
-    expect($(".framebar .fstt")?.textContent).toBe("Reading ProjectCard.tsx");
+    expect($(".tcard .tstep")?.textContent).toBe("Reading ProjectCard.tsx");
     expect(states()).toEqual(["writing", "wait", "wait"]);
     expect(tag(1).querySelector(".spin")).not.toBeNull();
     expect(tag(1).getAttribute("aria-label")).toBe("Take 1 · Reading ProjectCard.tsx");
     expect(tag(2).getAttribute("aria-label")).toBe("Take 2 · a ring with the amount left · waits its turn");
-    expect(off(original()) && original().classList.contains("wait")).toBe(true);
+    expect(off(original())).toBe(true);
     expect(off(skip()) && off(keep())).toBe(true);
-    // [O] | 1 2 3 ✕ ✓ | note: the note icon is there from the ask on, off until a take has a note.
-    expect($$(".framebar .frow > *").length).toBe(9);
-    expect(off($(".framebar [data-frame-note]")!)).toBe(true);
+    // The label is the white working pill with a spinner and the ask's title.
+    const label = $("[data-flabel]")!;
+    expect(label.dataset.state).toBe("working");
+    expect(label.querySelector(".spin")).not.toBeNull();
+    expect(label.textContent).toBe("ProjectCard");
 
     // Take 1 is written and noted: it is ready, and take 2 gets the spinner.
     await next("after-read", "after-1");
@@ -110,21 +110,20 @@ describe("takes as they land", () => {
     expect(states()).toEqual(["ready", "writing", "wait"]);
     expect(tag(1).querySelector(".spin")).toBeNull();
     expect(tag(2).querySelector(".spin")).not.toBeNull();
-    // The status line goes; the step lives in the spinning tag's tooltip.
-    expect($(".framebar .fstat")).toBeNull();
     // The last write went into take 1, so take 2's tooltip names no step yet.
     expect(tag(2).getAttribute("aria-label")).toBe("Take 2 · a ring with the amount left · being written");
     expect(tag(1).getAttribute("aria-label")).toBe("Take 1 · a budget bar");
     expect(tag(1).title).toBe(`Take 1 · a budget bar\n${FAKE_NOTES[0]}`);
     expect(tag(3).getAttribute("aria-label")).toBe("Take 3 · a bigger title · waits its turn");
-    // Take 1 shows from its first write, and is pressed; [O] works now; ✕ and ✓ act on take 1.
+    // Take 1 shows from its first write, and is pressed; Original works now; ✕ and ✓ act on take 1.
     expect(pressed(tag(1))).toBe(true);
-    expect(off(original()) || original().classList.contains("wait")).toBe(false);
+    expect(off(original())).toBe(false);
     expect(off(skip()) || off(keep())).toBe(false);
     expect(keep().title).toBe("Keep take 1 and stop the rest");
     expect(skip().title).toBe("Skip take 1. The run goes on.");
-    // The newly ready take pulses once.
-    expect(tag(1).classList.contains("pulse")).toBe(true);
+    // The body shows take 1's note, and the step while the run works.
+    expect($(".tcard .ttitle h3")?.textContent).toBe("A budget bar");
+    expect($(".tcard .tstep")?.hidden).toBe(false);
 
     // Take 2 is ready; the page stays on take 1.
     await next("after-1", "after-2");
@@ -132,13 +131,14 @@ describe("takes as they land", () => {
     expect(fake.state.shown).toMatch(/-1$/);
     expect(pressed(tag(1)) && !pressed(tag(2))).toBe(true);
 
-    // The run ends: every tag is ready, and the same bar stays.
+    // The run ends: every tab is ready, the step goes, and the same card stays.
     fake.release("after-2");
     await until(() => o!.thread.running.length === 0 && !o!.busy);
     expect(bar()).toBe(el);
     expect(states()).toEqual(["ready", "ready", "ready"]);
     expect(keep().title).toBe("Keep take 1: write it to your files");
-    expect($$(".framebar .frow > *").length).toBe(9);
+    expect($(".tcard .tstep")?.hidden).toBe(true);
+    expect($("[data-flabel]")!.dataset.state).toBe("ready");
   });
 
   it("keeps ✕ and ✓ off while the shown take is written, and passes over takes that are not ready", async () => {
@@ -199,7 +199,7 @@ describe("takes as they land", () => {
     expect(e.defaultPrevented).toBe(true);
     await until(() => fake.state.shown.endsWith("-1") && !o!.busy);
     expect(pressed(original())).toBe(false);
-    // The plain O on the focused bar works as before.
+    // The plain O in the focused card works as before.
     bar()!.focus();
     press(bar()!, { key: "o" });
     await until(() => fake.state.shown === "" && !o!.busy);
@@ -238,30 +238,14 @@ describe("takes as they land", () => {
     expect(o!.toast?.text).toContain("Kept Take 1");
   });
 
-  it("gives the panel's take bar the same states during the run", async () => {
-    await start(["after-1", "after-2"]);
+  it("has no take bar in the panel: the card holds the controls", async () => {
+    await start(["after-1"]);
     o!.setOpen(true);
     await until(() => fake.waitsAt("after-1"));
-    await until(() => o!.thread.seq === fake.state.seq && !o!.busy && $("[data-takebar]") !== null);
-    const ptags = () => $$("[data-takebar] .ptags .ptag");
-    const pstates = () => ptags().map((b) => ["wait", "writing", "ready", "gone"].find((c) => b.classList.contains(c)));
-    expect(pstates()).toEqual(["ready", "writing", "wait"]);
-    expect(ptags()[1]!.querySelector(".spin")).not.toBeNull();
-    expect(off(ptags()[1]!)).toBe(true);
-    expect(pressed(ptags()[0]!)).toBe(true);
-    const pkeep = $("[data-takebar] [data-frame-keep]")!;
-    expect(off(pkeep)).toBe(false);
-    expect(pkeep.dataset.tipMore).toBe("Keep it and stop the rest");
-    expect(off($("[data-takebar] [data-original]")!)).toBe(false);
-    await next("after-1", "after-2");
-    expect(pstates()).toEqual(["ready", "ready", "writing"]);
-    // ✕ in the panel skips take 1, and the run goes on.
-    $("[data-takebar] [data-frame-skip]")!.click();
-    await until(() => fake.state.takes.find((t) => t.no === 1)?.state === "skipped" && !o!.busy);
-    await until(() => pstates()[0] === "gone");
-    expect(o!.thread.running).not.toEqual([]);
-    fake.release("after-2");
-    await until(() => o!.thread.running.length === 0 && !o!.busy);
-    expect(pstates()).toEqual(["gone", "ready", "ready"]);
+    await until(() => o!.thread.seq === fake.state.seq && !o!.busy);
+    expect($("[data-panel]")).not.toBeNull();
+    expect($("[data-panel] [data-take], [data-panel] [data-original]")).toBeNull();
+    expect(bar()).not.toBeNull();
+    fake.release("after-1");
   });
 });

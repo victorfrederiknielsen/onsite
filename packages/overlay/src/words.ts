@@ -48,27 +48,29 @@ export function takesName(nos: number[]): string {
   return `Takes ${nos.slice(0, -1).join(", ")} and ${nos.at(-1)}`;
 }
 
-/** A take's label in the take bar and menus: "Take 2", or "Take 2 · a progress ring". */
+/** A take's label in menus: "Take 2", or "Take 2 · a progress ring". */
 export function takeLabel(t: TakeView, withConcept = false): string {
   return withConcept && t.label ? `${takeName(t.no)} · ${t.label}` : takeName(t.no);
 }
 
 /**
  * A take's name in a list that can hold takes of more than one ask. Each
- * run numbers its takes from 1, so the name says the ask when the list
- * holds more than one: "Take 2", or "Take 2 · ask 3". `asks` holds the
- * runs in thread order.
+ * ask numbers its takes from 1, so the name says the ask's title when the
+ * list holds more than one ask: "Take 2", or "Take 2 · Budget". A
+ * version after the first says so: "Take 2 v3". `titleOf` names the ask
+ * of a run.
  */
-export function takeRef(t: TakeView, list: TakeView[], asks: string[]): string {
-  const many = new Set(list.map((x) => x.of)).size > 1;
-  const k = asks.indexOf(t.of) + 1;
-  return many && k > 0 ? `${takeName(t.no)} · ask ${k}` : takeName(t.no);
+export function takeRef(t: TakeView, list: TakeView[], titleOf: (run: string) => string): string {
+  const ask = (x: TakeView) => titleOf(x.of);
+  const many = new Set(list.map(ask)).size > 1;
+  const name = `${takeName(t.no)}${t.version > 1 ? ` v${t.version}` : ""}`;
+  return many ? `${name} · ${ask(t)}` : name;
 }
 
 /** The tooltip word of a stale take: its files changed on disk after it was made. */
 export const STALE_TIP = "Older code";
 
-// ─── The bar of a run ───────────────────────────────────────────
+// ─── The card of a take ─────────────────────────────────────────
 
 /**
  * The first line of a take tag's tooltip, also its aria-label. Ready:
@@ -92,34 +94,20 @@ export function tagTip(
   return [`${name}${label}`, opts.stopped ? "stopped" : "", opts.stale ? STALE_TIP : ""].filter(Boolean).join(" · ");
 }
 
-/** What [O] on the bar says: what it shows, and its key. Off until a take is ready. */
-export function originalTip(ready: boolean, pressed: boolean, back: string, key: string): string {
-  if (!ready) return "Original · it works once a take is ready";
-  return pressed
-    ? `Showing your code as it is on disk. Press to show ${back} again · ${key}`
-    : `Original: your code as it is on disk · ${key}`;
-}
-
 /** Why ✕ or ✓ is off: the page shows the original, or the shown take is not ready yet. */
 const offTip = (verb: string, no: number, original: boolean) =>
   original || no === 0 ? `Show a ready take to ${verb} it` : `Take ${no} is not ready yet`;
 
-/** What ✓ on the bar says: what it keeps, and that it stops the run while the run works. */
+/** What ✓ in the card says: what it keeps, and that it stops the run while the run works. */
 export function keepTip(no: number, on: boolean, running: boolean, original: boolean): string {
   if (!on) return offTip("keep", no, original);
   return running ? `Keep take ${no} and stop the rest` : `Keep take ${no}: write it to your files`;
 }
 
-/** What ✕ on the bar says: what it skips, and that the run goes on while it works. */
+/** What ✕ in the card says: what it skips, and that the run goes on while it works. */
 export function skipTip(no: number, on: boolean, running: boolean, original: boolean): string {
   if (!on) return offTip("skip", no, original);
   return running ? `Skip take ${no}. The run goes on.` : `Skip take ${no}. No file changes.`;
-}
-
-/** What the note icon on the bar says: it opens or closes the card of the take's note. */
-export function noteTip(has: boolean, open: boolean): string {
-  if (!has) return "No note yet. The card opens when the take is ready.";
-  return open ? "Close the note" : "Open the note: the idea, its options and a line to refine it";
 }
 
 /** The question before the overlay shows a stale take: "Take 2 was made on an older version of styles.css. Showing it may break the page." */
@@ -135,33 +123,35 @@ export function fileNames(paths: readonly string[]): string {
 
 /**
  * The note on a shown take whose files a newer ask's shown take also
- * changes: "Ask 2 holds styles.css". The page shows the newer
- * ask's version of those files. Null when no file is covered.
+ * changes: "Chart holds styles.css". The page shows the newer ask's
+ * version of those files. `titleOf` names the ask of a run. Null when no
+ * file is covered.
  */
 export function coverNote(
   t: TakeView,
   all: readonly TakeView[],
-  asks: readonly string[],
+  titleOf: (run: string) => string,
 ): { text: string; title: string } | null {
   if (!t.covered?.length) return null;
-  const byAsk = new Map<number, { take: TakeView | undefined; paths: string[] }>();
+  const byAsk = new Map<string, { take: TakeView | undefined; paths: string[] }>();
   for (const c of t.covered) {
     const by = all.find((x) => x.id === c.by);
-    const k = by ? asks.indexOf(by.of) + 1 : 0;
-    const g = byAsk.get(k) ?? { take: by, paths: [] };
+    const name = by ? titleOf(by.of) : "";
+    const g = byAsk.get(name) ?? { take: by, paths: [] };
     g.paths.push(c.path);
-    byAsk.set(k, g);
+    byAsk.set(name, g);
   }
-  const name = (k: number) => (k > 0 ? `ask ${k}` : "a newer ask");
+  const named = (n: string) => n || "a newer ask";
   const files = fileNames(t.covered.map((c) => c.path));
-  const text = byAsk.size === 1 ? `${capital(name([...byAsk.keys()][0]!))} holds ${files}` : `Newer asks hold ${files}`;
+  const first = [...byAsk.keys()][0]!;
+  const text = byAsk.size === 1 ? `${capital(named(first))} holds ${files}` : `Newer asks hold ${files}`;
   const why = [...byAsk].map(
-    ([k, g]) =>
-      `${fileNames(g.paths)} shows ${g.take ? `${takeName(g.take.no)} of ${name(k)}` : name(k)}, which is newer.`,
+    ([n, g]) =>
+      `${fileNames(g.paths)} shows ${g.take && n ? `${takeName(g.take.no)} of ${n}` : named(n)}, which is newer.`,
   );
   const fix =
     byAsk.size === 1
-      ? `Show the original for ${name([...byAsk.keys()][0]!)} to see ${takeName(t.no)}'s version.`
+      ? `Show the original for ${named(first)} to see ${takeName(t.no)}'s version.`
       : `Show the original for those asks to see ${takeName(t.no)}'s version.`;
   return { text, title: [...why, fix].join(" ") };
 }
@@ -225,7 +215,9 @@ export function doneMeta(reply: Entry, ask: Entry | undefined, takes: TakeView[]
   // The reply's ID is its run's: each run numbers its takes from 1.
   const made = takes.filter((t) => t.of === reply.id && nos.includes(t.no));
   const files = reply.files?.length ?? fileCount(made);
-  const parts = [nos.length ? takesName(nos) : "No take", files ? plural(files, "file") : ""];
+  // A refine makes one take: the next version of a take.
+  const v = made.length === 1 && made[0]!.version > 1 ? ` v${made[0]!.version}` : "";
+  const parts = [nos.length ? `${takesName(nos)}${v}` : "No take", files ? plural(files, "file") : ""];
   parts.push(duration(ask?.at, reply.at), cost(reply.costUSD));
   return parts.filter(Boolean).join(" · ");
 }

@@ -1,5 +1,5 @@
 // Selections and frames on lists, where many elements share one stamp, the
-// gone bar and the motion the layer follows, in a
+// gone label and the motion the layer follows, in a
 // real Chrome with the fake agent. Each test starts on its own page with no
 // open take and no quick chat.
 
@@ -94,7 +94,7 @@ describe.skipIf(!chrome)("selections and frames on lists (real Chrome)", () => {
   const skipAll = async () => {
     for (const t of (await state()).takes.filter((x) => x.state === "open"))
       await route(page, "POST", "skip", { take: t.id });
-    await expect.poll(() => o(".framebar").count()).toBe(0);
+    await expect.poll(() => o(".flabel").count()).toBe(0);
   };
   /** Starts a test on a page with no run, no open take, no selection, no quick chat and the panel closed. */
   const start = async (hash: string, ready: string) => {
@@ -433,7 +433,7 @@ describe.skipIf(!chrome)("selections and frames on lists (real Chrome)", () => {
     await skipAll();
   });
 
-  it("keeps the open bar when a take removes its element, and hides it when its modal closes (D2-8)", async () => {
+  it("keeps the selected ask's label when a take removes its element, and hides it when its modal closes (D2-8)", async () => {
     await start("/invoices/INV-2044", "h1");
     await page.getByRole("button", { name: "Record payment" }).click();
     await page.waitForSelector(".modal h2");
@@ -446,21 +446,28 @@ describe.skipIf(!chrome)("selections and frames on lists (real Chrome)", () => {
     await page.keyboard.press("Control+Enter");
     await page.waitForFunction(() => document.querySelector(".modal h2")?.textContent?.endsWith("!"));
     await idle();
+    // The new ask is selected, and its card opens. Escape in the card closes it, so it covers nothing of the
+    // modal; the ask stays selected, and its label shows.
+    await o(".tcard").waitFor();
+    await o(".tcard").focus();
+    await page.keyboard.press("Escape");
+    await expect.poll(() => o(".tcard").count()).toBe(0);
+    expect(await page.locator(".modal").count()).toBe(1);
     await page.mouse.move(5, 845);
-    const bar = () =>
+    const label = () =>
       page.evaluate((h) => {
-        const b = document.querySelector(h)!.shadowRoot!.querySelector<HTMLElement>(".framebar");
+        const b = document.querySelector(h)!.shadowRoot!.querySelector<HTMLElement>(".flabel");
         return b ? !b.hidden : null;
       }, HOST);
-    await expect.poll(bar).toBe(true);
-    // The modal closes on the same address: before the fix, the bar stayed over the page.
+    await expect.poll(label).toBe(true);
+    // The modal closes on the same address: before the fix, the label stayed over the page.
     await page.locator(".modal .icon-button").click();
     await expect.poll(() => page.locator(".modal").count()).toBe(0);
-    await expect.poll(bar).toBe(false);
-    // The modal opens again: the frame and its bar are back.
+    await expect.poll(label).toBe(false);
+    // The modal opens again: the frame and its label are back.
     await page.getByRole("button", { name: "Record payment" }).click();
     await page.waitForSelector(".modal h2");
-    await expect.poll(bar).toBe(true);
+    await expect.poll(label).toBe(true);
     await page.locator(".modal .icon-button").click();
     await skipAll();
   });

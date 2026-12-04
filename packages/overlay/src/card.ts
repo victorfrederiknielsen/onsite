@@ -1,15 +1,18 @@
-// The card of a take's note: outside the frame, next to the bar.
-// It shows the agent's note card (a title, a muted why line and a few
-// points), the take's options, and a line to refine the take. A moved
-// option asks Onsite to rewrite that value in the take's file; the page
-// updates by HMR. The card sets nothing on the app's elements. Every text
-// of the agent goes in as text, never as HTML.
+// The card of an ask's take: outside the frame, by its label. It is the
+// one place for a take's controls: Original, the takes as tabs, the
+// versions, Skip and Keep in its header; the agent's note card (a title, a
+// muted why line and a few points), the take's options and a line to
+// refine the take in its body. A moved option asks Onsite to rewrite that
+// value in the take's file; the page updates by HMR. The card sets nothing
+// on the app's elements. Every text of the agent goes in as text, never as
+// HTML.
 
 import type { OptionValue, OptionView, RunId, TakeId, TakeView } from "@onsite/core";
 import type { Box, Viewport } from "./dock.ts";
-import { h, svg } from "./dom.ts";
+import { altKey, h, morphChildren, svg } from "./dom.ts";
+import { chosenTab, type FrameAsk, isReady, type TakeTab } from "./frames.ts";
 import { ICONS } from "./icons.ts";
-import { takeName } from "./words.ts";
+import { fileNames, keepTip, skipTip, tagTip, takeName } from "./words.ts";
 
 /** The card's width, in pixels. */
 export const CARD_W = 320;
@@ -34,16 +37,6 @@ export const CARD_HOLD = 300;
  * the new element leaves room, not where the old one did.
  */
 export const CARD_SETTLE = 600;
-
-/** What the card asks the overlay to do. */
-export interface CardActions {
-  /** Closes the card: the choice holds for every bar until the person opens a card again. */
-  closeCard(): void;
-  /** Moves an option of a take. Resolves false when Onsite refused the move. */
-  setOption(take: TakeView, option: string, value: OptionValue): Promise<boolean>;
-  /** Sends an ask that refines the take. Resolves false when Onsite refused it. */
-  refine(take: TakeView, message: string): Promise<boolean>;
-}
 
 /** A value as the card shows it: a choice's label, or a range's number with its unit, such as "320 ms". */
 export function optionText(o: OptionView, v: OptionValue): string {
@@ -94,30 +87,519 @@ export function cardKey(t: TakeView): string {
   return JSON.stringify([t.id, t.card ?? null, t.card ? "" : (t.note ?? ""), t.card ? "" : (t.label ?? ""), opts]);
 }
 
-/** A card on the page: its element, and how to give it a newer state of its take. */
+/** What the card shows now: the ask's frame, and what the overlay chose in it. */
+export interface CardView {
+  f: FrameAsk;
+  /** The tab that the card stands for (frames.ts, chosenTab). */
+  tab: TakeTab | undefined;
+  /** The ask shows the original: the code on disk. */
+  original: boolean;
+  /** A take of the ask is ready: Original works from then on. */
+  ready: boolean;
+  /** A take was ready once: also after the person skipped the only ready take, Original stays pressed. */
+  begun: boolean;
+  /** The take that the ask shows, once it is ready: what Keep, Skip and Enter act on. */
+  act: TakeView | undefined;
+  /** The take whose note the body shows. While the ask shows the original, its options are off. */
+  note: TakeView | undefined;
+  /** The version that the card stands for. */
+  version: TakeView | undefined;
+  /** The open versions of the tab's take, oldest first. */
+  versions: TakeView[];
+  /** The message that made a version: "" for the first take. Untrusted text. */
+  made(t: TakeView): string;
+  /** A newer ask's take holds a file of this take. */
+  cover: { text: string; title: string } | null;
+  /** The overlay waits for the server: the controls do nothing. */
+  busy: boolean;
+  /** The person folded the description away. */
+  fold: boolean;
+  /** The list of versions is open. */
+  list: boolean;
+  /**
+   * The card's header holds the take's controls. In the side-by-side page,
+   * the chat's header holds them (deck.ts), and the card shows only the
+   * step, the note, the options and the refine line.
+   */
+  controls: boolean;
+}
+
+/** What the card asks the overlay to do. */
+export interface CardActions {
+  /** Shows a take for its ask. */
+  show(take: TakeId): void;
+  /** Shows the original for the ask, or its chosen take again. */
+  toggleOriginal(ask: RunId): void;
+  keep(take: TakeView): void;
+  skip(take: TakeView): void;
+  /** Asks again, on the code on disk, for a stale take. */
+  again(take: TakeView): void;
+  /** Closes the card. The label opens it again. */
+  closeCard(): void;
+  /** Moves an option of a take. Resolves false when Onsite refused the move. */
+  setOption(take: TakeView, option: string, value: OptionValue): Promise<boolean>;
+  /** Sends a message to the take's ask that refines the take: it makes the next version. Resolves false when Onsite refused it. */
+  refine(take: TakeView, message: string): Promise<boolean>;
+  /** Folds the description and the points away, or back. */
+  setFold(fold: boolean): void;
+  /** Opens or closes the list of versions. */
+  toggleVersions(open?: boolean): void;
+}
+
+/**
+ * What the card shows for an ask's frame. The card stands for the chosen
+ * tab's take. Keep and Skip act on the take that the ask shows, once it is
+ * ready. While the ask shows the original, the body shows the chosen
+ * take's note with its options off.
+ */
+export function cardView(
+  f: FrameAsk,
+  o: {
+    picked?: TakeId;
+    running: readonly RunId[];
+    made: (t: TakeView) => string;
+    cover: (t: TakeView) => { text: string; title: string } | null;
+    busy: boolean;
+    fold: boolean;
+    list: boolean;
+    controls?: boolean;
+  },
+): CardView {
+  const tab = chosenTab(f, o.picked);
+  const original = !f.shown;
+  const ready = f.tabs.some((t) => t.state === "ready");
+  const begun = ready || f.tabs.some((t) => t.why === "skipped");
+  const shown = f.takes.find((t) => t.id === f.shown);
+  const act = shown && isReady(shown, o.running) ? shown : undefined;
+  const chosen = tab?.state === "ready" ? tab.take : undefined;
+  const pick = act ?? (original ? chosen : undefined);
+  const note = hasNote(pick) ? pick : undefined;
+  const version = act ?? tab?.take;
+  return {
+    f,
+    tab,
+    original,
+    ready,
+    begun,
+    act,
+    note,
+    version,
+    versions: tab?.versions ?? [],
+    made: o.made,
+    cover: act ? o.cover(act) : null,
+    busy: o.busy,
+    fold: o.fold,
+    list: o.list,
+    controls: o.controls ?? true,
+  };
+}
+
+/** A card on the page: its element, and how to give it the newer state of its ask. */
 export interface DrawnCard {
-  run: RunId;
-  take: TakeId;
-  key: string;
+  /** The ask that the card belongs to. */
+  ask: RunId;
   el: HTMLElement;
-  /** Shows the take's option values now, and turns the options off while the page shows the original. */
-  sync(take: TakeView, off: boolean): void;
+  /** Shows the view: the header, the step, the note and the options' values. */
+  sync(view: CardView): void;
   /**
    * The height that the chips row adds when it shows and it is hidden now,
    * in pixels; 0 for a card with no options. The card is placed with this
    * room, so a moved option does not move it (A2-5).
    */
   chipsRoom(): number;
+  /** The tab, the version or the original that a key moves to: ←/→, ↑/↓ and O. Returns true when it used the key. */
+  key(e: KeyboardEvent): boolean;
+}
+
+/** ⌥O on a Mac, Alt+O elsewhere: the key of Original outside the card. */
+const originalKey = () => (altKey() === "⌥" ? "⌥O" : "Alt+O");
+
+/**
+ * The card of an ask's take: the one place for its controls.
+ * The header holds Original as an icon, the takes as tabs (hidden when the
+ * ask has one take), the version with a list of the take's versions, and
+ * Skip and Keep as icons. The body holds the take's title, which folds the
+ * description and the points away, the options, and a line to refine the
+ * take. While a run works, the body shows its step in one line. The card
+ * keeps its element while the ask stays: a state update only changes
+ * what differs, so a slider that the person drags and the words in the
+ * refine line survive it.
+ */
+export function renderCard(ask: RunId, act: CardActions): DrawnCard {
+  let view: CardView | null = null;
+  let body: NoteBody | null = null;
+  const head = h("div", { class: "tch", role: "toolbar" });
+  const list = h("div", { class: "tvlist", role: "listbox", "aria-label": "Versions", hidden: true });
+  const step = h("div", { class: "tstep", role: "status", hidden: true });
+  const main = h("div", { class: "tcb" });
+  const chips = h("div", { class: "tchips", "data-card-chips": "" });
+  chips.hidden = true;
+  const input = h("input", { type: "text", autocomplete: "off", "data-card-refine": "" });
+  const form = h(
+    "form",
+    {
+      class: "tin",
+      on: {
+        submit: (e) => {
+          e.preventDefault();
+          const t = view?.version;
+          if (!t || view?.busy) return;
+          const text = refineText(t.no, body?.take.id === t.id ? body.moved() : [], input.value);
+          if (!text) {
+            input.focus();
+            return;
+          }
+          void act.refine(t, text).then((ok) => {
+            if (ok) input.value = "";
+          });
+        },
+      },
+    },
+    input,
+    h(
+      "button",
+      { class: "fib send", type: "submit", "aria-label": "Send", title: "Send", "data-card-send": "" },
+      svg(ICONS.send),
+    ),
+  );
+  const foot = h("div", { class: "tcf" }, chips, form);
+  const el = h(
+    "div",
+    { class: "tcard", role: "dialog", tabindex: -1, "data-tcard": ask },
+    head,
+    list,
+    step,
+    main,
+    foot,
+  );
+
+  const drawChips = () => {
+    const moved = body?.moved() ?? [];
+    chips.replaceChildren(
+      ...moved.map((m) => h("span", { class: "tchip" }, `${m.option.label}: ${optionText(m.option, m.value)}`)),
+    );
+    chips.hidden = chips.childElementCount === 0;
+  };
+
+  function sync(v: CardView) {
+    view = v;
+    const f = v.f;
+    const name = v.version ? takeName(v.version.no) : "";
+    el.setAttribute("aria-label", name ? `${f.title}: ${name.toLowerCase()}` : f.title);
+    el.toggleAttribute("aria-busy", v.busy);
+    if (v.version) el.dataset.take = v.version.id;
+    else delete el.dataset.take;
+    morphChildren(head, v.controls ? cardControls(v, act) : []);
+    head.hidden = !v.controls;
+    const listed = v.controls && v.list && v.versions.length > 1;
+    morphChildren(list, listed ? versionItems(v, act) : []);
+    list.hidden = !listed;
+    step.replaceChildren(
+      ...(f.running ? [h("span", { class: "spin", "aria-hidden": "true" }), h("span", null, f.step)] : []),
+    );
+    step.hidden = !f.running;
+    // The body: built again only when its take or its content changes.
+    const t = v.note;
+    if (!t) {
+      body = null;
+      main.replaceChildren();
+    } else if (body && body.key === cardKey(t)) {
+      body.sync(t, v.original);
+    } else {
+      body = noteBody(t, v.original, act, drawChips);
+      main.replaceChildren(body.el);
+    }
+    body?.fold(v.fold);
+    main.hidden = !t;
+    el.classList.toggle("off", Boolean(t && v.original));
+    drawChips();
+    // The refine line refines the version that the card stands for, once it is ready.
+    const can = Boolean(v.version && v.tab?.state === "ready");
+    foot.hidden = !can;
+    const placeholder = v.version ? `Refine ${takeName(v.version.no).toLowerCase()}…` : "Refine";
+    input.placeholder = placeholder;
+    input.setAttribute("aria-label", placeholder.replace("…", ""));
+  }
+
+  /** Shows a chips row with one chip for a moment, and measures how much taller the card is. */
+  const chipsRoom = () => {
+    if (!body?.hasOptions() || !chips.hidden) return 0;
+    const before = el.offsetHeight;
+    chips.hidden = false;
+    // A chip with a real space: a chip of white space only would collapse and measure too low.
+    const chip = chips.appendChild(h("span", { class: "tchip" }, "\u00a0"));
+    const room = el.offsetHeight - before;
+    chip.remove();
+    chips.hidden = true;
+    return Math.max(0, room);
+  };
+
+  /** The keys of the card: ←/→ takes, ↑/↓ versions, O original, Enter keep. */
+  function key(e: KeyboardEvent): boolean {
+    const v = view;
+    if (!v) return false;
+    const f = v.f;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const at = v.tab?.no ?? 0;
+      const ready = f.tabs.filter((t) => t.state === "ready" && t.take);
+      const next = e.key === "ArrowLeft" ? ready.findLast((t) => t.no < at) : ready.find((t) => t.no > at);
+      if (next?.take && next.take.id !== f.shown && !v.busy) act.show(next.take.id);
+      return true;
+    }
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      // Up goes to the newer version, down to the older one.
+      const ready = v.versions.filter((t) => t.note !== undefined || t.of !== f.running);
+      const i = ready.findIndex((t) => t.id === v.version?.id);
+      const next = ready[e.key === "ArrowUp" ? i + 1 : i - 1];
+      if (i >= 0 && next && next.id !== f.shown && !v.busy) act.show(next.id);
+      return true;
+    }
+    if (e.key === "o" || e.key === "O") {
+      if (!v.busy && v.ready) act.toggleOriginal(f.ask);
+      return true;
+    }
+    if (e.key === "Enter") {
+      // Enter on a button does what that button does; elsewhere it keeps the shown take, as ✓ does.
+      const target = e.composedPath()[0];
+      if (target instanceof HTMLElement && target.matches("button:not([data-card-keep]), [role=option]")) return false;
+      if (v.act && !v.busy) act.keep(v.act);
+      return true;
+    }
+    return false;
+  }
+
+  return { ask, el, sync, chipsRoom, key };
 }
 
 /**
- * The card of a take's note. The title, the why line in muted text, the
- * points with orange markers, then "Options": a choice as small buttons,
- * a range as a slider with its value. A moved option shows its value in
- * orange. At the bottom, chips for the moved options and a line to refine
- * the take. With `off`, the page shows the original: the options are off.
+ * The take's controls: Original as an icon, the takes as tabs while the
+ * ask has more than one, the version and its list, a thin divider, then
+ * Skip and Keep as icons. Each control has a key, so a draw keeps it and
+ * its focus. The card's header holds them; in the side-by-side page, the
+ * chat's header does (deck.ts).
  */
-export function renderTakeCard(run: RunId, take: TakeView, off: boolean, act: CardActions): DrawnCard {
+export function cardControls(v: CardView, act: CardActions): Node[] {
+  const f = v.f;
+  const busy = v.busy;
+  const tip =
+    v.original && v.ready
+      ? `Original: your code on disk. Press to show ${v.tab ? takeName(v.tab.no).toLowerCase() : "the take"} again.`
+      : "Original: your code on disk";
+  const orig = h(
+    "button",
+    {
+      class: "tib torig",
+      type: "button",
+      "aria-pressed": String(v.original && v.begun),
+      "aria-disabled": v.ready ? null : "true",
+      "aria-keyshortcuts": "O Alt+O",
+      "aria-label": "Original",
+      title: v.ready ? `${tip} · O or ${originalKey()}` : "Original: your code on disk. It works once a take is ready.",
+      "data-key": "orig",
+      "data-fkey": `orig:${f.ask}`,
+      "data-original": "",
+      on: { click: () => v.ready && !busy && act.toggleOriginal(f.ask) },
+    },
+    svg(ICONS.commit),
+  );
+  const tabs =
+    f.tabs.length > 1
+      ? h(
+          "div",
+          { class: "ttabs", role: "group", "aria-label": "Takes", "data-key": "tabs" },
+          f.tabs.map((t) => {
+            const on = t.state === "ready" && t.take !== undefined;
+            const pressed = !v.original && t.no === v.tab?.no;
+            const name = tagTip(t.no, t.state, {
+              ...(t.label ? { label: t.label } : {}),
+              ...(t.step ? { step: t.step } : {}),
+              ...(t.why ? { why: t.why } : {}),
+              stopped: Boolean(t.take?.stopped),
+              stale: Boolean(t.take?.stale?.length),
+            });
+            return h(
+              "button",
+              {
+                class: [
+                  "ttab",
+                  t.state,
+                  t.take?.stale?.length ? "stale" : "",
+                  v.original && t.no === v.tab?.no && v.ready ? "chosen" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" "),
+                type: "button",
+                "aria-pressed": String(pressed),
+                "aria-disabled": on ? null : "true",
+                "aria-label": name,
+                title: [name, on ? (t.take?.note ?? "") : ""].filter(Boolean).join("\n"),
+                "data-key": `tab-${t.no}`,
+                "data-fkey": `tab:${f.ask}:${t.no}`,
+                "data-take-tab": String(t.no),
+                ...(t.take ? { "data-take": t.take.id } : {}),
+                on: { click: () => on && !busy && t.take!.id !== f.shown && act.show(t.take!.id) },
+              },
+              String(t.no),
+              // The spinner sits on the tab's corner: it never changes the tab's size.
+              t.state === "writing" || t.busy ? h("span", { class: "spin", "aria-hidden": "true" }) : null,
+            );
+          }),
+        )
+      : null;
+  const many = v.versions.length > 1 && v.version !== undefined;
+  const version = many
+    ? h(
+        "button",
+        {
+          class: "tver",
+          type: "button",
+          "aria-haspopup": "listbox",
+          "aria-expanded": String(v.list),
+          "aria-label": `Version ${v.version!.version} of ${takeName(v.version!.no).toLowerCase()}. Up and Down step versions.`,
+          title: "Versions: up and down step them",
+          "data-key": "version",
+          "data-fkey": `version:${f.ask}`,
+          "data-version": String(v.version!.version),
+          on: { click: () => act.toggleVersions() },
+        },
+        `v${v.version!.version}`,
+        svg(ICONS.chevron),
+      )
+    : null;
+  const no = v.act?.no ?? 0;
+  const icon = (kind: "skip" | "keep") =>
+    h(
+      "button",
+      {
+        class: `fib ${kind}`,
+        type: "button",
+        "aria-disabled": v.act ? null : "true",
+        "aria-label": no ? `${kind === "skip" ? "Skip" : "Keep"} take ${no}` : kind === "skip" ? "Skip" : "Keep",
+        ...(kind === "keep" ? { "aria-keyshortcuts": "Enter" } : {}),
+        title: (kind === "skip" ? skipTip : keepTip)(
+          no || (v.tab?.no ?? 0),
+          Boolean(v.act),
+          f.running !== "",
+          v.original,
+        ),
+        "data-key": kind,
+        "data-fkey": `${kind}:${f.ask}`,
+        [`data-card-${kind}`]: "",
+        on: { click: () => v.act && !busy && (kind === "skip" ? act.skip(v.act) : act.keep(v.act)) },
+      },
+      svg(kind === "skip" ? ICONS.skip : ICONS.check),
+    );
+  const stale = v.version?.stale?.length && !f.running ? v.version : undefined;
+  return [
+    orig,
+    tabs,
+    h("span", { class: "tgrow", "data-key": "grow" }),
+    // A newer ask's take holds a file of this take: its version shows.
+    v.cover
+      ? h(
+          "span",
+          {
+            class: "covered",
+            role: "img",
+            "aria-label": v.cover.text,
+            title: `${v.cover.text}. ${v.cover.title}`,
+            "data-covered": "",
+            "data-key": "covered",
+          },
+          svg(ICONS.layers),
+        )
+      : null,
+    // A stale take cannot be kept: offer its ask again, on the new code.
+    stale
+      ? h(
+          "button",
+          {
+            class: "btn ghost again",
+            type: "button",
+            title: `Ask again on the new code. ${takeName(stale.no)} was made on an older version of ${fileNames(stale.stale ?? [])}.`,
+            "data-key": "again",
+            "data-fkey": `again:${f.ask}`,
+            "data-card-again": "",
+            on: { click: () => !busy && act.again(stale) },
+          },
+          "Ask again",
+        )
+      : null,
+    version,
+    h("span", { class: "tsep", "aria-hidden": "true", "data-key": "sep" }),
+    icon("skip"),
+    icon("keep"),
+  ].filter((x): x is HTMLElement => x !== null);
+}
+
+/**
+ * The list of a take's versions, newest first: the version number, the
+ * version's card title, the message that made it or "The first take",
+ * and a check on the version that the card stands for. Picking one shows
+ * it by hot reload.
+ */
+export function versionItems(v: CardView, act: CardActions): Node[] {
+  return [...v.versions].reverse().map((t) => {
+    const on = t.id === v.version?.id;
+    const ready = t.note !== undefined || t.of !== v.f.running;
+    const made = v.made(t);
+    return h(
+      "div",
+      {
+        class: "tvitem",
+        role: "option",
+        tabindex: -1,
+        "aria-selected": String(on),
+        "aria-disabled": ready ? null : "true",
+        "data-key": `v-${t.id}`,
+        "data-take": t.id,
+        on: {
+          click: () => {
+            if (!ready || v.busy) return;
+            act.toggleVersions(false);
+            if (t.id !== v.f.shown) act.show(t.id);
+          },
+          keydown: (e) => {
+            const k = (e as KeyboardEvent).key;
+            if (k !== "Enter" && k !== " ") return;
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).click();
+          },
+        },
+      },
+      h("span", { class: "tvno" }, `v${t.version}`),
+      h(
+        "span",
+        { class: "tvtext" },
+        h("span", { class: "tvtitle" }, t.card?.title ?? t.label ?? takeName(t.no)),
+        h("span", { class: "tvmade" }, ready ? made || "The first take" : "Being written"),
+      ),
+      on ? svg(ICONS.tick) : h("span", { class: "tvnone" }),
+    );
+  });
+}
+
+/** The body of a take's note: its title, which folds the rest, the why line, the points and the options. */
+interface NoteBody {
+  key: string;
+  take: TakeView;
+  el: HTMLElement;
+  /** Shows the take's option values now, and turns the options off while the ask shows the original. */
+  sync(take: TakeView, off: boolean): void;
+  fold(on: boolean): void;
+  /** The options that the person moved off their default, with their values. */
+  moved(): Array<{ option: OptionView; value: OptionValue }>;
+  hasOptions(): boolean;
+}
+
+/**
+ * The note of a take: the title as a button with a chevron, which folds
+ * the why line and the points away; then "Options": a choice as small
+ * buttons, a range as a slider with its value. A moved option shows its
+ * value in orange. With `off`, the ask shows the original: the options
+ * are off.
+ */
+function noteBody(take: TakeView, off: boolean, act: CardActions, drawChips: () => void): NoteBody {
   let current = take;
   let isOff = off;
   /** The values that the person set here and Onsite has not answered yet. */
@@ -126,29 +608,13 @@ export function renderTakeCard(run: RunId, take: TakeView, off: boolean, act: Ca
   const shown = new Map<string, OptionValue>();
   /** The range that the person drags now: a state update does not move it. */
   let dragging = "";
-  const name = takeName(take.no);
   const options = take.options ?? [];
-  const title = take.card?.title ?? (take.label || name);
-
-  const chips = h("div", { class: "tchips", "data-card-chips": "" });
-  const input = h("input", {
-    type: "text",
-    placeholder: `Refine ${name.toLowerCase()}`,
-    "aria-label": `Refine ${name.toLowerCase()}`,
-    autocomplete: "off",
-    "data-card-refine": "",
-  });
+  const title = take.card?.title ?? (take.label || takeName(take.no));
   const moved = () =>
     options.flatMap((o) => {
       const v = shown.get(o.id) ?? o.value;
       return v === o.default ? [] : [{ option: o, value: v }];
     });
-  const drawChips = () => {
-    chips.replaceChildren(
-      ...moved().map((m) => h("span", { class: "tchip" }, `${m.option.label}: ${optionText(m.option, m.value)}`)),
-    );
-    chips.hidden = chips.childElementCount === 0;
-  };
 
   /** Each option's row, with the function that shows a value in it. */
   const rows = options.map((o) => {
@@ -250,102 +716,70 @@ export function renderTakeCard(run: RunId, take: TakeView, off: boolean, act: Ca
         else el.removeAttribute("disabled");
       }
     }
-    el.classList.toggle("off", offNow);
     drawChips();
   }
 
-  const form = h(
-    "form",
-    {
-      class: "tin",
-      on: {
-        submit: (e) => {
-          e.preventDefault();
-          const text = refineText(current.no, moved(), input.value);
-          if (!text) {
-            input.focus();
-            return;
-          }
-          void act.refine(current, text).then((ok) => {
-            if (ok) input.value = "";
-          });
-        },
-      },
-    },
-    input,
-    h(
-      "button",
-      { class: "fib send", type: "submit", "aria-label": "Send", title: "Send", "data-card-send": "" },
-      svg(ICONS.send),
-    ),
+  let folded = false;
+  const desc = h(
+    "div",
+    { class: "tdesc", id: `os-desc-${take.id}` },
+    take.card
+      ? [
+          h("p", { class: "why" }, take.card.why),
+          h(
+            "ul",
+            null,
+            take.card.points.map((p) => h("li", null, boldText(p))),
+          ),
+        ]
+      : // An older log's plain note: one paragraph, with the take's label as the title.
+        h("p", { class: "text" }, take.note ?? ""),
   );
-
-  const body = take.card
-    ? [
-        h("p", { class: "why" }, take.card.why),
-        h(
-          "ul",
-          null,
-          take.card.points.map((p) => h("li", null, boldText(p))),
-        ),
-      ]
-    : // An older log's plain note: one paragraph, with the take's label as the title.
-      [h("p", { class: "text" }, take.note ?? "")];
-
+  const titleButton = h(
+    "button",
+    {
+      class: "ttitle",
+      type: "button",
+      "aria-expanded": "true",
+      "aria-controls": `os-desc-${take.id}`,
+      title: "Fold the description away, or show it",
+      "data-card-title": "",
+      on: { click: () => act.setFold(!folded) },
+    },
+    h("h3", null, title),
+    svg(ICONS.chevron),
+  );
   const el = h(
     "div",
-    {
-      class: "tcard",
-      role: "dialog",
-      "aria-label": `Note on ${name.toLowerCase()}`,
-      "data-tcard": run,
-      "data-take": take.id,
-    },
-    h(
-      "div",
-      { class: "tch" },
-      h("h3", null, title),
-      h(
-        "button",
-        {
-          class: "fib tclose",
-          type: "button",
-          "aria-label": "Close the note",
-          title: "Close the note",
-          "data-card-close": "",
-          on: { click: () => act.closeCard() },
-        },
-        svg(ICONS.skip),
-      ),
-    ),
-    h(
-      "div",
-      { class: "tcb" },
-      body,
-      rows.length > 0
-        ? h(
-            "div",
-            { class: "opts" },
-            h("h4", null, "Options"),
-            rows.map((r) => r.row),
-          )
-        : null,
-    ),
-    h("div", { class: "tcf" }, chips, form),
+    { class: "tnote", "data-take": take.id },
+    titleButton,
+    desc,
+    rows.length > 0
+      ? h(
+          "div",
+          { class: "opts" },
+          h("h4", null, "Options"),
+          rows.map((r) => r.row),
+        )
+      : null,
   );
   sync(take, off);
-  /** Shows the chips row with one chip for a moment, and measures how much taller the card is. */
-  const chipsRoom = () => {
-    if (rows.length === 0 || !chips.hidden) return 0;
-    const before = el.offsetHeight;
-    chips.hidden = false;
-    const chip = chips.appendChild(h("span", { class: "tchip" }, " "));
-    const room = el.offsetHeight - before;
-    chip.remove();
-    chips.hidden = true;
-    return Math.max(0, room);
+  return {
+    key: cardKey(take),
+    get take() {
+      return current;
+    },
+    el,
+    sync,
+    fold(on: boolean) {
+      folded = on;
+      desc.hidden = on;
+      titleButton.setAttribute("aria-expanded", String(!on));
+      el.classList.toggle("folded", on);
+    },
+    moved,
+    hasOptions: () => rows.length > 0,
   };
-  return { run, take: take.id, key: cardKey(take), el, sync, chipsRoom };
 }
 
 const overlaps = (a: Box, b: Box) =>
@@ -411,7 +845,16 @@ export interface CardSpotOptions {
   prefer?: Pick<CardSpot, "side" | "key">;
   /** The card's height at a narrower width, as measured. Without it, an estimate from the text that wraps. */
   heightAt?: (width: number) => number;
+  /**
+   * Where the card is now, beside its frame. It stays there while that
+   * spot is free and near the block: so a take or an option that changes
+   * the element's width does not move the card under the pointer.
+   */
+  stay?: CardSpot;
 }
+
+/** How far the card may be from its frame and label and still stay where it is, in pixels. */
+export const CARD_STAY = 96;
 
 /**
  * How much a covered pixel counts when no spot is free. The panel counts
@@ -568,6 +1011,15 @@ export function cardSpot(
     });
     return pick(side, list, key);
   };
+  const stay = opts.stay;
+  if (stay && stay.side !== "least") {
+    const sw = stay.width ?? w;
+    const b = box(stay.left, stay.top, sw);
+    if (free(b) && apart(b, c) <= g + CARD_STAY) return stay;
+    // The element grew into the card: the card moves out beside it, at the same height.
+    const x = stay.side === "right" ? c.left + c.width + g : stay.side === "left" ? c.left - g - sw : stay.left;
+    if (free(box(x, stay.top, sw))) return { ...stay, left: x };
+  }
   const prefer = opts.prefer;
   if (prefer && prefer.side !== "least") {
     const first =

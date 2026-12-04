@@ -1,10 +1,11 @@
 // The open panel keeps its header in place, in a real Chrome. A
 // sampler in the page reads the panel on every animation frame. The header
-// stays put while a run streams lines into the thread, when the take bar
-// appears, when the run ends and its steps fold, and when the person opens
-// the ⋯ menu and switches between the thread, Changes and Export. Expand on
-// a frame's bar opens the panel with no glide of the dock across the page.
-// The fake agent runs the ask; nothing leaves this machine.
+// stays put when the list of asks gives way to the new ask's chat, while a
+// run streams lines into the chat, when the ask's card appears on the page,
+// when the run ends and its steps fold, and when the person opens the ⋯
+// menu and switches between the chat, Changes and Export. The panel that
+// opens beside the selected ask's frame does so with no glide of the dock
+// across the page. The fake agent runs the ask; nothing leaves this machine.
 
 import type { ScriptStep } from "@onsite/agent";
 import type { ThreadState } from "@onsite/core";
@@ -23,7 +24,8 @@ interface Sample {
   /** The bottom edge of the thread's last turn; null with none. */
   turn: number | null;
   steps: number;
-  takebar: boolean;
+  /** The card of the selected ask shows on the page. */
+  card: boolean;
   menu: boolean;
   /** The view over the thread: "Changes", "Export" or "". */
   view: string;
@@ -70,7 +72,7 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
           head: head ? Math.round(head.getBoundingClientRect().top * 10) / 10 : null,
           turn: last ? Math.round(last.getBoundingClientRect().bottom * 10) / 10 : null,
           steps: root.querySelectorAll(".panel .step").length,
-          takebar: root.querySelector(".panel [data-takebar]") !== null,
+          card: root.querySelector(".tcard") !== null,
           menu: Boolean(menu && !menu.hidden),
           view: root.querySelector(".panel .vhead h2")?.textContent ?? "",
           dockLeft: dock ? Math.round(dock.getBoundingClientRect().left) : null,
@@ -105,8 +107,8 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
     await app?.close();
   });
 
-  it("keeps the header in place through a run, the take bar, the fold of the steps, the menu and the views", async () => {
-    // Lines and steps in small pieces: the thread grows past the panel's height. Then a write: the take bar appears.
+  it("keeps the header in place through a run, the card, the fold of the steps, the menu and the views", async () => {
+    // Lines and steps in small pieces: the chat grows past the panel's height. Then a write: the take is ready.
     const steps: ScriptStep[] = [];
     for (let i = 0; i < 10; i++) {
       steps.push({ text: `Paragraph ${i}: I look at the form and the heading to see what to change next. ` });
@@ -153,10 +155,11 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
     await sleep(300);
     const s = await stopSampling();
 
-    // The run grew the thread, the take bar came, the steps folded, and every view showed.
+    // The run grew the chat, the ask's card came, the steps folded, and every view showed. The panel has no take bar.
     expect(Math.max(...s.map((x) => x.steps))).toBeGreaterThan(10);
     expect(s.at(-1)!.steps).toBe(0);
-    expect(s.some((x) => x.takebar)).toBe(true);
+    expect(s.some((x) => x.card)).toBe(true);
+    expect(await o("[data-panel] [data-original]").count()).toBe(0);
     expect(s.some((x) => x.menu)).toBe(true);
     expect(new Set(s.map((x) => x.view))).toEqual(new Set(["", "Changes", "Export"]));
     // One panel on every frame, and its header at one place.
@@ -169,9 +172,9 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
     expect(errors).toEqual([]);
   });
 
-  it("opens the panel from a frame's bar with no glide of the dock across the page", async () => {
+  it("opens the panel off the selected ask's frame with no glide of the dock across the page", async () => {
     await o("[data-panel] [data-close]").click();
-    // The person keeps the dock at the top left. The panel there would cover the frame of the heading.
+    // The person keeps the dock at the top left. The panel there would cover the frame of the heading, the selected ask's.
     await o("[data-dock]").focus();
     await page.keyboard.press("Shift+ArrowUp");
     await page.keyboard.press("Shift+ArrowLeft");
@@ -180,7 +183,7 @@ describe.skipIf(!chrome)("the open panel's place (real Chrome, fake agent)", () 
     const start = (await o("[data-dock]").boundingBox())!.x;
     expect(start).toBe(24);
     await startSampling();
-    await o("[data-frame-expand]").first().click();
+    await o("[data-dock]").click();
     await o("[data-panel]").waitFor();
     await sleep(400);
     const s = await stopSampling();

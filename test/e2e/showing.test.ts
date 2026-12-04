@@ -88,23 +88,24 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
     const [first, second] = (await state()).showing;
     expect(first?.endsWith("-1") && second?.endsWith("-1")).toBe(true);
 
-    // The newest ask's bar is open: Original for that ask brings back its
+    // The newest ask is selected and its card is open: Original for that ask brings back its
     // button, and the heading of the first ask stays.
-    const bar = o(".framebar");
-    await bar.waitFor();
-    await bar.getByRole("button", { name: "Original", exact: true }).click();
+    const card = o(".tcard");
+    await card.waitFor();
+    await card.getByRole("button", { name: "Original", exact: true }).click();
     await save("Save customer");
     await expect.poll(async () => (await state()).showing).toEqual([first]);
     expect(await page.textContent("h1")).toBe("Add a customer");
 
-    // The first ask's frame folds to a tag: open its bar and toggle its Original.
-    await o(`[data-framefold]`).first().click();
-    await o(".framebar").waitFor();
-    await o(".framebar").getByRole("button", { name: "Original", exact: true }).click();
+    // The first ask's label opens its card: toggle its Original.
+    const firstAsk = (await state()).asks[0]!.id;
+    await o(`[data-flabel="${firstAsk}"]`).click();
+    await expect.poll(() => card.getAttribute("data-tcard")).toBe(firstAsk);
+    await card.getByRole("button", { name: "Original", exact: true }).click();
     await h1("New customer");
     await expect.poll(async () => (await state()).showing).toEqual([]);
     // And back: the first ask's take, with the second ask still on its original.
-    await o(".framebar").getByRole("button", { name: "Original", exact: true }).click();
+    await card.getByRole("button", { name: "Original", exact: true }).click();
     await h1("Add a customer");
     expect((await page.textContent("button[type=submit]"))?.trim()).toBe("Save customer");
 
@@ -148,10 +149,12 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
       ],
       reply: "Done.",
     });
+    const title = (await state()).asks[0]!.title;
     await page.click("h1", { modifiers: ["Alt"] });
-    // Send's tooltip and the placeholder name the take the ask builds on.
-    await expect.poll(() => o("[data-quick] [data-send]").getAttribute("data-tip-more")).toBe("On Take 1 · ask 1");
-    expect(await o("[data-quick] textarea").getAttribute("placeholder")).toBe("Refine take 1 · ask 1");
+    // Send's tooltip names the take the ask builds on, with its ask's title.
+    await expect.poll(() => o("[data-quick] [data-send]").getAttribute("data-tip-more")).toBe(`On Take 1 · ${title}`);
+    // The heading is in the first ask's frame: the quick chat offers to refine that ask instead.
+    expect(await o("[data-quick-refine]").textContent()).toBe(`Refine ${title} instead`);
     await o("[data-quick] textarea").fill("Say it is new");
     await o("[data-quick] [data-send]").click();
 

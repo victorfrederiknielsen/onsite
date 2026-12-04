@@ -13,36 +13,16 @@ import {
   type CardActions,
   type CardMemory,
   type CardRoom,
-  cardKey,
+  type CardView,
   cardSpot,
   type DrawnCard,
   keptSpot,
   nextCardMemory,
-  renderTakeCard,
+  renderCard,
 } from "./card.ts";
 import type { Box } from "./dock.ts";
 import { h, patch, place, reducedMotion } from "./dom.ts";
-import {
-  actTake,
-  addMarks,
-  anyReady,
-  BAR_EXPAND_W,
-  type BarSide,
-  cardTake,
-  chosenTake,
-  clearOf,
-  type FrameActions,
-  type FrameRun,
-  type LabelAsk,
-  labelSpots,
-  placeBar,
-  readyTakes,
-  renderFoldTag,
-  renderFrameBar,
-  renderQueueTag,
-  renderWorkTag,
-  runMarks,
-} from "./frames.ts";
+import { addMarks, askMarks, clearOf, type FrameAsk, type LabelAsk, labelSpot, labelSpots } from "./frames.ts";
 import type { QuickRoom } from "./quick.ts";
 import {
   fit,
@@ -348,8 +328,7 @@ export interface LayerState {
   /** The comment whose card is open, or "". */
   openComment: string;
   takes: TakeView[];
-  shown: TakeId | "";
-  /** The takes that the page shows, one per run at most. */
+  /** The takes that the page shows, one per ask at most. */
   showing: TakeId[];
   /** The hold-Alt view: on, and why. */
   alt: "off" | "held" | "pinned";
@@ -360,26 +339,30 @@ export interface LayerState {
   avoid: Box | null;
   /** The dock's box at the place where it ends up, which the card of a take's note keeps clear of. */
   dock?: Box | null;
-  /** The runs that show a frame, oldest first. */
-  frames: FrameRun[];
-  /** The run whose bar is open, or "". */
-  barRun: RunId | "";
+  /** The asks that show a frame, oldest first. */
+  frames: FrameAsk[];
+  /** The ask that the person selected: its card shows. "" when none is. */
+  selected: RunId | "";
+  /** The selected ask's card is open: the person did not close it. */
+  cardOpen: boolean;
+  /** The asks with news that the person has not seen: their labels show a dot. */
+  news: ReadonlySet<RunId>;
+  /** What the card of an ask shows now. */
+  cardView(f: FrameAsk): CardView;
+  /** The title of the ask of a run, to name a take in a list that holds more than one ask. */
+  titleOf(run: RunId): string;
   /** What the open takes change, for the frames: `GET marks`. */
   frameMarks: AltMarks | null;
   /** What the writes of each run flashed, as they landed. */
   liveMarks: ReadonlyMap<RunId, Marks>;
-  /** The overlay waits for the server: the bar's controls do nothing. */
+  /** The overlay waits for the server: the card's controls do nothing. */
   busy: boolean;
-  /** The take of each run that the person showed last (frames.ts, chosenTake). */
-  picked: ReadonlyMap<RunId, TakeId>;
-  /** The runs in thread order, to name a take with its ask when a list holds more than one ask. */
-  asks: RunId[];
-  /** The person has not closed the cards of the takes' notes. */
-  cardOpen: boolean;
 }
 
 /** What the layer asks the overlay to do. */
-export interface LayerActions extends FrameActions, CardActions {
+export interface LayerActions extends CardActions {
+  /** Selects an ask and opens its card, as a click on its label or its frame does. */
+  selectAsk(ask: RunId): void;
   /** Shows the original for every ask that shows one of these takes. */
   hideTakes(takes: TakeId[]): void;
   toggleAltMenu(key: string): void;
@@ -393,17 +376,15 @@ export interface LayerActions extends FrameActions, CardActions {
   positioned?(): void;
 }
 
-/** The kinds of a frame's control, in the order they are placed: the open bar first. */
-const CTL_KINDS = ["framebar", "frametag", "framefold", "framequeue"];
-
-/** A run's frame as drawn: its elements, the main element, and its tag or bar. */
+/** An ask's frame as drawn: its elements, the main element, and its label. */
 interface DrawnFrame {
+  /** The ask's id. */
   run: RunId;
   els: Element[];
-  /** The element that carries the bar; null while the frame's elements are gone. */
+  /** The element that carries the label; null while the frame's elements are gone. */
   main: Element | null;
   ctl: HTMLElement;
-  /** The run's bar is the open one. */
+  /** The ask is the selected one. */
   open: boolean;
   /** What finds the frame's elements while none is on the page: the layer draws again when one is back. */
   again: Partial<Marks> | null;
@@ -453,15 +434,6 @@ export class PageLayer {
   private readonly ctls = new Map<RunId, HTMLElement>();
   /** What the frames outlined at the last draw, to tell the overlay when that changes. */
   private framesKey = "";
-  /** The ready takes of each run at its last draw, and when each newly ready take became ready. */
-  private readonly ready = new Map<RunId, Set<TakeId>>();
-  private readonly readyAt = new Map<TakeId, number>();
-  /**
-   * The side, above or below, that each run's bar or tag opened on, with its
-   * kind. It keeps that side while it fits, so a scroll or the status line
-   * does not move it to the other side for good.
-   */
-  private readonly sides = new Map<RunId, { kind: string; side: BarSide }>();
   /**
    * The spot that the card of a take's note keeps: that spot, else that
    * side, while it has room. It changes sides only after its side
@@ -544,7 +516,8 @@ export class PageLayer {
   constructor(
     private readonly host: Element,
     private readonly read: () => LayerState,
-    private readonly act: LayerActions,
+    /** What the layer asks the overlay to do. The docked chat's header uses the card's (deck.ts). */
+    readonly act: LayerActions,
   ) {
     this.root = h("div", { class: "page", "data-layer": "page", "aria-live": "off" });
     // A slider that the person drags in the card stays under the pointer: the card
@@ -673,7 +646,7 @@ export class PageLayer {
       );
       el?.focus({ preventScroll: true });
     }
-    const key = this.frames.map((f) => `${f.run}:${f.els.length}:${f.ctl.className}`).join(" ");
+    const key = this.frames.map((f) => `${f.run}:${f.els.length}:${f.open}`).join(" ");
     if (key !== this.framesKey) {
       this.framesKey = key;
       this.act.framesChanged();
@@ -681,18 +654,16 @@ export class PageLayer {
   }
 
   /**
-   * Draws the frame of each run: only the elements the person selected, so
+   * Draws the frame of each ask: only the elements the person selected, so
    * the change inside them shows clean. The elements a take changed inside
    * are not outlined; the hold-Alt view does that. An ask with no selection
-   * frames one element, the first one its takes change, to carry the bar.
-   * While the run works, the border moves. The main element carries the
-   * run's bar from the ask on; a run whose bar is closed shows its
-   * step while it works, and a small tag after it. The open bar's take
-   * shows the card of its note outside the frame, unless the person closed
-   * the cards.
+   * frames one element, the first one its takes change, to carry the
+   * label. While a run works, the border moves. The main element carries
+   * the ask's label. The selected ask shows its card outside the frame,
+   * unless the person closed it.
    */
   private drawFrames(s: LayerState) {
-    let card: { run: RunId; take: TakeView; off: boolean } | undefined;
+    let card: FrameAsk | undefined;
     // One clock for every moving border, so a new draw does not restart it.
     const delay = `-${Math.round(performance.now() % MOTION.ants)}ms`;
     for (const f of s.frames) {
@@ -700,9 +671,11 @@ export class PageLayer {
       let els = selected;
       let again: Partial<Marks> | null = null;
       if (els.length === 0) {
-        const m = runMarks(f.run, f.takes, s.frameMarks, s.showing);
-        const live = s.liveMarks.get(f.run);
-        if (live) addMarks(m.all, live);
+        const m = askMarks(f, s.frameMarks);
+        for (const r of f.runs) {
+          const live = s.liveMarks.get(r);
+          if (live) addMarks(m.all, live);
+        }
         els = findMarked(m.all, this.host).slice(0, 1);
         // No element is on the page now: the layer looks for one on each place, and draws again when one is back.
         if (els.length === 0) again = { stamps: [...f.selected, ...m.all.stamps], selectors: m.all.selectors };
@@ -711,23 +684,23 @@ export class PageLayer {
       if (main && !this.born.has(main)) this.born.set(main, location.href);
       if (!main) {
         // React may be putting a new element in place of the frame's one: the outlines stay, hidden, until it is back.
-        // The bar or tag stays too; positionFrames says where it shows.
+        // The label stays too; positionFrames says where it shows.
         for (const [key, d] of this.pool) {
-          if (!key.startsWith(`frame:${f.run}:`)) continue;
+          if (!key.startsWith(`frame:${f.ask}:`)) continue;
           this.pool.delete(key);
           d.box.hidden = true;
           this.held.set(key, d);
         }
       }
-      let seen = this.seen.get(f.run);
+      let seen = this.seen.get(f.ask);
       if (!seen) {
         seen = new WeakSet();
-        this.seen.set(f.run, seen);
+        this.seen.set(f.ask, seen);
       }
-      const kind = f.running ? "working" : f.queued ? "queued" : "done";
+      const kind = f.running ? "working" : f.queued && f.takes.length === 0 ? "queued" : "done";
       els.forEach((el, i) => {
         // By place in the frame, not by element: an element that React puts in place of another keeps its outline.
-        const key = `frame:${f.run}:${i}`;
+        const key = `frame:${f.ask}:${i}`;
         const old = this.pool.get(key);
         this.pool.delete(key);
         let box: HTMLElement;
@@ -736,75 +709,52 @@ export class PageLayer {
           // A new state drops the fade-in, so a frame that stops working does not fade in again.
           if (!box.classList.contains(kind)) box.className = `box frame ${kind}`;
         } else {
-          box = h("div", { class: `box frame ${kind}${seen.has(el) ? "" : " fresh"}`, "data-frame": f.run });
+          box = h(
+            "div",
+            { class: `box frame ${kind}${seen.has(el) ? "" : " fresh"}`, "data-frame": f.ask },
+            // The frame's edges take a click: it selects the ask, as its label does. The inside stays the app's.
+            ["top", "right", "bottom", "left"].map((side) =>
+              h("span", {
+                class: `fedge ${side}`,
+                "aria-hidden": "true",
+                on: {
+                  click: (e) => {
+                    e.stopPropagation();
+                    this.act.selectAsk(f.ask);
+                  },
+                },
+              }),
+            ),
+          );
           this.root.append(box);
         }
         if (f.running && !box.style.animationDelay) box.style.animationDelay = delay;
         seen.add(el);
         this.drawn.push({ key, el, box, pad: 4 });
       });
-      const pulses = this.pulses(f);
-      // A run has its bar from the ask on. A run whose bar is closed
-      // shows its step while it works, and a small tag after it.
-      const ctl = this.keepCtl(
-        f.run,
-        f.queued
-          ? renderQueueTag(f, this.act)
-          : f.run === s.barRun
-            ? renderFrameBar(
-                f,
-                {
-                  showing: s.showing,
-                  picked: s.picked,
-                  all: s.takes,
-                  asks: s.asks,
-                  chatOpen: s.avoid !== null,
-                  cardOpen: s.cardOpen,
-                },
-                s.busy,
-                this.act,
-                pulses,
-              )
-            : f.running
-              ? renderWorkTag(f)
-              : renderFoldTag(f, this.act),
-      );
-      this.frames.push({
-        run: f.run,
-        els,
-        main,
-        ctl,
-        open: f.run === s.barRun,
-        again,
-        selected: f.selected,
-        count: selected.length,
-      });
-      if (f.run === s.barRun && s.cardOpen) {
-        const c = cardTake(f, s.showing, s.picked);
-        if (c) card = { run: f.run, ...c };
-      }
+      const open = f.ask === s.selected;
+      const ctl = this.keepCtl(f.ask, renderLabel(f, open && s.cardOpen, s.news.has(f.ask), this.act));
+      this.frames.push({ run: f.ask, els, main, ctl, open, again, selected: f.selected, count: selected.length });
+      if (open && s.cardOpen && (f.tabs.length > 0 || f.running)) card = f;
     }
-    this.dropCtls(new Set(s.frames.map((f) => f.run)));
-    this.drawTakeCard(card);
+    this.dropCtls(new Set(s.frames.map((f) => f.ask)));
+    this.drawTakeCard(card ? s.cardView(card) : undefined);
   }
 
   /**
-   * Puts the card of a take's note on the page, or takes it away.
-   * The card that shows stays when its take and its content stay; it only
-   * gets the take's newer values.
+   * Puts the card of the selected ask on the page, or takes it away. The
+   * card stays while its ask stays: a draw only gives it the newer state.
    */
-  private drawTakeCard(c: { run: RunId; take: TakeView; off: boolean } | undefined) {
-    if (!c) return this.dropCard();
-    const kept = this.takeCard;
-    if (kept && kept.run === c.run && kept.take === c.take.id && kept.key === cardKey(c.take)) {
-      kept.sync(c.take, c.off);
-      if (!kept.el.isConnected) this.root.append(kept.el);
-      return;
+  private drawTakeCard(v: CardView | undefined) {
+    if (!v) return this.dropCard();
+    if (this.takeCard?.ask !== v.f.ask) {
+      // A new card takes the old one's place; the focus in it goes with it.
+      this.dropCard();
+      this.takeCard = renderCard(v.f.ask, this.act);
     }
-    // A new card takes the old one's place; the focus in it goes with it.
-    kept?.el.remove();
-    this.takeCard = renderTakeCard(c.run, c.take, c.off, this.act);
-    this.root.append(this.takeCard.el);
+    this.takeCard.sync(v);
+    this.takeCard.el.hidden = false;
+    if (!this.takeCard.el.isConnected) this.root.append(this.takeCard.el);
   }
 
   private dropCard() {
@@ -814,34 +764,16 @@ export class PageLayer {
     clearTimeout(this.cardHoldTimer);
   }
 
-  /**
-   * The takes of a run that became ready a moment ago, with the time since
-   * then: their tags pulse once. A take that was ready at the
-   * run's first draw, such as after a reload, does not pulse. Nothing
-   * pulses with reduced motion.
-   */
-  private pulses(f: FrameRun): Map<TakeId, number> {
-    const now = performance.now();
-    const ready = readyTakes(f).map((t) => t.id);
-    const before = this.ready.get(f.run);
-    if (before) for (const id of ready) if (!before.has(id)) this.readyAt.set(id, now);
-    this.ready.set(f.run, new Set(ready));
-    const out = new Map<TakeId, number>();
-    if (reducedMotion()) return out;
-    for (const id of ready) {
-      const at = this.readyAt.get(id);
-      if (at === undefined) continue;
-      if (now - at < MOTION.ready) out.set(id, now - at);
-      else this.readyAt.delete(id);
-    }
-    return out;
+  /** The card of the selected ask, while it shows. */
+  cardEl(): HTMLElement | null {
+    return this.takeCard?.el.isConnected ? this.takeCard.el : null;
   }
 
   /**
-   * Puts a run's new tag or bar on the page. When the run's kept control is
-   * of the same kind (tag, queue tag, bar or fold), that element stays and
-   * takes the new one's attributes and children, with their listeners; so
-   * nothing fades in again. A spinner keeps one clock, so it never jumps.
+   * Puts an ask's new label on the page. The label that the ask had stays
+   * and takes the new one's attributes and children, with their
+   * listeners; so nothing fades in again. A spinner keeps one clock, so it
+   * never jumps.
    */
   private keepCtl(run: RunId, next: HTMLElement): HTMLElement {
     const period = reducedMotion() ? 2000 : 700;
@@ -863,78 +795,70 @@ export class PageLayer {
     return kept;
   }
 
-  /** Removes the kept tags and bars of the runs that no longer show a frame. */
+  /** Removes the labels of the asks that no longer show a frame. */
   private dropCtls(live: ReadonlySet<RunId>) {
     for (const [run, el] of this.ctls) {
       if (live.has(run)) continue;
       el.remove();
       this.ctls.delete(run);
-      this.sides.delete(run);
       this.lastAt.delete(run);
       this.ground.delete(run);
     }
   }
 
   /**
-   * The frame of the open bar, or of the run that works, for the panel's
-   * target check: its main element and its bar or tag. Not every element
-   * it outlines: one stamp can mark an element in each card of a list, and
-   * the panel must keep off the place where the person acts.
+   * The frame of the selected ask, or of an ask that works, for the
+   * panel's target check: its main element and its label. Not every
+   * element it outlines: one stamp can mark an element in each card of a
+   * list, and the panel must keep off the place where the person acts.
    */
   frameTargets(): Element[] {
     const s = this.read();
     const f =
-      this.frames.find((x) => x.run === s.barRun) ??
-      this.frames.find((x) => s.frames.some((r) => r.run === x.run && r.running));
+      this.frames.find((x) => x.run === s.selected) ??
+      this.frames.find((x) => s.frames.some((r) => r.ask === x.run && r.running));
     return f ? [f.main, f.ctl].filter((x): x is Element => x !== null) : [];
   }
 
+  /** The elements of an ask's frame on the page now. */
+  frameEls(ask: RunId): Element[] {
+    return this.frames.find((f) => f.run === ask)?.els.filter((el) => el.isConnected) ?? [];
+  }
+
+  /** The ask whose frame holds an element: the newest such ask, or "". */
+  frameOf(el: Element): RunId | "" {
+    for (const f of [...this.frames].reverse()) {
+      if (f.els.some((x) => x === el || x.contains(el))) return f.run;
+    }
+    return "";
+  }
+
+  /** Focuses the selected ask's card, so its keys work. */
+  focusCard() {
+    this.takeCard?.el.focus({ preventScroll: true });
+  }
+
   /**
-   * A key press in a frame's bar: Left and Right switch between the ready
-   * takes, O shows the original or goes back, Enter keeps the shown take
-   * once it is ready, Escape closes the bar. Returns true when it used the
-   * key. ⌥O works outside the bar too (overlay.ts).
+   * A key press in the card: ←/→ switch takes, ↑/↓ step versions, O shows
+   * the original or goes back, Enter keeps the shown take once it is
+   * ready, Escape closes the list of versions, else the card. In a text
+   * field or on a slider, only Escape is the card's. Returns true when
+   * it used the key. ⌥O works outside the card too (overlay.ts).
    */
-  frameKey(e: KeyboardEvent): boolean {
-    // Escape in the card of a take's note closes it, as its ✕ does.
-    if (e.key === "Escape" && this.takeCard && e.composedPath().includes(this.takeCard.el)) {
-      this.act.closeCard();
-      return true;
-    }
-    const bar = e
-      .composedPath()
-      .find((n): n is HTMLElement => n instanceof HTMLElement && n.hasAttribute("data-framebar"));
-    if (!bar) return false;
+  cardKey(e: KeyboardEvent): boolean {
+    const c = this.takeCard;
+    if (!c || !e.composedPath().includes(c.el)) return false;
     const s = this.read();
-    const f = s.frames.find((x) => x.run === bar.getAttribute("data-framebar"));
-    if (!f) return false;
-    const take = chosenTake(f.run, f.takes, s.showing, s.picked);
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      // Only the ready takes: a take that is not ready is passed over.
-      const at = take?.no ?? 0;
-      const ready = readyTakes(f);
-      const next = e.key === "ArrowLeft" ? ready.findLast((t) => t.no < at) : ready.find((t) => t.no > at);
-      if (next && !s.showing.includes(next.id) && !s.busy) this.act.show(next.id);
-      return true;
-    }
-    if (e.key === "o" || e.key === "O") {
-      if (!s.busy && anyReady(f)) this.act.toggleOriginal(f.run);
-      return true;
-    }
-    if (e.key === "Enter") {
-      // Enter on a button of the bar other than Keep does what that button does.
-      const target = e.composedPath()[0];
-      if (target instanceof HTMLElement && target.matches("button:not([data-frame-keep])")) return false;
-      // Enter keeps the shown take once it is ready, as ✓ does.
-      const shown = actTake(f, s.showing);
-      if (shown && !s.busy) this.act.keep(shown);
-      return true;
-    }
     if (e.key === "Escape") {
-      this.act.openFrame("");
+      const list = c.el.querySelector(".tvlist");
+      if (list && !list.hasAttribute("hidden")) this.act.toggleVersions(false);
+      else this.act.closeCard();
       return true;
     }
-    return false;
+    const target = e.composedPath()[0];
+    if (target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable]")) return false;
+    if (s.busy && e.key !== "Enter") return true;
+    return c.key(e);
   }
 
   /**
@@ -991,7 +915,7 @@ export class PageLayer {
     // Each ask numbers its takes from 1: the card names the ask when more than one ask has takes.
     const take = s.takes.find((t) => t.id === c.take);
     const listed = s.takes.filter((t) => t.state === "open" || t.state === "kept");
-    const on = !c.take ? "on the original" : `on ${take ? takeRef(take, listed, s.asks) : takeName(c.takeNo ?? 0)}`;
+    const on = !c.take ? "on the original" : `on ${take ? takeRef(take, listed, s.titleOf) : takeName(c.takeNo ?? 0)}`;
     const box = h(
       "div",
       { class: "popover", role: "dialog", "aria-label": `Comment ${no}` },
@@ -1109,7 +1033,7 @@ export class PageLayer {
       "div",
       { class: "menu", role: "menu", "aria-label": "Versions" },
       item("", "Original"),
-      views.map((t) => item(t.id, [takeRef(t, views, s.asks), t.label].filter(Boolean).join(" · "))),
+      views.map((t) => item(t.id, [takeRef(t, views, s.titleOf), t.label].filter(Boolean).join(" · "))),
       s.alt === "held" ? h("div", { class: "hint" }, `Release ${this.act.altKeyName()} to close`) : null,
     );
   }
@@ -1278,7 +1202,7 @@ export class PageLayer {
     for (const d of [...this.drawn, ...this.temp]) stay(d.box, d.el);
     for (const f of this.frames) stay(f.ctl, f.main ?? undefined);
     const c = this.takeCard;
-    if (c) stay(c.el, this.frames.find((f) => f.run === c.run)?.main ?? undefined);
+    if (c) stay(c.el, this.frames.find((f) => f.run === c.ask)?.main ?? undefined);
     for (const g of this.altGroups) stay(g.label, g.els[0]);
     if (this.menu) stay(this.menu, this.menuTargets()[0]);
     if (this.card) stay(this.card.box, this.card.el);
@@ -1421,11 +1345,8 @@ export class PageLayer {
     /** The outlines of the elements of the other runs, if the page were `dy` pixels lower. */
     const othersAt = (run: RunId, dy: number) =>
       [...onScreen].flatMap(([r, els]) => (r === run ? [] : els.map((x) => outline(rectAt(x, dy)))));
-    const rank = (f: DrawnFrame) => {
-      const k = CTL_KINDS.findIndex((c) => f.ctl.classList.contains(c));
-      return k < 0 ? CTL_KINDS.length : k;
-    };
-    // Array sort is stable: within a kind, the newest run stays first.
+    // The selected ask's label goes first, then the newest first: a label that appears never moves the selected one.
+    const rank = (f: DrawnFrame) => (f.open ? 0 : 1);
     for (const f of [...this.frames].reverse().sort((a, b) => rank(a) - rank(b))) {
       if (!f.main) {
         this.placeGone(f, placed, bars);
@@ -1437,51 +1358,29 @@ export class PageLayer {
         }
         continue;
       }
-      // Off screen, the bar stays beside the main element while most of it is on screen.
+      // Off screen, the label stays by the main element while most of it is on screen.
       const on = [f.main, ...f.els].find((x) => x.isConnected && shows(rect(x)));
       const el = on ?? (f.main.isConnected && hasBox(rect(f.main)) ? f.main : undefined);
       f.ctl.hidden = !el;
       if (!el) continue;
-      // Measure the status line as shown: a draw may have hidden it.
-      const stat = f.ctl.querySelector<HTMLElement>(":scope > .fstat");
-      if (stat) stat.hidden = false;
-      const bar = f.ctl.classList.contains("framebar");
-      const kind = CTL_KINDS[rank(f)] ?? "";
-      const kept = this.sides.get(f.run);
-      const prefer = kept?.kind === kind ? kept.side : undefined;
-      const size = {
-        w: f.ctl.offsetWidth || 120,
-        h: f.ctl.offsetHeight || 32,
-        stat: stat?.offsetHeight ?? 0,
-        // Expand shows only while the chat is closed: its slot counts always, so the tags stay put.
-        slot: bar && !f.ctl.querySelector("[data-frame-expand]") ? BAR_EXPAND_W : 0,
-      };
-      /** The bar's spot if the page were `dy` pixels lower. */
+      const size = { w: f.ctl.offsetWidth || 80, h: f.ctl.offsetHeight || 22 };
+      /** The label's spot if the page were `dy` pixels lower. */
       const spot = (dy: number) => {
-        const near = placedAt(dy);
-        const a = placeBar({ el: outline(rectAt(el, dy)), ...size }, v, prefer, [...othersAt(f.run, dy), ...near]);
-        return { at: a, box: clearOf(a.box, near, v) };
+        const at = labelSpot(outline(rectAt(el, dy)), size, v);
+        return clearOf({ ...at, width: size.w, height: size.h }, placedAt(dy), v);
       };
-      const { at, box } = spot(0);
-      if (stat) stat.hidden = !at.stat;
-      // Before the bar is in `placed`: it must not keep off itself.
-      const fixed = held(box.top, (dy) => spot(dy).box.top);
+      const box = spot(0);
+      // Before the label is in `placed`: it must not keep off itself.
+      const fixed = held(box.top, (dy) => spot(dy).top);
       placed.push(box);
       bars.set(f.run, box);
       if (fixed) {
         hold.add(f.ctl);
         still.add(box);
       }
-      // The bar's status line sits on the side away from the element (styles.ts), so the row of tags stays put.
-      f.ctl.dataset.side = at.side;
-      // The side it opened on, above or below, stays while it fits.
-      if (kept?.kind !== kind) {
-        if (at.side === "above" || at.side === "below") this.sides.set(f.run, { kind, side: at.side });
-        else this.sides.delete(f.run);
-      }
       f.ctl.style.left = `${box.left}px`;
       f.ctl.style.top = `${box.top}px`;
-      // The card may keep a bar that is mostly off screen (positionCard).
+      // The card may keep a label that is mostly off screen (positionCard).
       if (!on) f.ctl.hidden = !mostlyOnScreen(box, v);
       const url = this.born.get(f.main) ?? location.href;
       if (!f.ctl.hidden) {
@@ -1612,9 +1511,9 @@ export class PageLayer {
       if (c.el.style.position === "fixed") near.hold.add(c.el);
       return;
     }
-    const f = this.frames.find((x) => x.run === c.run);
+    const f = this.frames.find((x) => x.run === c.ask);
     const shown = f && !f.ctl.hidden ? f.els.filter((x) => x.isConnected && shows(rect(x))) : [];
-    const bar = bars.get(c.run) ?? null;
+    const bar = bars.get(c.ask) ?? null;
     const pad = 4;
     /** The frame if the page were `dy` pixels lower. */
     let frameAt: ((dy: number) => Box) | null = null;
@@ -1632,11 +1531,11 @@ export class PageLayer {
       };
       const fb = frameAt(0);
       // Where the frame is from its bar: the card of a take that removes the element goes there (A2-8).
-      if (bar) this.cardGone = { run: c.run, ...fb, left: fb.left - bar.left, top: fb.top - bar.top };
+      if (bar) this.cardGone = { run: c.ask, ...fb, left: fb.left - bar.left, top: fb.top - bar.top };
     } else if (f && !f.main && !f.ctl.hidden && bar) {
       // The take removed the frame's elements, and the bar stays at its last place (placeGone): the card
       // goes beside the element's last place, else beside the bar (A2-8). The bar is fixed, so is this.
-      const g = this.cardGone?.run === c.run ? this.cardGone : null;
+      const g = this.cardGone?.run === c.ask ? this.cardGone : null;
       const fb = g ? { ...g, left: bar.left + g.left, top: bar.top + g.top } : { ...bar };
       frameAt = () => fb;
     }
@@ -1650,7 +1549,7 @@ export class PageLayer {
      */
     const roomAt = (dy: number): CardRoom => ({
       bars: near.placed(dy),
-      frames: near.others(c.run, dy),
+      frames: near.others(c.ask, dy),
       panel: s.avoid,
       dock: s.dock ?? null,
     });
@@ -1673,18 +1572,30 @@ export class PageLayer {
       return ht;
     };
     const scrolling = this.root.classList.contains("scrolling");
-    const card = { run: c.run, take: c.take, now: performance.now(), frame: frameBox, scrolling };
+    const card = { run: c.ask, take: c.ask, now: performance.now(), frame: frameBox, scrolling };
     const prefer = keptSpot(this.cardAt, card);
+    // Where the card is now beside its frame: it stays there while that spot is free (card.ts, CARD_STAY).
+    const was = this.cardOff?.run === c.ask && this.cardAt?.run === c.ask ? this.cardOff : null;
+    const cur = this.cardAt?.cur;
     /** The card's spot if the page were `dy` pixels lower. */
     const spot = (dy: number) => {
       const b = bar && !near.still.has(bar) ? lower(bar, dy) : bar;
-      return cardSpot(frameAt!(dy), b, size, v, roomAt(dy), { ...(prefer ? { prefer } : {}), heightAt });
+      const fb = frameAt!(dy);
+      const stay =
+        was && cur && !scrolling
+          ? { ...cur, left: fb.left + was.dx, top: fb.top + was.dy, ...(was.narrow ? { width: was.w } : {}) }
+          : undefined;
+      return cardSpot(fb, b, size, v, roomAt(dy), {
+        ...(prefer ? { prefer } : {}),
+        ...(stay ? { stay } : {}),
+        heightAt,
+      });
     };
     let at = spot(0);
     const fixed = held(at.top, (dy) => spot(dy).top);
     const next = nextCardMemory(this.cardAt, at, card);
     this.cardAt = next.mem;
-    const off = this.cardOff?.run === c.run ? this.cardOff : null;
+    const off = this.cardOff?.run === c.ask ? this.cardOff : null;
     clearTimeout(this.cardHoldTimer);
     if (next.hold && off) {
       // The page scrolls past something that takes the card's side for a moment: the card stays beside its frame (B2-2).
@@ -1706,7 +1617,7 @@ export class PageLayer {
     const w = at.width ?? Math.min(size.w, v.w);
     const h = c.el.offsetHeight || size.h;
     this.cardOff = {
-      run: c.run,
+      run: c.ask,
       dx: at.left - frameBox.left,
       dy: at.top - frameBox.top,
       w,
@@ -1747,7 +1658,9 @@ export class PageLayer {
   quickRoom(): (dy: number) => QuickRoom {
     const card = this.cardBox();
     const cardStill = this.cardFixed();
-    const bars = this.barsPlaced;
+    // A label is small: the quick chat keeps a few pixels more off it, so a frame of lag while the page
+    // scrolls does not put the one over the other.
+    const bars = this.barsPlaced.map((b) => ({ ...b, box: grow(b.box, LABEL_ROOM) }));
     return (dy) => ({
       bars: bars.map((b) => (b.still || dy === 0 ? b.box : lower(b.box, dy))),
       card: card && !cardStill && dy !== 0 ? lower(card, dy) : card,
@@ -1767,7 +1680,7 @@ export class PageLayer {
     v: { w: number; h: number },
   ) {
     const at = this.cardOff;
-    const els = f && at?.run === c.run ? f.els.filter((x) => x.isConnected) : [];
+    const els = f && at?.run === c.ask ? f.els.filter((x) => x.isConnected) : [];
     const rs = els.map(rect).filter(hasBox);
     if (!f || !at || rs.length === 0) {
       c.el.hidden = true;
@@ -2018,3 +1931,54 @@ export function hasLayout(): boolean {
   const r = document.documentElement.getBoundingClientRect();
   return r.width > 0 || r.height > 0;
 }
+
+/**
+ * The label of an ask's frame, at its top-left corner: the ask's title in
+ * a pill of the mark colour. While a run of the ask works, a white pill
+ * with a spinner; while its run waits in the queue, a white pill with a
+ * dashed border. A white dot says that the ask has news that the person
+ * has not seen. A click selects the ask and opens its card.
+ */
+export function renderLabel(
+  f: FrameAsk,
+  open: boolean,
+  news: boolean,
+  act: Pick<LayerActions, "selectAsk">,
+): HTMLElement {
+  const state = f.running ? "working" : f.queued && f.takes.length === 0 ? "queued" : "ready";
+  const how = state === "working" ? `, working: ${f.step}` : state === "queued" ? ", waits its turn" : "";
+  return h(
+    "button",
+    {
+      class: "flabel",
+      type: "button",
+      "aria-label": `${f.title}${how}${news ? ", has news" : ""}. Open its card.`,
+      "aria-expanded": String(open),
+      title: `${f.title}${how}`,
+      "data-state": state,
+      "data-flabel": f.ask,
+      "data-fkey": `label:${f.ask}`,
+      ...(news ? { "data-news": "" } : {}),
+      on: {
+        click: (e) => {
+          e.stopPropagation();
+          act.selectAsk(f.ask);
+        },
+      },
+    },
+    state === "working" ? h("span", { class: "spin", "aria-hidden": "true" }) : null,
+    h("span", { class: "fltext" }, f.title),
+    news ? h("span", { class: "fnews", "aria-hidden": "true" }) : null,
+  );
+}
+
+/** The room that the quick chat keeps around a frame's label, in pixels. */
+const LABEL_ROOM = 6;
+
+/** A box grown by `by` pixels on each side. */
+const grow = (b: Box, by: number): Box => ({
+  left: b.left - by,
+  top: b.top - by,
+  width: b.width + by * 2,
+  height: b.height + by * 2,
+});

@@ -24,7 +24,9 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
   const disk = () => readFileSync(join(app.root, FILE), "utf8");
   const state = () => route<ThreadState>(page, "GET", "state");
   const idle = () => expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
-  const bar = (name: string) => o("[data-takebar]").getByRole("button", { name, exact: true });
+  /** A control in the card of the selected ask: a take's tab by its number, Original, Keep or Skip. */
+  const tab = (no: number) => o(`.tcard [data-take-tab="${no}"]`);
+  const original = () => o(".tcard [data-original]");
   const ask = async (text: string) => {
     await o("textarea").fill(text);
     await o("[data-send]").click();
@@ -76,8 +78,11 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     await o("[data-pulse]").first().waitFor();
     await idle();
     await expect.poll(() => o(".reply").last().textContent()).toContain("Done.");
-    await bar("Take 1").waitFor();
-    expect(await bar("Take 1").getAttribute("aria-pressed")).toBe("true");
+    // The new ask is selected: its card shows on the page, and the panel shows its chat.
+    await o(".tcard").waitFor();
+    expect(await o(".tcard [data-take-tab]").count()).toBe(0);
+    expect(await original().getAttribute("aria-pressed")).toBe("false");
+    expect(await o(".tcard [data-card-keep]").getAttribute("aria-label")).toBe("Keep take 1");
     // The ask carried the selection as its page context.
     const s = await state();
     expect(s.entries[0]?.selection?.[0]?.src).toMatch(/^src\/pages\/Customers\.tsx:\d+:\d+$/);
@@ -86,10 +91,10 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     expect(await marker()).toBe(42);
   });
 
-  it("switches to the original and back from the take bar", async () => {
-    await bar("Original").click();
+  it("switches to the original and back from the card", async () => {
+    await original().click();
     await h1("New customer");
-    await bar("Take 1").click();
+    await original().click();
     await h1("Add a customer");
     expect(await typed()).toBe("Ada & Partners");
     expect(await marker()).toBe(42);
@@ -105,9 +110,11 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
   });
 
   it("keeps the take on disk with nothing new in view, then undoes it", async () => {
-    await o(".takebar").getByRole("button", { name: "Keep take 1", exact: true }).click();
+    await o(".tcard [data-card-keep]").click();
     await expect.poll(disk).toContain("<h1>Add a customer</h1>");
-    await expect.poll(() => o("[data-takebar]").count()).toBe(0);
+    // The ask is done: its card and its label go.
+    await expect.poll(() => o(".tcard").count()).toBe(0);
+    await expect.poll(() => o("[data-flabel]").count()).toBe(0);
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => document.querySelector("h1")?.textContent)).toBe("Add a customer");
     await o("[role=log]").getByRole("button", { name: "Undo", exact: true }).click();
@@ -123,26 +130,29 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
         { tool: "src_edit", input: { path: FILE, old: "<h1>New customer</h1>", new: "<h1>Take two</h1>", take: 2 } },
       ],
     });
-    // The takes button steps 1, 2, 3.
+    // Back on the list of asks, the composer starts a new ask. The takes button steps 1, 2, 3.
+    await o("[data-back-list]").click();
+    await o("[data-asks]").waitFor();
     await o("[data-panel] [data-takes]").click();
     await expect.poll(() => o("[data-panel] [data-takes]").getAttribute("data-n")).toBe("2");
     await ask("Two ideas for the heading");
     await idle();
     // The first ask's take came back with the undo. The new ask numbers its takes from 1 again,
-    // and the take bar shows the new ask's takes, named with the ask.
+    // and its card shows its takes as tabs. The panel shows its chat, named by its title.
     await h1("Take one");
-    expect(await o("[data-takebar] .takeof").textContent()).toBe("Ask 2");
-    await bar("Take 2").click();
+    await expect.poll(() => o(".head h2").textContent()).toBe("Two ideas for");
+    await tab(2).click();
     await h1("Take two");
     // Original is a toggle apart from the takes: it shows the disk, then goes back to take 2.
-    await bar("Original").click();
+    await original().click();
     await h1("New customer");
-    await bar("Original").click();
+    await original().click();
     await h1("Take two");
-    await o(".takebar").getByRole("button", { name: "Skip take 2", exact: true }).click();
+    await o(".tcard [data-card-skip]").click();
     await h1("New customer");
-    // The skipped take keeps its place in the bar, struck through and off.
-    await expect.poll(() => bar("Take 2, skipped").getAttribute("aria-disabled")).toBe("true");
+    // The skipped take keeps its place in the card, struck through and off.
+    await expect.poll(() => tab(2).getAttribute("aria-label")).toBe("Take 2 · skipped");
+    expect(await tab(2).getAttribute("aria-disabled")).toBe("true");
     const s = await state();
     expect(s.takes.map((t) => [t.of === s.entries[0]?.id ? "ask 1" : "ask 2", t.no, t.state])).toEqual([
       ["ask 1", 1, "open"],
@@ -197,8 +207,8 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     await expect.poll(() => o("[data-vhead] h2").textContent()).toBe("Changes");
     await o(".fname").filter({ hasText: "Customers.tsx" }).first().waitFor();
     await expect.poll(() => o("#os-view").textContent()).toContain("Make this friendlier");
-    // The back arrow goes to the thread.
-    await o("[data-vhead]").getByRole("button", { name: "Back to the thread" }).click();
+    // The back arrow goes to the ask's chat.
+    await o("[data-vhead]").getByRole("button", { name: "Back to the chat" }).click();
     await o("[data-panel] [role=log]").waitFor();
     expect(await o("[data-vhead]").count()).toBe(0);
 
@@ -207,7 +217,7 @@ describe.skipIf(!chrome)("the milestone flow through the overlay (real Chrome, f
     const prompt = o('pre[aria-label="The prompt"]');
     await expect.poll(() => prompt.textContent(), { timeout: 5000 }).toContain(FILE);
     expect(await prompt.textContent()).toContain("Make this friendlier");
-    // Escape goes back to the thread, and the panel stays open.
+    // Escape goes back to the chat, and the panel stays open.
     await o("textarea").first().focus();
     await page.keyboard.press("Escape");
     await o("[data-panel] [role=log]").waitFor();

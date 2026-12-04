@@ -422,54 +422,41 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* A panel too short for even that: the buttons stick to the bottom of the body, over the rest. */
 .view.export > .buttons { position: sticky; bottom: 0; z-index: 1; background: var(--os-panel); }
 
-/* Take bar */
-.takebar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--os-line);
-  background: var(--os-soft); min-width: 0; }
-.takebar .btn { padding: 0 10px; }
-.takebar [data-frame-skip] { margin-left: auto; }
-.takebar .takeof { display: inline-flex; align-items: center; gap: 2px; font-size: 11.5px; font-weight: 600; color: var(--os-muted); white-space: nowrap; }
-.askstep { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 26px; padding: 0; border: 0; border-radius: 5px;
-  background: none; color: var(--os-muted); cursor: pointer; }
-.askstep:hover { background: var(--os-hover); color: var(--os-ink); }
-.askstep:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
-/* The take switch (frames.ts): Original is a toggle apart from the takes. While it is on, the chosen take keeps a quiet mark. */
-.origin[aria-pressed="true"] { background: var(--os-ink); border-color: var(--os-ink); color: var(--os-panel); }
-.seg button.stale { opacity: .5; }
-.seg button.stale[aria-pressed="true"] { opacity: .7; }
-.seg.dim button[aria-pressed="true"] { background: transparent; box-shadow: inset 0 0 0 1px var(--os-line); color: var(--os-ink); }
-/* A newer ask's shown take holds a file of this take. */
-.covered { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 180px; padding: 0 4px; font-size: 11.5px;
+/* A newer ask's shown take holds a file of this take (the card's header). */
+.covered { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 140px; padding: 0 4px; font-size: 11.5px;
   font-weight: 500; color: var(--os-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
 .covered svg { flex: 0 0 auto; }
-/* The quiet panel: the header's icons, the row over Changes and Export, and the take bar's tags,
-   which take the look of the frame's bar: square tags, [O] before a thin divider, plain ✕ and ✓ */
+/* The quiet panel: the header's icons and title, and the row over Changes and Export */
 .head .ib[aria-pressed="true"] { color: var(--os-accent-text); }
+.head .ib { width: 30px; height: 30px; }
+.hback { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; height: 30px; padding: 0 8px 0 2px; border: 0; border-radius: 7px;
+  background: none; color: var(--os-muted); font: 500 12.5px/1 ${SANS}; cursor: pointer; }
+.hback:hover { background: var(--os-hover); color: var(--os-ink); }
+.hback:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
+.htitle { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 0 1 auto; padding-left: 4px; }
+.htitle h2 { margin: 0; font: 650 13.5px/1.2 ${SANS}; color: var(--os-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hsum { font-size: 11.5px; line-height: 1.2; color: var(--os-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vhead { display: flex; align-items: center; gap: 4px; padding: 6px 14px 6px 6px; border-bottom: 1px solid var(--os-line); }
 .vhead h2 { margin: 0; font: 600 13px/1 ${SANS}; color: var(--os-ink); }
-.ptags { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.ptag { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; flex: 0 0 auto;
-  border: 1px solid var(--os-line); border-radius: 7px; background: transparent; color: var(--os-ink); font: 600 12.5px/1 ${SANS};
-  cursor: pointer; }
-.ptag:hover { background: var(--os-hover); }
-.ptag[aria-pressed="true"] { background: var(--os-ink); border-color: var(--os-ink); color: var(--os-panel); }
-.ptags.dim .ptag[aria-pressed="true"] { background: transparent; color: var(--os-ink); }
-/* [O] is a toggle over the takes, not one of them: round, and orange while it is on. */
-.ptag.orig { border-radius: 50%; }
-.ptag.orig[aria-pressed="true"] { background: var(--os-mark-tint); border-color: var(--os-mark); color: var(--os-mark); }
-.ptag.stale { opacity: .5; }
-/* The frame bar's states on the panel's tags: waiting, being written with a corner spinner, and off. */
-.ptag { position: relative; }
-.ptag.wait { color: var(--os-muted); border-style: dashed; cursor: default; }
-.ptag.writing { color: var(--os-mark); border-color: var(--os-mark); cursor: default; }
-.ptag.writing[aria-pressed="true"] { background: var(--os-mark-tint); border-color: var(--os-mark); color: var(--os-mark); }
-.ptag[aria-disabled="true"]:hover { background: transparent; }
-.ptag .spin { position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-width: 1.5px; border-color: var(--os-line);
-  border-top-color: var(--os-mark); background: var(--os-panel); }
-.ptag.gone { border-style: dashed; color: var(--os-muted); text-decoration: line-through; opacity: .6; cursor: default; }
-.ptag.gone:hover { background: transparent; }
-.ptag:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
-.psep { flex: 0 0 auto; width: 1px; height: 16px; background: var(--os-line); }
-.takebar .ib { width: 30px; height: 30px; }
+
+/* The list of asks: one row per ask, newest first. */
+.asks { display: flex; flex-direction: column; gap: 2px; margin: 0 -6px; padding: 0; list-style: none; }
+.arow { position: relative; display: flex; align-items: flex-start; border-radius: 9px; }
+.arow:hover { background: var(--os-hover); }
+.aopen { display: flex; flex-direction: column; gap: 3px; flex: 1 1 auto; min-width: 0; padding: 9px 10px; border: 0; border-radius: 9px;
+  background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.aopen:focus-visible { outline: 2px solid var(--os-accent); outline-offset: -2px; }
+.aline { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.atitle { font: 600 13px/1.3 ${SANS}; color: var(--os-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.anews { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--os-mark); }
+.astate { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; font-size: 11.5px;
+  color: var(--os-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.astate > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.astate.working { color: var(--os-mark); }
+.astate.ready { color: var(--os-accent-text); }
+.astate .spin { width: 10px; height: 10px; border-width: 1.5px; flex: 0 0 auto; }
+.afirst { font-size: 12.5px; line-height: 1.35; color: var(--os-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acancel { flex: 0 0 auto; margin: 10px 10px 0 0; }
 
 /* The composer, version A "Pill": a round box with the text and icon buttons. The buttons show only the icon, with no
    fill in any state. One outline (four 1 px drop shadows) wraps the box and the quick chat's tab as one shape. In the panel the
@@ -521,10 +508,14 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .ptab::before { right: 100%; background: radial-gradient(circle at 0 0, transparent 10px, var(--os-surface) 10.5px); }
 .ptab::after { left: 100%; background: radial-gradient(circle at 100% 0, transparent 10px, var(--os-surface) 10.5px); }
 
-/* The quick chat (quick.ts): the composer in a card beside the selected element. Only the box and the tab take the pointer. */
+/* The quick chat (quick.ts): the composer in a card beside the selected element. Only the box, the tab and the link take the pointer. */
+.qnear { display: flex; align-items: center; gap: 8px; margin: 6px 0 0 14px; font-size: 12px; color: var(--os-muted); pointer-events: auto; }
+.quick[data-side="above"] .qnear { margin: 0 0 6px 14px; }
 .quick { position: fixed; pointer-events: none; }
 .quick .composer { padding: 0; border: 0; background: none; }
 .quick .pbox, .quick .ptab { pointer-events: auto; }
+.quick { display: flex; flex-direction: column; }
+.quick[data-side="above"] { flex-direction: column-reverse; }
 .quick.opening { animation: os-dock-down ${MOTION.step}ms ${EASE}; }
 .quick[data-side="above"].opening { animation-name: os-dock-up; }
 /* Above the element, the tab sits on the box's bottom edge and touches the frame's top edge. */
@@ -584,9 +575,8 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
    Shown again, it does not play its entrance again. */
 .page > [hidden] { visibility: hidden; }
 .page > .box[hidden], .page > .menu[hidden] { display: block !important; }
-.page > .cpin[hidden], .page > .altlabel[hidden], .page > .frametag[hidden], .page > .framefold[hidden],
-.page > .framequeue[hidden] { display: inline-flex !important; }
-.page > .framebar[hidden], .page > .tcard[hidden], .page > .popover[hidden] { display: flex !important; }
+.page > .cpin[hidden], .page > .altlabel[hidden], .page > .flabel[hidden] { display: inline-flex !important; }
+.page > .tcard[hidden], .page > .popover[hidden] { display: flex !important; }
 .box { position: fixed; pointer-events: none; border-radius: 8px; }
 .hover { background: var(--os-mark-tint); box-shadow: inset 0 0 0 2px var(--os-mark); }
 /* Moving to the next element, the hover box glides there and resizes. Only then: a scroll moves it at once. */
@@ -628,90 +618,105 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .frame.done { box-shadow: inset 0 0 0 1.5px var(--os-mark); }
 /* An ask that waits in the queue: a still, faint dashed border, and a tag with × to cancel. */
 .frame.queued { border: 1.5px dashed color-mix(in srgb, var(--os-mark) 55%, transparent); }
-.framequeue { position: fixed; display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 2px 0 8px; border-radius: 5px;
-  border: 1px solid var(--os-mark); background: var(--os-panel); color: var(--os-ink); font: 600 11px/1 ${MONO}; white-space: nowrap;
-  pointer-events: auto; box-shadow: var(--os-shadow-sm); animation: os-in ${MOTION.alt}ms ${EASE}; }
-.framequeue button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--os-muted);
-  font-size: 14px; line-height: 1; cursor: pointer; }
-.framequeue button:hover { background: var(--os-hover); color: var(--os-ink); }
-.framequeue button:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
+/* The frame's edges take a click: it selects the ask. The inside of the frame stays the app's. */
+.fedge { position: absolute; pointer-events: auto; cursor: pointer; }
+.fedge.top { left: 0; right: 0; top: 0; height: 4px; }
+.fedge.bottom { left: 0; right: 0; bottom: 0; height: 4px; }
+.fedge.left { top: 0; bottom: 0; left: 0; width: 4px; }
+.fedge.right { top: 0; bottom: 0; right: 0; width: 4px; }
 /* A write inside a frame: the frame glows once, with no tint over the change. */
 .framepulse { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--os-mark), 0 0 14px 2px var(--os-mark-tint);
   animation: os-framepulse ${MOTION.flash}ms ${EASE} forwards; }
 @keyframes os-framepulse { from { opacity: 1; } to { opacity: 0; } }
-.frametag { position: fixed; display: inline-flex; align-items: center; gap: 6px; height: 24px; max-width: 320px; padding: 0 8px; border-radius: 5px;
-  background: var(--os-mark); color: var(--os-on-mark); font: 600 11px/1 ${MONO}; white-space: nowrap; pointer-events: none;
-  animation: os-in ${MOTION.alt}ms ${EASE}; }
-.frametag > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.frametag .spin { width: 10px; height: 10px; border-width: 1.5px; border-color: rgba(0,0,0,.18); border-top-color: var(--os-on-mark); flex: 0 0 auto; }
-.framefold { position: fixed; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px 0 8px; border-radius: 5px;
-  border: 1px solid var(--os-mark); background: var(--os-panel); color: var(--os-ink); font: 600 11px/1 ${MONO}; cursor: pointer;
-  pointer-events: auto; white-space: nowrap; box-shadow: var(--os-shadow-sm); animation: os-in ${MOTION.alt}ms ${EASE}; }
-.framefold:hover { background: var(--os-surface); }
-/* The bar of a run: [O] | [1] [2] [3] ✕ ✓, the same from the ask to the end. Only the states change. */
-.framebar { position: fixed; display: flex; flex-direction: column; align-items: stretch; padding: 5px; border-radius: 10px;
-  background: var(--os-panel); border: 1px solid var(--os-line); box-shadow: var(--os-shadow-md); pointer-events: auto;
-  white-space: nowrap; animation: os-in ${MOTION.step}ms ${EASE}; }
-.framebar .frow { display: flex; align-items: center; gap: 6px; }
-.framebar .fsep { flex: 0 0 auto; width: 1px; height: 16px; margin: 0 1px; background: var(--os-line); }
-/* The agent's step, on its own line until the first take is ready. It never widens the bar, and it sits on the
-   side away from the element (data-side), so the row of tags never moves when it goes. */
-.framebar .fstat { display: flex; align-items: center; gap: 7px; width: 0; min-width: 100%; contain: inline-size; overflow: hidden;
-  padding: 3px 2px 5px; color: var(--os-mark); font: 500 11.5px/14px ${MONO}; }
-.framebar:not([data-side="above"]):not([data-side="inside"]) .fstat { order: 1; padding: 5px 2px 3px; }
-/* The whole step shows: it wraps onto more lines, never wider than the bar. */
-.framebar .fstt { white-space: normal; overflow-wrap: anywhere; }
-/* A take's tag, and [O]: small squares of one size, with the number only. */
-.ftag { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
-  padding: 0; border: 1px solid var(--os-line); border-radius: 7px; background: var(--os-surface); color: var(--os-ink);
-  font: 600 12.5px/1 ${SANS}; cursor: pointer;
-  transition: background-color .12s ${EASE}, border-color .12s ${EASE}, color .12s ${EASE}; }
-.ftag:hover { border-color: var(--os-muted); }
-.ftag[aria-pressed="true"] { background: var(--os-ink); border-color: var(--os-ink); color: var(--os-panel); }
-.ftag.chosen { border-color: var(--os-ink); }
-/* [O] is a toggle over the takes, not one of them: round, and orange while it is on. */
-.ftag.forig { border-radius: 50%; }
-.ftag.forig[aria-pressed="true"] { background: var(--os-mark-tint); border-color: var(--os-mark); color: var(--os-mark); }
-.ftag.wait { color: var(--os-muted); border-style: dashed; background: transparent; cursor: default; }
-.ftag.writing { color: var(--os-mark); border-color: var(--os-mark); cursor: default; }
-/* The shown take while it is written: an orange tint, not the white fill of a shown take. */
-.ftag.writing[aria-pressed="true"] { background: var(--os-mark-tint); border-color: var(--os-mark); color: var(--os-mark); }
-.ftag.gone { color: var(--os-muted); border-style: dashed; background: transparent; text-decoration: line-through; opacity: .6; cursor: default; }
-.ftag.stale { opacity: .6; }
-.ftag[aria-disabled="true"] { cursor: default; }
-.ftag.wait[aria-disabled="true"]:hover, .ftag.gone[aria-disabled="true"]:hover { border-color: var(--os-line); }
-.ftag.writing[aria-disabled="true"]:hover { border-color: var(--os-mark); }
-/* The spinner of the take being written sits on the tag's top-right corner, so it never changes the tag's size. */
-.ftag .spin { position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-width: 1.5px; border-color: var(--os-line);
-  border-top-color: var(--os-mark); background: var(--os-panel); }
-/* A take that became ready pulses once. */
-.ftag.pulse { animation: os-ready ${MOTION.ready}ms ${EASE}; }
-@keyframes os-ready { 0% { box-shadow: 0 0 0 0 var(--os-mark); } 40% { box-shadow: 0 0 0 4px var(--os-mark-tint); } 100% { box-shadow: 0 0 0 8px transparent; } }
-/* ✕ Skip and ✓ Keep: plain icons with no background in any state. Hover and focus change the colour.
+/* The label of an ask's frame: the title in a pill of the mark colour at the frame's top-left corner. While a run works,
+   a white pill with a line border and a spinner; while its run waits, a dashed border. A white dot says there is news. */
+.flabel { position: fixed; display: inline-flex; align-items: center; gap: 5px; height: 20px; max-width: 220px; padding: 0 8px; border-radius: 10px;
+  border: 1px solid var(--os-mark); background: var(--os-mark); color: #fff; font: 600 11px/1 ${SANS}; white-space: nowrap; cursor: pointer;
+  pointer-events: auto; box-shadow: var(--os-shadow-sm); animation: os-in ${MOTION.alt}ms ${EASE}; }
+.flabel .fltext { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.flabel[data-state="working"], .flabel[data-state="queued"] { background: #fff; color: #17181a; border-color: var(--os-line); }
+.flabel[data-state="queued"] { border-style: dashed; }
+.flabel .spin { width: 9px; height: 9px; border-width: 1.5px; flex: 0 0 auto; }
+.flabel .fnews { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
+.flabel[data-state="working"] .fnews, .flabel[data-state="queued"] .fnews { background: var(--os-mark); }
+.flabel[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--os-mark-tint), var(--os-shadow-sm); }
+.flabel:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+/* ✕ Skip and ✓ Keep in the card: plain icons with no background in any state. Hover and focus change the colour.
    While they cannot act, they are dim. */
 .fib { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: 7px; background: none; color: var(--os-ink); cursor: pointer; transition: color .12s ${EASE}; }
-.fib.keep { color: var(--os-accent-text); }
-.fib.expand { color: var(--os-muted); }
+.fib.keep { color: var(--os-add); }
 .fib:hover, .fib:focus-visible { color: var(--os-mark); }
 .fib[aria-disabled="true"] { color: var(--os-muted); opacity: .45; cursor: default; }
-.ftag:focus-visible, .fib:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
-.framebar .btn { min-height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12.5px; }
-.framebar[aria-busy="true"], .framebar[aria-busy="true"] button { cursor: progress; }
-.framebar:focus-visible, .framefold:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
-/* The note icon on the bar: muted, and orange while the card shows. */
-.fib.note { color: var(--os-muted); }
-.fib.note[aria-pressed="true"] { color: var(--os-mark); }
+.fib:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
 /* The card of a take's note: outside the frame, next to the bar. 320 px wide, 14 px text; it scrolls inside
    when it is taller than the viewport allows. */
 .tcard { position: fixed; z-index: 1; display: flex; flex-direction: column; width: 320px; max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px); border-radius: 12px; background: var(--os-panel); border: 1px solid var(--os-line);
   box-shadow: var(--os-shadow-md); color: var(--os-ink); font: 400 14px/1.5 ${SANS}; pointer-events: auto;
   animation: os-in ${MOTION.step}ms ${EASE}; }
-.tcard .tch { display: flex; align-items: flex-start; gap: 8px; padding: 12px 8px 0 14px; }
-.tcard h3 { flex: 1; min-width: 0; margin: 3px 0 0; font: 650 15px/1.3 ${SANS}; overflow-wrap: anywhere; }
-.tcard .tclose { color: var(--os-muted); }
-.tcard .tcb { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 14px 12px; }
+.tcard:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+.tcard[aria-busy], .tcard[aria-busy] button { cursor: progress; }
+/* The header: Original, the takes as tabs, the version, then Skip and Keep. Icons only; the names are in the tooltips. */
+.tcard .tch[hidden] { display: none; }
+.tcard .tch { position: relative; display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 8px; border-bottom: 1px solid var(--os-line); }
+.tcard .tgrow { flex: 1 1 auto; }
+.tcard .tsep { flex: 0 0 auto; width: 1px; height: 18px; margin: 0 2px; background: var(--os-line); }
+.tib { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0;
+  border-radius: 7px; background: none; color: var(--os-muted); cursor: pointer; }
+.tib:hover { color: var(--os-ink); background: var(--os-hover); }
+.tib[aria-pressed="true"] { color: var(--os-mark); }
+.tib[aria-disabled="true"] { opacity: .45; cursor: default; background: none; }
+.tib:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
+/* The takes as tabs: one grey rounded box; the take the ask shows is a white raised tab. */
+.ttabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; background: var(--os-seg); }
+.ttab { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; padding: 0 8px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--os-muted); font: 600 12.5px/1 ${SANS}; cursor: pointer; }
+.ttab:hover { color: var(--os-ink); }
+.ttab[aria-pressed="true"] { background: var(--os-surface); color: var(--os-ink); box-shadow: var(--os-shadow-sm); }
+.ttab.chosen { color: var(--os-ink); box-shadow: inset 0 0 0 1px var(--os-line); }
+.ttab.wait { opacity: .6; cursor: default; }
+.ttab.writing { color: var(--os-mark); cursor: default; }
+.ttab.gone { text-decoration: line-through; opacity: .5; cursor: default; }
+.ttab.stale { opacity: .6; }
+.ttab .spin { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-width: 1.5px; border-color: var(--os-line);
+  border-top-color: var(--os-mark); background: var(--os-panel); }
+.ttab:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
+/* The version: only "v3" and a chevron. */
+.tver { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 4px; border: 0; border-radius: 6px;
+  background: none; color: var(--os-ink); font: 600 12.5px/1 ${SANS}; cursor: pointer; }
+.tver svg { color: var(--os-muted); }
+.tver:hover svg, .tver[aria-expanded="true"] svg { color: var(--os-ink); }
+.tver:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
+.tcard .again { min-height: 26px; padding: 0 8px; font-size: 12px; }
+/* The list of versions, under the header. */
+.tvlist { display: flex; flex-direction: column; gap: 1px; padding: 4px; border-bottom: 1px solid var(--os-line); background: var(--os-soft); }
+.tvlist[hidden] { display: none; }
+.tvitem { display: grid; grid-template-columns: 28px minmax(0, 1fr) 16px; align-items: start; gap: 6px; padding: 6px 8px; border-radius: 7px;
+  cursor: pointer; }
+.tvitem:hover, .tvitem:focus-visible { background: var(--os-hover); outline: none; }
+.tvitem[aria-disabled="true"] { opacity: .55; cursor: default; }
+.tvno { font: 600 12px/18px ${MONO}; color: var(--os-muted); }
+.tvtext { display: flex; flex-direction: column; min-width: 0; }
+.tvtitle { font: 600 13px/18px ${SANS}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tvmade { font-size: 12px; line-height: 16px; color: var(--os-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tvitem svg { margin-top: 3px; color: var(--os-mark); }
+/* The agent's step while a run of the ask works: one line. */
+.tstep { display: flex; align-items: center; gap: 7px; padding: 8px 14px 0; color: var(--os-mark); font: 500 12px/16px ${MONO}; min-width: 0; }
+.tstep[hidden] { display: none; }
+.tstep > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tstep .spin { width: 10px; height: 10px; border-width: 1.5px; flex: 0 0 auto; }
+.tcard .tcb { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px 14px 12px; }
+.tcard .tcb[hidden] { display: none; }
+/* The title folds the description and the points away. */
+.ttitle { display: flex; align-items: flex-start; gap: 6px; width: 100%; margin: 0 0 4px; padding: 0; border: 0; background: none; color: inherit;
+  text-align: left; cursor: pointer; }
+.ttitle svg { flex: 0 0 auto; margin-top: 6px; color: var(--os-muted); transition: transform .14s ${EASE}; }
+.ttitle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.ttitle:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; border-radius: 4px; }
+.tcard h3 { flex: 1; min-width: 0; margin: 0; font: 650 15px/1.3 ${SANS}; overflow-wrap: anywhere; }
+.tdesc[hidden] { display: none; }
+.tnote.folded .opts { margin-top: 8px; }
 .tcard p, .tcard li { overflow-wrap: anywhere; }
 .tcard .why { margin: 0 0 8px; color: var(--os-muted); }
 .tcard .text { margin: 0; }
@@ -737,6 +742,7 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .tcard.off .opts { opacity: .5; }
 .tcard [disabled] { cursor: default; }
 .tcard .tcf { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 12px; border-top: 1px solid var(--os-line); }
+.tcard .tcf[hidden] { display: none; }
 .tcard .tchips { display: flex; flex-wrap: wrap; gap: 4px; }
 .tcard .tchip { padding: 2px 6px; border-radius: 6px; background: var(--os-mark-tint); color: var(--os-mark); font: 500 11px/1.4 ${MONO}; }
 .tcard .tin { display: flex; align-items: center; gap: 6px; margin: 0; }
@@ -783,7 +789,7 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
  */
 export const reducedCss = `
   .panel.opening, .in, .menu, [data-toast] > .toast, .pinned, .alt, .altlabel, .popover, .caret, .swap, .tip, .snaphint,
-  .frame.fresh, .frame.working, .frametag, .framefold, .framebar, .framepulse, .framequeue, .smenu.opening, .quick.opening,
+  .frame.fresh, .frame.working, .flabel, .framepulse, .smenu.opening, .quick.opening,
   .question { animation: none; }
   .switch, .switch .knob, .hover.glide { transition: none; }
   /* No fade, but the menu button still stays a moment so the pointer can reach it. */
@@ -800,11 +806,10 @@ export const reducedCss = `
   .quick.opening, .quick[data-side="above"].opening, .ib.takes.bump .tbadge, .icontip { animation: none; }
   .ib { transition: none; }
   .ib:active { transform: none; }
-  /* The bar of a run */
-  .ftag, .fib { transition: none; }
-  .ftag.pulse { animation: none; }
-  /* The card of a take's note */
+  /* The card of a take */
+  .fib { transition: none; }
   .tcard { animation: none; }
+  .ttitle svg { transition: none; }
   /* The full view of a look's picture */
   .lightbox { animation: none; }
   /* The hover box while the page scrolls */

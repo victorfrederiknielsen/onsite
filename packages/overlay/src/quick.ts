@@ -91,7 +91,7 @@ const shared = (a: Box, b: Box) =>
  * with its spots past the boxes in the way before any other side.
  * When the element and the card do not fit the viewport together and that
  * side is above or below with no room, the card stops at that edge of the
- * viewport, over the element, as a bar does (frames.ts, barSpot, B5). It
+ * viewport, over the element, as a sticky header does (B5). It
  * goes there too, or just past the bar there, when that side has room but
  * no clear spot and the edge is near. So it does not jump beside the
  * element when the element's top leaves the screen (B3-3).

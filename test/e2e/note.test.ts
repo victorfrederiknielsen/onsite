@@ -1,8 +1,9 @@
-// The card of a take's note in a real Chrome, with the fake agent.
+// The card of an ask's take in a real Chrome, with the fake agent.
 // The agent writes a take with two options, a choice and a range, each a
-// value with a marker comment, and notes it with take_note. The card opens
-// on its own outside the frame. The test moves both options and sees the
-// page change by HMR, sends a refine from the card, keeps the refined take,
+// value with a marker comment, and notes it with take_note. The new ask is
+// selected, so its card opens outside the frame. The test moves both
+// options and sees the page change by HMR, sends a refine from the card,
+// which makes the take's next version in the same ask, keeps that version,
 // and reads the kept file: the chosen values, and no marker.
 
 import { readFileSync } from "node:fs";
@@ -88,20 +89,20 @@ describe.skipIf(!chrome)("the card of a take's note (real Chrome, fake agent)", 
       (window as unknown as { __changed: string[] }).__changed = [];
     });
 
-    // The card opens on its own, outside the frame, clear of the bar, inside the viewport.
+    // The card opens for the new ask, outside the frame, clear of its label, inside the viewport.
     const card = o(".tcard");
     await card.waitFor();
     expect(await card.locator("h3").textContent()).toBe("A louder heading");
     expect(await card.locator("li strong").textContent()).toBe("Bigger");
     const box = (await card.boundingBox())!;
-    const bar = (await o(".framebar").boundingBox())!;
+    const label = (await o(".flabel").boundingBox())!;
     const h1 = (await page.locator("h1").boundingBox())!;
     const frame = { x: h1.x - 4, y: h1.y - 4, width: h1.width + 8, height: h1.height + 8 };
     const overlap = (a: typeof box, b: typeof box) =>
       a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
     expect(Math.round(box.width)).toBe(320);
     expect(overlap(box, frame)).toBe(false);
-    expect(overlap(box, bar)).toBe(false);
+    expect(overlap(box, label)).toBe(false);
     expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280 && box.y + box.height <= 860).toBe(true);
     expect(await card.getAttribute("data-side")).toBe("right");
     expect(await changed()).toEqual([]);
@@ -121,7 +122,7 @@ describe.skipIf(!chrome)("the card of a take's note (real Chrome, fake agent)", 
     expect(served).toContain('fontSize: "40px" /* onsite:size */, textTransform: "uppercase" /* onsite:case */');
     expect(readFileSync(join(app.root, FILE), "utf8")).toContain("<h1>New customer</h1>");
 
-    // A refine from the card: the ask names the moved options, and builds on the take.
+    // A refine from the card: the message names the moved options, goes to the same ask, and builds on the take.
     app.script({
       steps: [
         { tool: "src_read", input: { path: FILE } },
@@ -159,12 +160,19 @@ describe.skipIf(!chrome)("the card of a take's note (real Chrome, fake agent)", 
     // The refine read the take's current values in the file.
     expect(refine.results[0]!.result.text).toContain('fontSize: "40px" /* onsite:size */');
     await expect.poll(() => o(".tcard h3").textContent()).toBe("A bolder heading");
+    // The refine is the take's next version, in the same ask: no tabs, and the card says v2.
+    const after = await state();
+    expect(after.asks).toHaveLength(1);
+    expect(after.asks[0]!.runs).toHaveLength(2);
+    expect(after.takes.at(-1)).toMatchObject({ no: 1, version: 2, line: take.id });
+    await expect.poll(() => o(".tcard [data-version]").textContent()).toBe("v2");
+    expect(await o(".tcard [data-take-tab]").count()).toBe(0);
     await expect
       .poll(() => page.evaluate(() => getComputedStyle(document.querySelector("h1")!).fontWeight))
       .toBe("800");
 
     // Keep the refined take: the disk gets the chosen values without the markers.
-    await o(".framebar [data-frame-keep]").click();
+    await o(".tcard [data-card-keep]").click();
     await expect.poll(() => readFileSync(join(app.root, FILE), "utf8")).toContain("fontWeight: 800");
     const kept = readFileSync(join(app.root, FILE), "utf8");
     expect(kept).toContain(
@@ -174,8 +182,8 @@ describe.skipIf(!chrome)("the card of a take's note (real Chrome, fake agent)", 
     await expect.poll(h1Style).toEqual(["40px", "uppercase"]);
   });
 
-  it("closes the card with ✕, and the note icon opens it again", async () => {
-    // The kept take's frame is gone; a new take brings its own card.
+  it("closes the card with Escape, keeps it closed after a reload, and its label opens it again", async () => {
+    // The kept take's frame is gone; a new ask brings its own card.
     app.script({
       steps: [
         { tool: "src_edit", input: { path: FILE, old: "You can change", new: "You can still change" } },
@@ -195,14 +203,16 @@ describe.skipIf(!chrome)("the card of a take's note (real Chrome, fake agent)", 
     await o("[data-quick] [data-send]").click();
     await expect.poll(async () => (await state()).running.length, { timeout: 10_000 }).toBe(0);
     await o(".tcard").waitFor();
-    await o(".tcard [data-card-close]").click();
+    await o(".tcard").focus();
+    await page.keyboard.press("Escape");
     await expect.poll(() => o(".tcard").count()).toBe(0);
-    expect(await o(".framebar [data-frame-note]").getAttribute("aria-pressed")).toBe("false");
+    expect(await o(".flabel").getAttribute("aria-expanded")).toBe("false");
     // A reload keeps it closed in this tab.
     await page.reload();
-    await o(".framebar").waitFor();
+    await o(".flabel").waitFor();
+    await page.waitForTimeout(300);
     expect(await o(".tcard").count()).toBe(0);
-    await o(".framebar [data-frame-note]").click();
+    await o(".flabel").click();
     await o(".tcard").waitFor();
     expect(await o(".tcard h3").textContent()).toBe("A softer hint");
   });

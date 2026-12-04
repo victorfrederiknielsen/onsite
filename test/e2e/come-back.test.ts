@@ -1,4 +1,4 @@
-// Frames, bars and the selection come back when their element does, and
+// Frames, labels and the selection come back when their element does, and
 // follow every layout change, in a real Chrome with the fake agent.
 
 import type { ThreadState } from "@onsite/core";
@@ -31,18 +31,18 @@ describe.skipIf(!chrome)("frames and the selection come back (real Chrome)", () 
   };
   const state = () => route<ThreadState>(page, "GET", "state");
   const idle = () => expect.poll(async () => (await state()).running.length, { timeout: 15_000 }).toBe(0);
-  /** The frames and bars that show now: a drawing of the page layer that hides has `hidden`. */
+  /** The frames and labels that show now: a drawing of the page layer that hides has `hidden`. */
   const shown = () =>
     page.evaluate((h) => {
       const root = document.querySelector(h)!.shadowRoot!;
       const count = (sel: string) => [...root.querySelectorAll<HTMLElement>(sel)].filter((e) => !e.hidden).length;
-      return { frames: count(".box.frame"), bars: count(".framebar") };
+      return { frames: count(".box.frame"), labels: count(".flabel") };
     }, HOST);
   /** Skips every open take, so the next test starts with no frame. */
   const skipAll = async () => {
     for (const t of (await state()).takes.filter((x) => x.state === "open"))
       await route(page, "POST", "skip", { take: t.id });
-    await expect.poll(() => o(".framebar").count()).toBe(0);
+    await expect.poll(() => o(".flabel").count()).toBe(0);
   };
   const go = async (hash: string, ready: string) => {
     await page.evaluate((x) => {
@@ -97,7 +97,7 @@ describe.skipIf(!chrome)("frames and the selection come back (real Chrome)", () 
     expect(got).toEqual({ sockets: 1, clients: ["/@vite/client"] });
   });
 
-  it("draws a frame and its bar again in the frame that their element comes back, after Back (D1)", async () => {
+  it("draws a frame and its label again in the frame that their element comes back, after Back (D1)", async () => {
     await start("/dashboard", ".kpi");
     app.script({
       steps: [{ tool: "src_edit", input: { path: DASHBOARD, old: "<h1>Good afternoon,", new: "<h1>Hi there," } }],
@@ -108,12 +108,12 @@ describe.skipIf(!chrome)("frames and the selection come back (real Chrome)", () 
     await o("[data-quick] [data-send]").click();
     await page.waitForFunction(() => document.querySelector("h1")?.textContent?.startsWith("Hi there"));
     await idle();
-    await expect.poll(shown).toEqual({ frames: 1, bars: 1 });
+    await expect.poll(shown).toEqual({ frames: 1, labels: 1 });
 
-    // On another page the heading is gone, and so are its frame and bar.
+    // On another page the heading is gone, and so are its frame and label.
     await go("/reports", "h1");
     await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Reports");
-    await expect.poll(shown).toEqual({ frames: 0, bars: 0 });
+    await expect.poll(shown).toEqual({ frames: 0, labels: 0 });
 
     // Back: count the animation frames from the heading's return to its frame's. The count is read at the
     // start of each frame, before the layer places; 1 means the frame was drawn before the heading's first paint.
@@ -137,7 +137,7 @@ describe.skipIf(!chrome)("frames and the selection come back (real Chrome)", () 
     );
     expect(frames).toBeGreaterThanOrEqual(0);
     expect(frames).toBeLessThanOrEqual(1);
-    await expect.poll(shown).toEqual({ frames: 1, bars: 1 });
+    await expect.poll(shown).toEqual({ frames: 1, labels: 1 });
     await skipAll();
   });
 
@@ -252,7 +252,7 @@ describe.skipIf(!chrome)("frames and the selection come back (real Chrome)", () 
     await expect.poll(() => o("[data-quick]").count()).toBe(0);
   });
 
-  it("keeps the card and the bar while most of the card is on screen, after the element left it (B3)", async () => {
+  it("keeps the card and the label while most of the card is on screen, after the element left it (B3)", async () => {
     await start("/invoices", STAT);
     app.script({
       steps: [
@@ -287,33 +287,33 @@ describe.skipIf(!chrome)("frames and the selection come back (real Chrome)", () 
     const at = (y: number) =>
       page.evaluate(
         ([h, sel, top]) =>
-          new Promise<{ el: number; seen: number; card: boolean; bar: boolean }>((ok) => {
+          new Promise<{ el: number; seen: number; card: boolean; label: boolean }>((ok) => {
             scrollTo(0, top as number);
             requestAnimationFrame(() =>
               requestAnimationFrame(() => {
                 const root = document.querySelector(h as string)!.shadowRoot!;
                 const card = root.querySelector<HTMLElement>(".tcard")!;
-                const bar = root.querySelector<HTMLElement>(".framebar")!;
+                const label = root.querySelector<HTMLElement>(".flabel")!;
                 const c = card.getBoundingClientRect();
                 const seen = (Math.min(c.bottom, innerHeight) - Math.max(c.top, 0)) / c.height;
                 const el = document.querySelector(sel as string)!.getBoundingClientRect().bottom;
-                ok({ el, seen, card: !card.hidden, bar: !bar.hidden });
+                ok({ el, seen, card: !card.hidden, label: !label.hidden });
               }),
             );
           }),
         [HOST, number, y] as const,
       );
     const top0 = await at(0);
-    expect(top0.card && top0.bar).toBe(true);
+    expect(top0.card && top0.label).toBe(true);
     // Just past the point where the element left the screen: the card is mostly on screen, so it stays.
     const off = await at(top0.el + 5);
     expect(off.el).toBeLessThan(0);
     expect(off.seen).toBeGreaterThan(0.5);
-    expect(off).toMatchObject({ card: true, bar: true });
-    // Further: most of the card is off screen, so the card and the bar hide.
+    expect(off).toMatchObject({ card: true, label: true });
+    // Further: most of the card is off screen, so the card and the label hide.
     const gone = await at(top0.el + 400);
     expect(gone.seen).toBeLessThan(0.5);
-    expect(gone).toMatchObject({ card: false, bar: false });
+    expect(gone).toMatchObject({ card: false, label: false });
     await page.evaluate(() => scrollTo(0, 0));
     await skipAll();
   });

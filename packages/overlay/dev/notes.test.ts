@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
-// The card of a take's note: outside the frame, next to the bar.
-// It opens on its own for the shown take once the take is ready, switches
-// with the take, and closes with ✕, Escape or the note icon; the choice
-// holds for every bar and across reloads in the tab. It shows the title,
-// the why line, the points with **bold**, and the options. A moved option
-// goes to Onsite; the refine line sends an ask with the take as its base.
-// Agent text stays text, and the app's elements get no attribute.
+// The card of an ask's take: outside the frame, by its label. A click on
+// the label selects the ask and opens the card; Escape closes it, and the
+// choice holds across reloads in the tab. It shows the title, the why
+// line, the points with **bold**, and the options. A moved option goes to
+// Onsite; the refine line sends a message to the ask with the take as its
+// base. Agent text stays text, and the app's elements get no attribute.
 
 import type { NoteCard, OptionView, TakeView, ThreadState, WsEventName, WsEvents } from "@onsite/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -50,9 +49,15 @@ function mount(initial?: ThreadState, pace = 2) {
 }
 
 const $ = (sel: string) => o!.shadow.querySelector<HTMLElement>(sel);
-const $$ = (sel: string) => [...o!.shadow.querySelectorAll<HTMLElement>(sel)];
 const card = () => $(".tcard");
-const noteIcon = () => $(".framebar [data-frame-note]")!;
+const label = () => $("[data-flabel]")!;
+const tab = (no: number) => $(`.tcard [data-take-tab="${no}"]`)!;
+/** Clicks the ask's label: the ask is selected and its card opens. */
+async function openCard() {
+  await until(() => $("[data-flabel]") !== null);
+  label().click();
+  await until(() => card() !== null);
+}
 
 /** A finished run on the budget with two open takes, take 1 shown. Each take gets the note given, or none. */
 function done(notes: Array<{ card?: NoteCard; note?: string; options?: OptionView[] } | undefined>): ThreadState {
@@ -106,10 +111,13 @@ describe("the card of a take's note", () => {
   it("opens on its own for the shown take, with the title, the why line, the points and the options", async () => {
     const before = appAttributes();
     mount(withOptions());
-    await until(() => card() !== null);
+    await until(() => $("[data-flabel]") !== null);
+    // No ask is selected yet: only the label shows.
+    expect(card()).toBeNull();
+    await openCard();
     const c = card()!;
     expect(c.getAttribute("role")).toBe("dialog");
-    expect(c.getAttribute("aria-label")).toBe("Note on take 1");
+    expect(c.getAttribute("aria-label")).toBe("Make the budget: take 1");
     expect(c.querySelector("h3")?.textContent).toBe("A budget bar");
     expect(c.querySelector(".why")?.textContent).toBe(FAKE_CARDS[0]!.why);
     // The points, with **bold** as strong text.
@@ -130,13 +138,14 @@ describe("the card of a take's note", () => {
     expect([range.min, range.max, range.step, range.value]).toEqual(["4", "16", "2", "8"]);
     expect(c.querySelector('[data-op="height"] output')?.textContent).toBe("8 px");
     // The refine line, with no chips yet.
-    expect(c.querySelector<HTMLInputElement>("[data-card-refine]")?.placeholder).toBe("Refine take 1");
+    expect(c.querySelector<HTMLInputElement>("[data-card-refine]")?.placeholder).toBe("Refine take 1…");
     expect(c.querySelector<HTMLElement>("[data-card-chips]")?.hidden).toBe(true);
-    // The note icon on the bar is pressed while the card shows.
-    expect(noteIcon().getAttribute("aria-pressed")).toBe("true");
-    // Switching the take switches the card; the agent's text stays text.
-    $$(".framebar [data-take]")[1]!.click();
+    // The label says that its card shows.
+    expect(label().getAttribute("aria-expanded")).toBe("true");
+    // Switching the take switches the card's body; the card stays; the agent's text stays text.
+    tab(2).click();
     await until(() => card()?.getAttribute("data-take") === "r1-2");
+    expect(card()).toBe(c);
     expect(card()!.querySelector("h3")?.textContent).toBe(EVIL);
     expect(card()!.querySelector("img")).toBeNull();
     expect(card()!.querySelector(".opts")).toBeNull();
@@ -145,7 +154,7 @@ describe("the card of a take's note", () => {
 
   it("shows an older plain note as one paragraph, with the take's label as the title", async () => {
     mount(done([{ note: "A bar fills as the budget is used, so the amount left shows at a glance." }, undefined]));
-    await until(() => card() !== null);
+    await openCard();
     expect(card()!.querySelector("h3")?.textContent).toBe("a bar");
     expect(card()!.querySelector(".text")?.textContent).toBe(
       "A bar fills as the budget is used, so the amount left shows at a glance.",
@@ -153,51 +162,43 @@ describe("the card of a take's note", () => {
     expect(card()!.querySelector("ul")).toBeNull();
   });
 
-  it("shows no card for a take with no note; the note icon is off and the bar still works", async () => {
+  it("shows no note for a take with no note, and its controls still work", async () => {
     mount(done([{ card: FAKE_CARDS[0]! }, undefined]));
-    await until(() => card() !== null);
-    $$(".framebar [data-take]")[1]!.click();
-    await until(() => fake.state.shown === "r1-2" && card() === null);
-    expect(noteIcon().getAttribute("aria-disabled")).toBe("true");
-    expect($(".framebar")).not.toBeNull();
+    await openCard();
+    tab(2).click();
+    await until(() => fake.state.shown === "r1-2" && card()?.querySelector(".tnote") === null);
+    expect(card()!.querySelector("[data-card-keep]")?.getAttribute("aria-disabled")).toBeNull();
+    expect(card()!.querySelector("[data-card-keep]")?.getAttribute("aria-label")).toBe("Keep take 2");
   });
 
-  it("closes with ✕, Escape or the note icon, for every bar, and stays closed after a reload in the tab", async () => {
+  it("closes with Escape, stays closed after a reload in the tab, and opens again from its label", async () => {
     mount(withOptions());
-    await until(() => card() !== null);
-    card()!.querySelector<HTMLElement>("[data-card-close]")!.click();
+    await openCard();
+    card()!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }),
+    );
     await until(() => card() === null);
-    expect(noteIcon().getAttribute("aria-pressed")).toBe("false");
-    expect(noteIcon().getAttribute("aria-label")).toBe("Open the note");
-    expect(sessionStorage.getItem("onsite:cards")).toBe("closed");
-    // A switch of the take keeps it closed.
-    $$(".framebar [data-take]")[1]!.click();
-    await until(() => fake.state.shown === "r1-2");
-    expect(card()).toBeNull();
-    // A reload keeps it closed.
+    expect(label().getAttribute("aria-expanded")).toBe("false");
+    expect(sessionStorage.getItem("onsite:card")).toBe("closed");
+    // A reload keeps the ask selected and its card closed.
     const s = structuredClone(fake.state);
     o!.destroy();
     fake.close();
     mount(s);
-    await until(() => $(".framebar") !== null);
+    await until(() => $("[data-flabel]") !== null);
     expect(card()).toBeNull();
-    // The note icon opens it again, and Escape in the card closes it.
-    noteIcon().click();
-    await until(() => card() !== null);
-    expect(sessionStorage.getItem("onsite:cards")).toBeNull();
+    // The label opens it again, and Escape in the refine line closes it.
+    await openCard();
+    expect(sessionStorage.getItem("onsite:card")).toBeNull();
     card()!
       .querySelector("[data-card-refine]")!
       .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
-    await until(() => card() === null);
-    noteIcon().click();
-    await until(() => card() !== null);
-    noteIcon().click();
     await until(() => card() === null);
   });
 
   it("moves an option: the card shows the value in orange with a chip, and Onsite gets the move", async () => {
     mount(withOptions());
-    await until(() => card() !== null);
+    await openCard();
     const c = card()!;
     c.querySelector<HTMLElement>('[data-option="fill"][data-value="striped"]')!.click();
     await until(() => fake.moves.length === 1);
@@ -226,8 +227,8 @@ describe("the card of a take's note", () => {
 
   it("turns the options off while the page shows the original, and keeps the card", async () => {
     mount(withOptions());
-    await until(() => card() !== null);
-    $(".framebar [data-original]")!.click();
+    await openCard();
+    $(".tcard [data-original]")!.click();
     await until(() => fake.state.showing.length === 0 && card()?.classList.contains("off") === true);
     expect(card()!.getAttribute("data-take")).toBe("r1-1");
     expect([...card()!.querySelectorAll<HTMLElement>("[data-option]")].every((el) => el.hasAttribute("disabled"))).toBe(
@@ -240,7 +241,7 @@ describe("the card of a take's note", () => {
 
   it("sends a refine with the moved options and the words, with the take as its base", async () => {
     mount(withOptions());
-    await until(() => card() !== null);
+    await openCard();
     const c = card()!;
     const input = c.querySelector<HTMLInputElement>("[data-card-refine]")!;
     const send = c.querySelector<HTMLElement>("[data-card-send]")!;
@@ -252,15 +253,16 @@ describe("the card of a take's note", () => {
     input.value = "Make it calmer";
     send.click();
     await until(() => fake.asks.length === 1);
-    expect(fake.asks[0]).toEqual({ message: "Refine take 1. Make it calmer", count: 1, base: "r1-1" });
+    // It goes to the take's ask, with the take as its base: the next version of the take.
+    expect(fake.asks[0]).toEqual({ message: "Refine take 1. Make it calmer", count: 1, base: "r1-1", ask: "r1" });
     await until(() => input.value === "");
-    // The ask shows in the thread like any ask.
+    // The message shows in the ask's chat like any message.
     await until(() => o!.thread.entries.some((e) => e.who === "person" && e.text === "Refine take 1. Make it calmer"));
   });
 
   it("sends a refine with only the chips", async () => {
     mount(withOptions());
-    await until(() => card() !== null);
+    await openCard();
     card()!.querySelector<HTMLElement>('[data-value="striped"]')!.click();
     await until(() => o!.thread.takes[0]!.options?.[0]?.value === "striped");
     card()!.querySelector<HTMLElement>("[data-card-send]")!.click();
@@ -268,15 +270,17 @@ describe("the card of a take's note", () => {
     expect(fake.asks[0]?.message).toBe("Refine take 1. Bar fill: Striped.");
   });
 
-  it("opens on its own once a run's take is noted, during the run", async () => {
+  it("opens for a new ask at once, with the step, and shows the note once the take is noted", async () => {
     mount(undefined, 40);
     o!.togglePin(document.querySelector(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!);
     o!.textarea.value = "Make the budget easier to read";
     o!.textarea.dispatchEvent(new Event("input"));
     o!.setCount(2);
     await o!.send();
+    // The new ask is selected: its card shows from the ask on, with the step.
     await until(() => card() !== null, 5000);
-    // The run still works: the card shows beside the bar, which the run has from the ask on.
+    expect(card()!.querySelector<HTMLElement>(".tstep")?.hidden).toBe(false);
+    await until(() => card()!.querySelector("h3") !== null, 5000);
     expect(o!.thread.running).not.toEqual([]);
     expect(card()!.querySelector("h3")?.textContent).toBe(FAKE_CARDS[0]!.title);
     await until(() => o!.thread.running.length === 0, 5000);

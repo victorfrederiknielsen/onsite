@@ -89,16 +89,16 @@ describe("the take that a new ask builds on", () => {
 });
 
 describe("the composer's words for the base", () => {
-  const asks = ["r1", "r2", "r3"];
+  const asks = (run: string) => ({ r1: "Budget", r2: "Chart", r3: "Header" })[run] ?? "";
   const b = (id: string, n: number) => ({ take: take(id, []), asks: n });
 
   it("names the take as the panel does when one ask serves the selection", () => {
-    expect(baseWords(b("r1-2", 1), "Take 2 · ask 1", asks, false)).toBe("On Take 2 · ask 1");
+    expect(baseWords(b("r1-2", 1), "Take 2 · Budget", asks, false)).toBe("On Take 2 · Budget");
     expect(baseWords(b("r1-2", 0), "Take 2", asks, true)).toBe("it builds on Take 2");
   });
 
   it("names the ask, and says it is the newer one, when the selection spans asks", () => {
-    expect(baseWords(b("r3-2", 2), "Take 2", asks, false)).toBe("On Take 2 of ask 3, the newer ask");
-    expect(baseWords(b("r1-1", 2), "Take 1", asks, true)).toBe("it builds on Take 1 of ask 1");
+    expect(baseWords(b("r3-2", 2), "Take 2", asks, false)).toBe("On Take 2 of Header, the newer ask");
+    expect(baseWords(b("r1-1", 2), "Take 1", asks, true)).toBe("it builds on Take 1 of Budget");
   });
 });
