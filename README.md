@@ -65,11 +65,11 @@ npm i -D @useonsite/vite
 2. Type what you want, such as "make the budget easier to read at a glance".
 3. Press <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd>, or choose the arrow. For two or three different options, choose the takes button (the stack with ×1) first: each click steps 1, 2, 3.
 
-Each message from the quick chat starts a new **ask**. An ask is one change that you work on: its first message, the agent's takes, and every message that you send to it later. Onsite names each ask with a short title, such as "Budget": the name of the element you selected, else the nearest heading, else its component. The title shows on the ask's label, its card and its chat.
+Each message from the quick chat starts a new **ask**. An ask is one change that you work on: its first message, the agent's takes, and every message that you send to it later. Onsite names each ask with a short title, such as "Budget": the name of the element you selected, else the nearest heading, else its component. The title shows on the ask's label and its chat.
 
-The chat is one round box. Its buttons show only an icon: takes, **Pin as comment**, **Stop** while a run works, and **Send** (the arrow) or **Queue**. Point at a button, or move to it with <kbd>Tab</kbd>, to see its name, its keys, and what it acts on, such as the take your ask builds on.
+The quick chat is one round box. Its buttons show only an icon: takes, **Pin as comment**, **Stop** while a run works, and **Send** (the arrow) or **Queue**. Point at a button, or move to it with <kbd>Tab</kbd>, to see its name, its keys, and what it acts on, such as the take your ask builds on. The panel's composer has more room: the chips in a row above your text, and a row of buttons under it, where **Takes ×1** and **Comment** show a short label next to their icon.
 
-The quick chat sits just under the element, or above it when there is no room below. It keeps off the labels of your asks and the card of the selected ask: the card stays where it is, and the quick chat finds another side. It keeps the side it opened on while you type and scroll. With two or more elements, or a comment you added to the ask, their chips ride on a tab that joins the element's outline. Choose × on a chip to leave it out.
+The quick chat sits just under the element, or above it when there is no room below. It keeps off the labels of your asks. It keeps the side it opened on while you type and scroll. With two or more elements, or a comment you added to the ask, their chips ride on a tab that joins the element's outline. Choose × on a chip to leave it out.
 
 When you <kbd>⌥</kbd>-click an element inside the frame of an ask that has takes, the quick chat still starts a new ask, but it shows a small link, such as **Refine Budget instead**. Choose it to send your message to that ask: it refines the take that the ask shows. **New ask instead** switches back.
 
@@ -111,7 +111,7 @@ While a run works, the four corners of the Onsite logo move round its square. Ch
 
 When the run ends, the corners finish their move and stop in place.
 
-The run's **step** says what the agent does now. It shows in the list of asks, in the ask's chat, on the card and on the take's tab, and the label reads it to a screen reader:
+The run's **step** says what the agent does now. It shows in the list of asks, in the ask's chat under the take being written, and on the take's tab, and the label reads it to a screen reader:
 
 - A step the agent finished, such as "Reading ProjectCard.tsx".
 - "Writing ActionBar.tsx · 12 kB" or "Editing ActionBar.tsx · 3 kB" while Claude writes a file. A large file can take minutes, and the size grows while Claude writes. Before Claude names the file, the step says "Writing a file · 2 kB". With more than one take, it names the take: "Writing take 2 · ActionBar.tsx · 12 kB".
@@ -147,44 +147,46 @@ Ask while every run works, and the new ask waits in a queue: the Send button tur
 - You can keep or skip a ready take of a run that works: a keep stops that run first, and the next ask in the queue starts after the keep.
 - **Stop** ends the newest run that works. The other runs go on, and the next ask in the queue starts.
 
-### The label and the card of an ask
+### The label of an ask, and its takes in the chat
 
-Each ask with a run or a take has a frame on the element you selected, and a small **label** at the frame's top-left corner, outside it. The label is the ask's title, such as "Budget", in an orange pill. Nothing else floats over the page.
+Each ask with a run or a take has a frame on the element you selected, and a small **label** at the frame's top-left corner, outside it. The label is the ask's title, such as "Budget", in an orange pill. When the ask shows a take, the label says which one after the title, such as "Budget 1 · v2": the take's number when the ask has two takes or more, and its version when the take has two versions or more. Nothing else floats over the page.
 
 - While a run of the ask works, the label is a white pill with a small spinner.
 - While the ask waits in the queue, the label is a white pill with a dashed border.
-- A white dot on the label says that the ask has news you have not seen, such as a run that ended or a take that became ready. Opening the ask's card or its chat clears it.
-- Click the label, or the frame's edge, to select the ask and open its **card**. One card shows at a time: the selected ask's.
+- A white dot on the label says that the ask has news you have not seen, such as a run that ended or a take that became ready. Opening the ask's chat clears it.
+- Click the label, or the frame's edge, to open the ask's chat. The panel opens if it is closed.
 
-Until the ask has a ready take, the card shows what goes on. Its header holds the ask's title, the time that the run has taken, such as "0:42", and **■ Stop**, which stops the run. Its body holds your message, the agent's step, and the takes that the agent plans, each with its state: it waits its turn, it is being written, or it is ready. An ask that waits in the queue shows its place, such as "Queued · next", and **Cancel**.
+The ask's chat is the one place for its takes. While a run of the ask works, the chat's header shows the time that the run has taken, such as "0:42", next to the ask's title. **■ Stop** is in the composer. While the ask waits in the queue, the header shows its place, such as "Queued · next", and **Cancel**.
 
-The card is the one place for a take's controls. Once a take is ready, its header holds, from left to right:
+**The take bar.** Once a take of the ask is ready, one row under the chat's header holds the take's controls, from left to right:
 
-- **Original** (a dot on a line): your code on disk, for this ask only. It turns orange while the ask shows the original. Press it again to go back to the take you chose. It works once a take is ready.
-- **The takes** as tabs, 1, 2, 3, when the ask has more than one. The tab of the take that shows is white. A faded tab waits its turn; an orange tab with a small spinner on its corner is being written; a struck tab was skipped, or the run stopped before it. Point at a tab to read the take's name, or the agent's step while it is written.
-- **The version**, such as "v3" with a small arrow, when the take has two or more versions. It opens a list of the take's versions, newest first: each with its number, its title, and the message that made it, or "The first take". A check marks the one the card stands for. Pick one to show it.
-- **■ Stop**, while a run of the ask works, such as one that writes take 2. The takes keep what the agent wrote.
+- **Original** (a dot on a line): your code on disk, for this ask only. It turns orange while the ask shows the original. Press it again to go back to the take you chose.
+- **The takes** as tabs, 1, 2, 3, when the ask has more than one. The tab of the take that shows is raised. A faded tab waits its turn; an orange tab with a small spinner on its corner is being written; a struck tab was skipped, or the run stopped before it. Point at a tab to read the take's name, or the agent's step while it is written.
+- **The version**, such as "v3" with a small arrow, at the right, when the take has two or more versions. It opens a list of the take's versions under the bar, newest first: each with its number, its title, and the message that made it, or "The first take". A check marks the one the bar stands for. Pick one to show it.
 - **✕ Skip** and **✓ Keep**, after a thin divider. They act on the take that the ask shows, once it is ready. Until then, they are dim. While the agent works, ✓ keeps that take and stops the rest of the run; ✕ skips only that take, and the run goes on. A skip drops every version of the take. The agent cannot write into a take that you skipped.
 
-Under the header, the card shows the agent's step while a run of the ask works, such as "Reading ProjectCard.tsx" or "Writing ProjectCard.tsx · 12 kB" (see [While the agent works](#while-the-agent-works)), and then the take's note:
+**Take messages.** Each take that a run makes is a message in the run's turn of the chat, where the reply is: a bordered card with the take's number, its title and its description. A take with two versions or more says which version it is, such as "v2".
 
-- **The title** of the idea. Click it to fold the description and the points away, or back. The tab remembers the fold.
-- A muted line on why it helps, and two to four points on what changed. Components show by their short names, such as `ProjectCard`.
-- **Options.** When your ask has a feel to tune, such as motion, speed, size, spacing or strength, the agent adds up to four options. A choice shows as small buttons, a range as a slider with its value. Move one, and Onsite writes that value into the take's own file: the page updates by hot reload, with no agent call. A moved option shows its value in orange. Most takes have no options. While the ask shows the original, the options are off.
-- **Refine** from the line at the bottom, such as "Refine take 2…". It shows a chip for each option you moved. Type what else to change, or only send the chips: the message reads "Refine take 2. Speed: 320 ms." and then your words. It goes to the same ask and makes the next version of the take. It shows in the ask's chat, and waits in the queue while every run works.
+- The take that the page shows says **Showing**, in orange, with an orange edge. It is open: a muted line on why it helps, and two to four points on what changed.
+- Another take has **Show**, which shows it on the page. It is folded to its title and one line; click the title to open its note, or fold it again.
+- **Options.** When your ask has a feel to tune, such as motion, speed, size, spacing or strength, the agent adds up to four options to the take. They show in the message of the take that the page shows: a choice as small buttons, a range as a slider with its value. Move one, and Onsite writes that value into the take's own file: the page updates by hot reload, with no agent call. A moved option shows its value in orange. Most takes have no options.
+- While a run works, its planned takes show as messages at once: **Being written**, with what the agent does now under it, such as "Writing ProjectCard.tsx · 12 kB", or **Waits its turn**. When a take is ready, its message fills in where it is.
+- A message to the ask that refines a take shows a chip over it, such as "Refine · Take 1". Its reply holds the new version's take message.
 
-Press <kbd>Esc</kbd> in the card to close it. The label opens it again.
+The run's steps fold into one line, such as "Read CLAUDE.md and 4 more"; click it to see every step. A look at the page stays in view with its pictures. After the run, its whole activity folds into one line, such as "Looked at the page, read 5 files, wrote 2 takes".
+
+**Refine.** While the ask shows a ready take, the chat's composer shows a chip such as "Refine · Take 1 v2", and a chip for each option you moved. Your message makes the next version of that take: with moved options, it reads "Refine take 2. Speed: 320 ms." and then your words. Choose × on the refine chip to ask for new takes instead: the ask shows the original, and your message makes new takes. The chip comes back when another take shows.
 
 The agent writes the takes of an ask one after the other. You do not have to wait for the last one. A take is **ready** when the agent leaves its note; when the run ends, every take with a change is ready. A run's first take shows on the page from its first change. Later takes never take over the page: you switch when you want.
 
-The card sits right of the frame and its label, else left of them, below them or above them. It keeps clear of the labels, the frames of your other asks, the chat and the Onsite button. The quick chat does not move it. When only a narrow strip is left beside the frame, such as over a sidebar, the card narrows into it. It stays where it is while that place has room, so a take or an option that changes the element's width, Original, or the chat that opens does not move it. When the element grows into the card, the card moves out beside it, at the same height. When nothing has room, it sits where it covers the least, off the chat and the labels, and never over its own frame while another place exists. A tall card scrolls inside.
+With the chat closed, you cannot switch takes or keep one from the page: click the label to open the chat first.
 
 ### Compare, keep or skip
 
 - **Each ask shows one of its takes**, at the same time as your other asks. Ask about a card and then about a chart, and the page shows both changes.
-- **Switch** between the takes of an ask with its card's tabs. Each ask numbers its takes 1, 2, 3; a later message that asks for new takes numbers them after the ask's last take. Your other asks keep what they show. Your page keeps its state, such as text in a form.
-- **Versions.** A message to an ask that shows a take refines that take: the agent makes its next version, such as take 2 v3, and the ask shows it. The card's version list, or <kbd>↑</kbd> and <kbd>↓</kbd>, go back to an earlier version.
-- When two asks change the same file, the page shows the newer ask's version of that file. The older ask's card shows a small layers icon; point at it to read which ask holds the file, such as "Chart holds styles.css".
+- **Switch** between the takes of an ask with the tabs of its take bar, or with **Show** in a take message. Each ask numbers its takes 1, 2, 3; a later message that asks for new takes numbers them after the ask's last take. Your other asks keep what they show. Your page keeps its state, such as text in a form.
+- **Versions.** A message to an ask that shows a take refines that take: the agent makes its next version, such as take 2 v3, and the ask shows it. The take bar's version list, or <kbd>↑</kbd> and <kbd>↓</kbd>, go back to an earlier version.
+- When two asks change the same file, the page shows the newer ask's version of that file. The older ask's take bar shows a small layers icon; point at it to read which ask holds the file, such as "Chart holds styles.css".
 - **Show the original everywhere** in the Onsite menu shows your code on disk for every ask at once. Press it again, now named **Show the takes again**, to bring back the take that each ask showed.
 - **Hold ⌥** to see every element that a take changed. Click a label to switch versions right there. **Original** in that menu shows the original for every ask that changed those elements.
 - **Keep** writes the take to your files. **Skip** drops it. **Undo** puts back your last keep or skip. A keep ends its own ask: the ask's other takes and versions are set aside. Your other asks keep their takes. A take of another ask that changes a kept file was made on the old code, so its ask shows the original.
@@ -208,7 +210,7 @@ The agent gets the page as text: an outline, the visible text, and the HTML and 
 
 - **When it looks.** Once when a run starts, and again each time the agent asks for a look, such as after a take is ready. A look is one tool call of the run. It never switches which take shows: the agent is told which take the page shows.
 - **It waits for the page.** Before it draws, a look waits until your app's page stops changing for 400 ms, or 3 seconds at most. So a page that just reloaded shows its content, not its loading skeleton.
-- **What a look holds.** The window as you see it, at your window size, with Onsite's own panel, labels and cards left out. The elements you selected are outlined in orange and numbered on the picture, never on the page. A close-up at 2× of each selected element follows, up to three. The pictures are JPEG, at most 1600 px wide.
+- **What a look holds.** The window as you see it, at your window size, with Onsite's own panel and labels left out. The elements you selected are outlined in orange and numbered on the picture, never on the page. A close-up at 2× of each selected element follows, up to three. The pictures are JPEG, at most 1600 px wide.
 - **Where the pictures come from.** Your own tab draws them, so they show your login, your data and the page's state. A hidden tab does not draw. When no tab answers in 15 seconds, the agent is told so, and the run goes on without a picture.
 - **Where they are saved.** In `.onsite/looks/`, never in your source folders. The thread shows each look as small thumbnails among the run's steps. Click one to see it full size; <kbd>←</kbd> and <kbd>→</kbd> move between the pictures of that look, and <kbd>Esc</kbd> closes it.
 - **The "not drawn" limit.** Onsite draws the page from its DOM in the browser. An image, video or frame from another origin, and a canvas that the page cannot read, cannot be drawn that way. They show as grey boxes marked "not drawn", and the agent is told not to judge them by the picture.
@@ -239,7 +241,7 @@ To open it, choose **Side by side** in the Onsite menu. Onsite opens its own pag
 - **The zoom.** When the frame is larger than the space, Onsite scales it down and shows the zoom, such as 75%. The app still gets its full size: its layout and media queries see the width you chose.
 - **The size stays.** Onsite keeps the last preset or custom size in `.onsite/prefs.json`.
 
-Everything works as on the normal page. <kbd>⌥</kbd>-click in the frame adds elements to the chat, and the frames, labels and cards draw on the app. In an ask's chat, the chat's header holds the take's controls: **‹ Asks** back to the list, the ask's title, Original, the take tabs when the ask has two takes or more, the version and its list when the take has two versions or more, **Stop** while the run works, **Skip** and **Keep**. Until the ask has a ready take, the header holds the run's time and **Stop** in their place. The card on the app then shows no header: only the take's note, its options and the refine line, or, before a take is ready, your message, the step and the planned takes. The keys work with the focus in the frame or in the chat. When the agent looks at the page, it gets the frame at the size you chose.
+Everything works as on the normal page. <kbd>⌥</kbd>-click in the frame adds elements to the chat, and the frames and labels draw on the app. In an ask's chat, the chat's header holds **‹ Asks** back to the list, the ask's title, and the run's time while a run works. The same take bar as on the normal page sits under it, with the take messages in the chat. The keys work with the focus in the frame or in the chat. When the agent looks at the page, it gets the frame at the size you chose.
 
 To leave, choose **Back to the page** at the top right, or in the Onsite menu. It opens the frame's page as the normal page.
 
@@ -280,15 +282,15 @@ The base is saved for your project in `.onsite/prefs.json` and applies to every 
 | Hold <kbd>⌥</kbd> | Show what the takes changed |
 | <kbd>⇧</kbd> + arrow key | Move Onsite to the next corner or middle (Onsite button, or a part of the panel's header, focused) |
 | Right-click the Onsite button, or **⋯** | Open the menu: Changes, Export, Show the original everywhere, Skills, Presets, Settings, Hide icon |
-| <kbd>←</kbd> / <kbd>→</kbd> in a take's card | Switch between the ready takes |
-| <kbd>↑</kbd> / <kbd>↓</kbd> in a take's card | Show the take's newer or older version |
-| <kbd>O</kbd> in a take's card | Show the original, or go back to the chosen take |
+| <kbd>←</kbd> / <kbd>→</kbd> in the take bar | Switch between the ready takes |
+| <kbd>↑</kbd> / <kbd>↓</kbd> in the take bar | Show the take's newer or older version |
+| <kbd>O</kbd> in the take bar | Show the original, or go back to the chosen take |
 | <kbd>⌥</kbd> + <kbd>O</kbd> | Show the original for the selected ask, or go back to its take. Works anywhere on the page and in Onsite's chat, but not in your app's own text fields, where it types as usual |
-| <kbd>Enter</kbd> in a take's card | Keep the shown take, once it is ready |
+| <kbd>Enter</kbd> in the take bar | Keep the shown take, once it is ready |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Send, or Queue while a run works |
 | <kbd>⌥</kbd> + <kbd>Enter</kbd> | Pin the chat's text as a comment on the selected element |
 | <kbd>Tab</kbd> in the panel | Move to the panel's icons and the chat's buttons; each one shows its name and keys |
-| <kbd>Esc</kbd> | Leave a mode, close the quick chat or a take's card, go back from Changes or Export, or close the panel |
+| <kbd>Esc</kbd> | Leave a mode, close the quick chat or the list of versions, go back from Changes or Export, or close the panel |
 
 ## API
 
@@ -393,7 +395,7 @@ Your code and page content go to Claude through your own account when you ask fo
 - A message in an ask that shows a take refines it, and makes the next version of that take, such as Take 2 v3. A skip drops every version of the take. A keep keeps the version you chose and sets aside the ask's other takes and versions. The export names the version.
 - A row of the list of asks opens the page that the ask was made on only when this browser sent the ask. For an ask from another browser, go to its page yourself.
 - The side-by-side page shows your app in a frame of its own origin. An app that refuses a frame in dev, such as with `X-Frame-Options: DENY` or a `frame-ancestors 'none'` policy, does not show there. In the side-by-side page, <kbd>⌥</kbd>-click adds elements to the chat column: the quick chat does not open.
-- Outlines, labels, cards and the quick chat move with the page as you scroll the window. In a scroll area inside the page, such as a list or a wide table, they stay inside the area and follow its scroll one frame later. The same goes for an app that scrolls in an element and not in the window.
+- Outlines, labels and the quick chat move with the page as you scroll the window. In a scroll area inside the page, such as a list or a wide table, they stay inside the area and follow its scroll one frame later. The same goes for an app that scrolls in an element and not in the window.
 
 ## Troubleshooting
 
