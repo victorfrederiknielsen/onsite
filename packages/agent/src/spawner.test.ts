@@ -37,6 +37,25 @@ describe("the helper that starts Claude Code", () => {
     expect(p.exitCode).toBe(3);
   });
 
+  it("passes input that fills the IPC channel, and loses none of it", async () => {
+    const p = spawner.spawn(
+      node(
+        `let n=0;process.stdin.on("data",d=>n+=d.length);process.stdin.on("end",()=>process.stdout.write(String(n)))`,
+      ),
+    );
+    const done = finish(p);
+    let failed: Error | undefined;
+    p.stdin.on("error", (e) => {
+      failed = e;
+    });
+    const big = "x".repeat(1024 * 1024);
+    for (let i = 0; i < 5; i++) p.stdin.write(big);
+    p.stdin.end("!");
+    const r = await done;
+    expect(failed).toBeUndefined();
+    expect(r.out).toBe(String(5 * 1024 * 1024 + 1));
+  });
+
   it("stops a process on kill", async () => {
     const p = spawner.spawn(node("setInterval(() => {}, 1000)"));
     const done = finish(p);

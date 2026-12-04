@@ -63,6 +63,12 @@ type FromHelper =
   | { t: "exit"; id: number; code: number | null; signal: NodeJS.Signals | null }
   | { t: "error"; id: number; code?: string; message: string };
 
+/**
+ * Sends a message to the helper. It returns false when the helper is gone.
+ * `done` runs once the message is sent, with an error when it cannot be.
+ */
+type Send = (m: object, done?: (e: Error | null) => void) => boolean;
+
 /** The most stderr that a process keeps, for the error of a failed run. */
 const STDERR_TAIL = 4000;
 
@@ -77,16 +83,18 @@ class HelperProcess extends EventEmitter implements SpawnedProcess {
   signalCode: NodeJS.Signals | null = null;
   private done = false;
   private readonly id: number;
-  private readonly send: (m: object) => boolean;
+  private readonly send: Send;
 
-  constructor(id: number, send: (m: object) => boolean) {
+  constructor(id: number, send: Send) {
     super();
     this.id = id;
     this.send = send;
     this.stdin = new Writable({
+      // The write ends when the message is sent, not when it is queued. A big
+      // message, such as a prompt with the page's screenshots, fills the IPC
+      // channel: the next writes then wait, and nothing is lost.
       write: (chunk: Buffer, _enc, cb) => {
-        if (!this.send({ t: "in", id, d: chunk })) cb(new Error("The Onsite helper process is gone."));
-        else cb();
+        this.send({ t: "in", id, d: chunk }, (e) => cb(e ? new Error("The Onsite helper process is gone.") : null));
       },
       final: (cb) => {
         this.send({ t: "end", id });
@@ -169,12 +177,19 @@ export function startSpawner(): Spawner | null {
   helper.unref();
   (helper.channel as { unref?: () => void } | undefined)?.unref?.();
 
-  const send = (m: object) => {
-    if (!alive || !helper.connected) return false;
-    try {
-      return helper.send(m);
-    } catch {
+  // helper.send returns false also when its queue is long, and it still sends
+  // the message then. Only a helper that is gone makes a send fail.
+  const send: Send = (m, done) => {
+    const gone = () => {
+      done?.(new Error("The Onsite helper process is gone."));
       return false;
+    };
+    if (!alive || !helper.connected) return gone();
+    try {
+      helper.send(m, (e) => done?.(e ?? null));
+      return true;
+    } catch {
+      return gone();
     }
   };
 
