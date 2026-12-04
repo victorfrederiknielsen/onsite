@@ -156,11 +156,14 @@ Each ask with a run or a take has a frame on the element you selected, and a sma
 - A white dot on the label says that the ask has news you have not seen, such as a run that ended or a take that became ready. Opening the ask's card or its chat clears it.
 - Click the label, or the frame's edge, to select the ask and open its **card**. One card shows at a time: the selected ask's.
 
-The card is the one place for a take's controls. Its header holds, from left to right:
+Until the ask has a ready take, the card shows what goes on. Its header holds the ask's title, the time that the run has taken, such as "0:42", and **■ Stop**, which stops the run. Its body holds your message, the agent's step, and the takes that the agent plans, each with its state: it waits its turn, it is being written, or it is ready. An ask that waits in the queue shows its place, such as "Queued · next", and **Cancel**.
+
+The card is the one place for a take's controls. Once a take is ready, its header holds, from left to right:
 
 - **Original** (a dot on a line): your code on disk, for this ask only. It turns orange while the ask shows the original. Press it again to go back to the take you chose. It works once a take is ready.
 - **The takes** as tabs, 1, 2, 3, when the ask has more than one. The tab of the take that shows is white. A faded tab waits its turn; an orange tab with a small spinner on its corner is being written; a struck tab was skipped, or the run stopped before it. Point at a tab to read the take's name, or the agent's step while it is written.
 - **The version**, such as "v3" with a small arrow, when the take has two or more versions. It opens a list of the take's versions, newest first: each with its number, its title, and the message that made it, or "The first take". A check marks the one the card stands for. Pick one to show it.
+- **■ Stop**, while a run of the ask works, such as one that writes take 2. The takes keep what the agent wrote.
 - **✕ Skip** and **✓ Keep**, after a thin divider. They act on the take that the ask shows, once it is ready. Until then, they are dim. While the agent works, ✓ keeps that take and stops the rest of the run; ✕ skips only that take, and the run goes on. A skip drops every version of the take. The agent cannot write into a take that you skipped.
 
 Under the header, the card shows the agent's step while a run of the ask works, such as "Reading ProjectCard.tsx" or "Writing ProjectCard.tsx · 12 kB" (see [While the agent works](#while-the-agent-works)), and then the take's note:
@@ -236,7 +239,7 @@ To open it, choose **Side by side** in the Onsite menu. Onsite opens its own pag
 - **The zoom.** When the frame is larger than the space, Onsite scales it down and shows the zoom, such as 75%. The app still gets its full size: its layout and media queries see the width you chose.
 - **The size stays.** Onsite keeps the last preset or custom size in `.onsite/prefs.json`.
 
-Everything works as on the normal page. <kbd>⌥</kbd>-click in the frame adds elements to the chat, and the frames, labels and cards draw on the app. In an ask's chat, the chat's header holds the take's controls: **‹ Asks** back to the list, the ask's title, Original, the take tabs when the ask has two takes or more, the version and its list when the take has two versions or more, **Skip** and **Keep**. The card on the app then shows only the take's note, its options and the refine line. The keys work with the focus in the frame or in the chat. When the agent looks at the page, it gets the frame at the size you chose.
+Everything works as on the normal page. <kbd>⌥</kbd>-click in the frame adds elements to the chat, and the frames, labels and cards draw on the app. In an ask's chat, the chat's header holds the take's controls: **‹ Asks** back to the list, the ask's title, Original, the take tabs when the ask has two takes or more, the version and its list when the take has two versions or more, **Stop** while the run works, **Skip** and **Keep**. Until the ask has a ready take, the header holds the run's time and **Stop** in their place. The card on the app then shows no header: only the take's note, its options and the refine line, or, before a take is ready, your message, the step and the planned takes. The keys work with the focus in the frame or in the chat. When the agent looks at the page, it gets the frame at the size you chose.
 
 To leave, choose **Back to the page** at the top right, or in the Onsite menu. It opens the frame's page as the normal page.
 
