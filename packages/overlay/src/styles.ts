@@ -335,6 +335,28 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .step > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step.write { color: var(--os-ink); }
 .step svg { flex: 0 0 auto; }
+/* A look at the page: its line, then a row of small thumbnails under it (lightbox.ts opens one) */
+.step.look { flex-wrap: wrap; row-gap: 6px; }
+.step.look > span { flex: 1 1 0; }
+.shots { flex: 1 0 100%; display: flex; gap: 6px; padding-left: 22px; overflow-x: auto; }
+.shot { flex: 0 0 auto; display: block; padding: 0; border: 1px solid var(--os-line); border-radius: 6px; background: var(--os-soft);
+  overflow: hidden; cursor: zoom-in; }
+.shot img { display: block; height: 44px; width: auto; max-width: 120px; object-fit: cover; }
+.shot:hover { border-color: var(--os-muted); }
+.shot:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
+/* The full view of a look's picture, over the page */
+.lightbox { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 24px;
+  background: rgba(10,10,12,.72); pointer-events: auto; animation: os-in ${MOTION.step}ms ${EASE}; }
+.lightbox figure { display: flex; flex-direction: column; gap: 8px; max-width: 100%; max-height: 100%; margin: 0; }
+.lightbox img { display: block; max-width: min(1600px, calc(100vw - 48px)); max-height: calc(100vh - 96px); width: auto; height: auto;
+  object-fit: contain; border-radius: 6px; background: var(--os-surface); box-shadow: var(--os-shadow); }
+.lightbox figcaption { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 8px; background: var(--os-panel);
+  color: var(--os-ink); font-size: 12.5px; border: 1px solid var(--os-line); }
+.lightbox .grow { flex: 1 1 auto; }
+.lbstep { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0;
+  border-radius: 6px; background: transparent; color: var(--os-ink); cursor: pointer; }
+.lbstep:hover { background: var(--os-hover); }
+.lbstep:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
 .reply { margin: 0; font-size: 13.5px; line-height: 21px; color: var(--os-ink); overflow-wrap: anywhere; }
 .reply p { margin: 0 0 8px; white-space: pre-wrap; }
 .reply p:last-child { margin-bottom: 0; }
@@ -782,6 +804,8 @@ export const reducedCss = `
   .ftag.pulse { animation: none; }
   /* The card of a take's note */
   .tcard { animation: none; }
+  /* The full view of a look's picture */
+  .lightbox { animation: none; }
   /* The hover box while the page scrolls */
   .page.scrolling .hover.glide { transition: none; }
   /* The toast's pill fades in and out at its width (pill.ts). The dock keeps no transition while it shows. */

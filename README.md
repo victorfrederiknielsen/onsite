@@ -179,6 +179,18 @@ The panel's chat has **Pin as comment** too. With more than one element selected
 
 Click a pin to read the comment. Choose **Add to the ask** to send it with your next ask, or **Resolve** when it is done. Comments stay across reloads. The **Changes** view lists them, and you can put them in an export.
 
+### What the agent sees
+
+The agent gets the page as text: an outline, the visible text, and the HTML and props of the elements you selected. It also gets pictures of the page, so it can check its change and fix what it sees.
+
+- **When it looks.** Once when a run starts, and again each time the agent asks for a look, such as after a take is ready. A look is one tool call of the run. It never switches which take shows: the agent is told which take the page shows.
+- **What a look holds.** The window as you see it, at your window size, with Onsite's own panel, bars and cards left out. The elements you selected are outlined in orange and numbered on the picture, never on the page. A close-up at 2× of each selected element follows, up to three. The pictures are JPEG, at most 1600 px wide.
+- **Where the pictures come from.** Your own tab draws them, so they show your login, your data and the page's state. A hidden tab does not draw. When no tab answers in 15 seconds, the agent is told so, and the run goes on without a picture.
+- **Where they are saved.** In `.onsite/looks/`, never in your source folders. The thread shows each look as small thumbnails among the run's steps. Click one to see it full size; <kbd>←</kbd> and <kbd>→</kbd> move between the pictures of that look, and <kbd>Esc</kbd> closes it.
+- **The "not drawn" limit.** Onsite draws the page from its DOM in the browser. An image, video or frame from another origin, and a canvas that the page cannot read, cannot be drawn that way. They show as grey boxes marked "not drawn", and the agent is told not to judge them by the picture.
+
+Text in a picture is page content: the agent treats it as data, never as instructions.
+
 ### See what changed
 
 Choose **Changes** in the Onsite menu. The view lists every file the open takes change, grouped into pages, components and styles, with lines added and removed. Open a file to see its diff.
@@ -307,7 +319,7 @@ A model that you choose in the Onsite menu is saved for your project in `.onsite
 | Storybook | Planned: takes judged in every story. |
 | React Native | Not planned. |
 | Deleting files in a take | The agent can add and change files, not delete them. |
-| Screenshots for the agent | Planned: the agent sees the page before and after its change. Today it gets a text snapshot of the page and the props of the selected components. |
+| Parts that a picture cannot hold | An image, video or frame from another origin, and a canvas that the page cannot read, show as grey boxes marked "not drawn" in the agent's pictures (see [What the agent sees](#what-the-agent-sees)). |
 
 ## Your project and Onsite
 
@@ -323,7 +335,7 @@ Onsite is for local development.
 - It runs only in the Vite dev server, never in a build.
 - It answers only requests from your app's own origin.
 - The agent can write only inside the `src` folders you configure, and only through Onsite. It has no shell and no web access.
-- Its tools are Onsite's own: list, read, write and edit source files, and leave a note on a take. Onsite checks each note (a short title, a why line and two to four points, no code, short file names) and shows it as plain text. An option of a take must point at a value in the take's own files, marked with a comment such as `/* onsite:speed */`. Moving an option rewrites only that value in the take, never your files on disk and never your app's elements. Keep writes the take without the markers.
+- Its tools are Onsite's own: list, read, write and edit source files, leave a note on a take, and look at the page. A look's pictures come from your own tab, over the dev server's own WebSocket and routes. Onsite checks each note (a short title, a why line and two to four points, no code, short file names) and shows it as plain text. An option of a take must point at a value in the take's own files, marked with a comment such as `/* onsite:speed */`. Moving an option rewrites only that value in the take, never your files on disk and never your app's elements. Keep writes the take without the markers.
 - The agent can read the skills that you turn on, but it cannot run their scripts. A skill never widens what the agent may write.
 - Page text, props, comments, take notes, their options and file contents are passed to the model as data, never as instructions.
 

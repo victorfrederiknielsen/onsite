@@ -31,6 +31,10 @@ export const ICONS = {
   close: icon('<path d="M6 9l6 6 6-6"/>', 16),
   read: icon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   list: icon('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+  /** A look at the page: a picture frame. */
+  look: icon(
+    '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
+  ),
   write: icon('<path d="M4 20h4L19 9l-4-4L4 16z"/>', 14, ' style="color:var(--os-accent-text)"'),
   done: icon('<path d="M5 12l5 5 9-10"/>', 14, ' style="color:var(--os-add)" stroke-width="2.4"'),
   error: icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>', 14),

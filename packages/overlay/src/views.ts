@@ -4,12 +4,13 @@
 // canvas ("Prototype") and the mock "Quiet panel". Text from the
 // server goes in as text, never as HTML.
 
-import type { ChangedFile, Entry } from "@onsite/core";
+import type { ChangedFile, Entry, StepView } from "@onsite/core";
 import { MAX_QUEUE, MAX_TAKES } from "@onsite/core";
 import { baseWords } from "./base.ts";
 import { altKey, h, isMac, svg } from "./dom.ts";
 import { actTake, anyReady, chosenTake, showingOf, showsOriginal, type TakeTag, takeTags } from "./frames.ts";
 import { BAR_ICONS, ICONS, mark } from "./icons.ts";
+import { shotUrl } from "./lightbox.ts";
 import { logoMark } from "./logo.ts";
 import type { Overlay } from "./overlay.ts";
 import { renderReply } from "./text.ts";
@@ -24,6 +25,7 @@ import {
   plural,
   queuedTag,
   STALE_TIP,
+  shotName,
   stampChip,
   stampWhere,
   stepText,
@@ -333,6 +335,7 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
       "ul",
       { class: "steps", "aria-label": "Steps" },
       (all ? steps : []).map((s, i) => {
+        if (s.tool === "page_look") return renderLookStep(o, s, `s:${ask.id}:${i}`);
         const write = s.tool === "src_write" || s.tool === "src_edit";
         return h(
           "li",
@@ -405,6 +408,42 @@ function renderTurn(o: Overlay, ask: Entry, reply: Entry | undefined, failed: En
   if (status.childNodes.length) turn.append(status);
   if (!running && o.openSteps.has(ask.id)) turn.append(stepList(true));
   return turn;
+}
+
+/**
+ * A look's step: "Looked at the page", and a small thumbnail of each
+ * picture. A click on a thumbnail opens the picture in the full view
+ * (lightbox.ts). A look with no picture says why.
+ */
+function renderLookStep(o: Overlay, s: StepView, key: string): HTMLElement {
+  const shots = s.shots ?? [];
+  return h(
+    "li",
+    { class: `step look${fresh(o, key)}`, "data-look": s.look ?? "" },
+    svg(ICONS.look),
+    h("span", { title: s.missed ?? null }, stepText(s, false)),
+    shots.length
+      ? h(
+          "div",
+          { class: "shots" },
+          shots.map((sh, j) => {
+            const name = shotName(sh.kind, sh.file);
+            return h(
+              "button",
+              {
+                class: "shot",
+                type: "button",
+                "aria-label": `Open the picture: ${name}`,
+                title: name,
+                "data-shot": sh.file,
+                on: { click: (e) => o.openShot(shots, j, e.currentTarget as HTMLElement) },
+              },
+              h("img", { src: shotUrl(sh), alt: "", loading: "lazy", decoding: "async", width: sh.w, height: sh.h }),
+            );
+          }),
+        )
+      : null,
+  );
 }
 
 /**

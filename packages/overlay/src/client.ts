@@ -107,6 +107,10 @@ export interface ConnectionHandlers {
   flash(e: WsEvents["onsite:flash"]): void;
   /** Vite applied an HMR update. */
   afterUpdate(): void;
+  /** Vite starts to apply an HMR update. */
+  beforeUpdate?(): void;
+  /** The core asks this tab for a look at the page. */
+  look?(e: WsEvents["onsite:look"]): void;
   /** `GET state` failed. */
   error?(e: Error): void;
 }
@@ -150,6 +154,8 @@ export function connect(client: Client, hot: HotLike | null, on: ConnectionHandl
     });
     onEvent(hot, "onsite:text", (e) => on.text(e));
     onEvent(hot, "onsite:flash", (e) => on.flash(e));
+    onEvent(hot, "onsite:look", (e) => on.look?.(e));
+    hot.on("vite:beforeUpdate", () => on.beforeUpdate?.());
     hot.on("vite:afterUpdate", () => on.afterUpdate());
     hot.on("vite:ws:connect", () => void refresh());
   }
