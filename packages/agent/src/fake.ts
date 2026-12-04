@@ -1,7 +1,17 @@
 // A fake agent that replays scripted tool calls, for offline tests. It is
 // interchangeable with the real agent (contracts.ts, Agent).
 
-import type { Agent, AgentAsk, AgentResult, PageContext, Tool, ToolName, ToolResult, Usage } from "@onsite/core";
+import type {
+  Agent,
+  AgentAsk,
+  AgentEvent,
+  AgentResult,
+  PageContext,
+  Tool,
+  ToolName,
+  ToolResult,
+  Usage,
+} from "@onsite/core";
 
 /** One step of a script. */
 export type ScriptStep =
@@ -9,6 +19,8 @@ export type ScriptStep =
   | { tool: ToolName; input: Record<string, unknown> }
   /** Add text to the reply so far. */
   | { text: string }
+  /** Send this event, as the real agent does while the model streams, such as a "writing" step. */
+  | { event: Exclude<AgentEvent, { type: "text" }> }
   /** Wait, so a test can stop the run or reload in between. */
   | { wait: number }
   /** Wait until the test calls `open` with this name, or the run stops: a pause between takes. */
@@ -21,6 +33,8 @@ export interface Script {
   /** The final reply. Default: the text the steps added. */
   reply?: string;
   usage?: Usage;
+  /** The line on the last data that a stopped run returns (AgentResult.last). */
+  last?: string;
 }
 
 /** What one call of `run` saw, for assertions. */
@@ -74,17 +88,25 @@ export class FakeAgent implements Agent {
     ask: AgentAsk,
     context: PageContext,
     tools: Tool[],
-    onEvent: (e: { type: "text"; text: string }) => void,
+    onEvent: (e: AgentEvent) => void,
     signal: AbortSignal,
   ): Promise<AgentResult> {
     const script = this.pick(ask);
     const call: FakeCall = { ask, context, tools: tools.map((t) => t.name), results: [] };
     this.calls.push(call);
     const usage = script.usage ?? { costUSD: 0, turns: script.steps.length };
+    const stopped = (): AgentResult => ({
+      reply: text,
+      usage,
+      stopped: true,
+      ...(script.last ? { last: script.last } : {}),
+    });
     let text = "";
     for (const step of script.steps) {
-      if (signal.aborted) return { reply: text, usage, stopped: true };
-      if ("wait" in step) {
+      if (signal.aborted) return stopped();
+      if ("event" in step) {
+        onEvent(step.event);
+      } else if ("wait" in step) {
         await sleep(step.wait, signal);
       } else if ("gate" in step) {
         await this.gate(step.gate, signal);
@@ -99,7 +121,7 @@ export class FakeAgent implements Agent {
         call.results.push({ tool: step.tool, result: await tool.call(step.input, signal) });
       }
     }
-    if (signal.aborted) return { reply: text, usage, stopped: true };
+    if (signal.aborted) return stopped();
     return { reply: script.reply ?? text, usage };
   }
 }

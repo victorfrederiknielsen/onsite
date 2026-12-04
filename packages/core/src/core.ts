@@ -9,6 +9,7 @@ import path from "node:path";
 import { writeAtomic } from "./atomic.ts";
 import type {
   AgentAsk,
+  AgentEvent,
   AgentLook,
   AgentResult,
   AskRequest,
@@ -25,6 +26,7 @@ import type {
   ExportResponse,
   FileChange,
   InfoResponse,
+  LiveStep,
   LogPayloads,
   LogType,
   LookId,
@@ -171,6 +173,10 @@ interface Active {
   autoShown: boolean;
   /** The reply so far. */
   live: string;
+  /** What the run does now, between two logged steps (LiveReply.step). */
+  step?: LiveStep;
+  /** When the agent last sent an event: data came from the model, or a tool call works. */
+  dataAt?: number;
   /** When the last text event went out, and the timer of the next one. */
   textAt: number;
   textTimer?: NodeJS.Timeout;
@@ -282,9 +288,19 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   /** The run of an ask that works now, if any. */
   const workingInAsk = (ask: RunId): Active | undefined => workingRuns().find((a) => a.ask === ask);
 
+  /** The reply so far of a working run, with what it does now. */
+  function liveOf(a: Active): { run: RunId; text: string; step?: LiveStep; dataAt?: string } {
+    return {
+      run: a.run,
+      text: a.live,
+      ...(a.step ? { step: a.step } : {}),
+      ...(a.dataAt !== undefined ? { dataAt: new Date(a.dataAt).toISOString() } : {}),
+    };
+  }
+
   function state() {
     return fold.state(
-      workingRuns().map((a) => ({ run: a.run, text: a.live })),
+      workingRuns().map((a) => liveOf(a)),
       waiting.map((w) => w.run),
       stale,
     );
@@ -701,6 +717,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       ...(base ? { base } : {}),
       record: (p) => {
         if (a.ended) throw new OnsiteError("not_running", "this run has ended");
+        // The call landed: the step that the log shows now replaces the live one.
+        a.step = undefined;
         append("wrote", p);
         emit({ type: "wrote", take: p.take, path: p.path, from: p.from, to: p.to });
         // The first write into take 1 shows it, so each next write lands in
@@ -712,7 +730,9 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         }
       },
       step: (p) => {
-        if (!a.ended) append("step", p);
+        if (a.ended) return;
+        a.step = undefined;
+        append("step", p);
       },
       note: (p) => {
         if (a.ended) throw new OnsiteError("not_running", "this run has ended");
@@ -773,17 +793,32 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
       // the run starts at once, without a look.
       const look = await takeLook(a, "start", a.ctrl.signal);
       if (look) ask.look = look;
-      // The agent sends the reply so far on every token. The core holds the
-      // newest text and sends it at most once per TEXT_EVERY_MS.
+      // The agent sends the reply so far on every token, and what the run
+      // does now. The core holds the newest of each and sends them at most
+      // once per TEXT_EVERY_MS.
       const sendText = () => {
         a.textTimer = undefined;
         if (a.ended) return;
         a.textAt = Date.now();
-        emit({ type: "text", run: a.run, text: a.live });
+        emit({ type: "text", ...liveOf(a) });
       };
-      const onEvent = (e: { type: "text"; text: string }) => {
-        if (a.ended || e.type !== "text") return;
-        a.live = e.text;
+      const onEvent = (e: AgentEvent) => {
+        if (a.ended) return;
+        a.dataAt = Date.now();
+        if (e.type === "text") a.live = e.text;
+        else if (e.type === "thinking") a.step = { type: "thinking" };
+        else if (e.type === "idle") a.step = undefined;
+        else if (e.type === "writing") {
+          // A call in a run of one take names no take: it is take 1.
+          const n = e.take ?? (count === 1 ? 1 : undefined);
+          a.step = {
+            type: "writing",
+            tool: e.tool,
+            ...(e.path !== undefined ? { path: e.path } : {}),
+            ...(n !== undefined ? { take: fold.takeNo(a.run, n) } : {}),
+            chars: e.chars,
+          };
+        }
         const wait = a.textAt + TEXT_EVERY_MS - Date.now();
         if (wait <= 0) sendText();
         else a.textTimer ??= setTimeout(sendText, wait);
@@ -828,11 +863,15 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     // A take that refines a stale take carries its moved files: note them.
     serial(() => checkStale(new Set())).catch(() => {});
     const usage = o.res?.usage;
+    // The agent's line on its last data, for a run that stopped: it helps to debug a stall.
+    const last = o.res?.stopped && o.res.last ? o.res.last : "";
     if (a.timedOut) {
-      append("failed", { id: a.run, reason: `The run took longer than ${duration(a.timedOut)}.` });
+      const reason = `The run took longer than ${duration(a.timedOut)}.`;
+      append("failed", { id: a.run, reason: last ? `${reason} ${last}` : reason });
       showBackAfterFailure(a);
     } else if (a.stopped || o.res?.stopped) {
-      const p: LogPayloads["took"] = { id: a.run, reply: (o.res?.reply ?? "").trim(), takeIds: ids, stopped: true };
+      const reply = [(o.res?.reply ?? "").trim(), last].filter(Boolean).join("\n\n");
+      const p: LogPayloads["took"] = { id: a.run, reply, takeIds: ids, stopped: true };
       if (usage) p.usage = usage;
       append("took", p);
       showFirstTake(a, ids);

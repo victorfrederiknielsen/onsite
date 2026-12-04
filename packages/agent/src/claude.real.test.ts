@@ -72,7 +72,15 @@ describe.skipIf(!real)("createClaudeAgent with the real SDK", () => {
     };
     const texts: string[] = [];
     const agent = createClaudeAgent(process.env.ONSITE_MODEL ? { model: process.env.ONSITE_MODEL } : {});
-    const out = await agent.run(ask, context, createTools(ws), (e) => texts.push(e.text), new AbortController().signal);
+    const out = await agent.run(
+      ask,
+      context,
+      createTools(ws),
+      (e) => {
+        if (e.type === "text") texts.push(e.text);
+      },
+      new AbortController().signal,
+    );
     console.log(JSON.stringify({ reply: out.reply, usage: out.usage, texts: texts.length }, null, 2));
     expect(take.get("src/App.tsx")).toContain("Pay now");
     expect(out.reply).not.toBe("");

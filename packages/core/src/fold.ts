@@ -444,6 +444,23 @@ export class Fold {
   }
 
   /**
+   * The number within its ask (TakeView.no) of take n of a working run,
+   * also before the run's first write into it: as place() numbers it then.
+   * It changes nothing.
+   */
+  takeNo(run: RunId, n: number): number {
+    const made = this.viewOf(`${run}-${n}`);
+    if (made) return made.no;
+    const ask = this.askOfRun(run);
+    const bv = this.viewOf(this.asks.get(run)?.base);
+    if (bv && this.askOf(bv.id) === ask) return bv.no;
+    const off =
+      this.offsets.get(run) ??
+      Math.max(0, ...this.takes.filter((t) => t.of !== run && this.askOf(t.id) === ask).map((t) => t.no));
+    return off + n;
+  }
+
+  /**
    * The person moved an option: the take's file holds the new
    * value. It is no write of the agent: no step, and no write range.
    */
@@ -465,7 +482,9 @@ export class Fold {
     this.tooks.set(p.id, p);
     const kind = this.asks.get(p.id)?.kind ?? "ask";
     const en: Entry = { id: p.id, at, who: "agent", kind, text: p.reply };
-    if (p.usage) en.costUSD = p.usage.costUSD;
+    // An unknown cost shows none. An older log holds 0 for a stopped run: that is unknown too.
+    const cost = p.usage?.costUSD;
+    if (typeof cost === "number" && !(p.stopped && cost === 0)) en.costUSD = cost;
     if (p.stopped) en.stopped = true;
     const many = p.takeIds.length > 1;
     const names = many ? labels(p.reply) : new Map<number, string>();
@@ -757,7 +776,7 @@ export class Fold {
    * open take that moved on disk.
    */
   state(
-    live: ReadonlyArray<{ run: RunId; text: string }> = [],
+    live: ReadonlyArray<Pick<LiveReply, "run" | "text" | "step" | "dataAt">> = [],
     queue: RunId[] = [],
     stale?: ReadonlyMap<TakeId, readonly string[]>,
   ): ThreadState {
@@ -774,7 +793,10 @@ export class Fold {
     };
     if (running.length > 0) {
       s.live = running.map((run) => {
-        const out: LiveReply = { run, text: live.find((l) => l.run === run)?.text ?? "" };
+        const l = live.find((x) => x.run === run);
+        const out: LiveReply = { run, text: l?.text ?? "" };
+        if (l?.step) out.step = { ...l.step };
+        if (l?.dataAt) out.dataAt = l.dataAt;
         // The take names so far, for the bar's tags while the run works.
         const names = labels(out.text);
         const most = Math.max(0, ...[...names.keys()].filter((n) => n <= MAX_TAKES));
