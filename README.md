@@ -229,6 +229,20 @@ Choose **Export** in the Onsite menu. The view builds one Markdown prompt from t
 
 You can drag the Onsite button or the empty part of the panel's header to any corner or the top or bottom middle, and <kbd>⇧ Shift</kbd> + arrow keys move it too. Onsite stays where you put it: it never moves by itself.
 
+### Hide Onsite
+
+To see the page with nothing of Onsite over it, press <kbd>⌥</kbd> + <kbd>H</kbd>. You can also choose the eye in the panel's header, or **Hide Onsite** in the Onsite menu.
+
+- Every frame, label, flash, pin, the quick chat, the panel and the tooltips hide. Holding <kbd>⌥</kbd> shows nothing and selects nothing: the page gets every click and key.
+- The Onsite button stays, small and faded, with a crossed-out eye.
+- Runs go on. A message that comes while Onsite is hidden is dropped.
+- To show Onsite again, press <kbd>⌥</kbd> + <kbd>H</kbd> again or click the faded button. Everything comes back as it was.
+- It lasts for the browser tab until you show Onsite again. A new tab shows Onsite.
+- In your app's own text fields, <kbd>⌥</kbd> + <kbd>H</kbd> types as usual.
+- Side by side, the chat column stays: it sits beside the page, not over it. Its eye shows Onsite again.
+
+This is not **Hide icon** in the menu, which hides only the Onsite button.
+
 ### Side by side
 
 Side by side puts your app and the chat next to each other: the app in a frame at a size you choose, and the chat in a column on the right. The normal page, with the panel over the app, stays the default.
@@ -281,7 +295,8 @@ The base is saved for your project in `.onsite/prefs.json` and applies to every 
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>⇧</kbd> + <kbd>Enter</kbd> | Open the quick chat in the full chat |
 | Hold <kbd>⌥</kbd> | Show what the takes changed |
 | <kbd>⇧</kbd> + arrow key | Move Onsite to the next corner or middle (Onsite button, or a part of the panel's header, focused) |
-| Right-click the Onsite button, or **⋯** | Open the menu: Changes, Export, Show the original everywhere, Skills, Presets, Settings, Hide icon |
+| <kbd>⌥</kbd> + <kbd>H</kbd> | Hide all of Onsite to see the page, or show it again. Works anywhere on the page and in Onsite's chat, but not in your app's own text fields |
+| Right-click the Onsite button, or **⋯** | Open the menu: Changes, Export, Show the original everywhere, Skills, Presets, Settings, Hide Onsite, Hide icon |
 | <kbd>←</kbd> / <kbd>→</kbd> in the take bar | Switch between the ready takes |
 | <kbd>↑</kbd> / <kbd>↓</kbd> in the take bar | Show the take's newer or older version |
 | <kbd>O</kbd> in the take bar | Show the original, or go back to the chosen take |

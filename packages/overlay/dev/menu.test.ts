@@ -90,6 +90,7 @@ describe("the menu on the Onsite button", () => {
       "Skills",
       "Presets",
       "Settings",
+      "Hide Onsite",
       "Hide icon",
     ]);
     // The first item takes the focus.

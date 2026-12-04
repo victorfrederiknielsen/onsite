@@ -306,6 +306,13 @@ export class Overlay {
 
   // The person's state in this tab.
   open = store.get("open") === "1";
+  /**
+   * "Hide Onsite" (⌥H): every part of Onsite hides, so the person sees the
+   * page as it is, but the dock, small and faded. Runs go on. It lasts for
+   * the tab until the person shows Onsite again. Not the same as `hidden`,
+   * the setting that hides only the icon.
+   */
+  hideAll = store.get("hide-all") === "1";
   tab: Tab = (store.get("tab") as Tab | null) ?? "thread";
   mode: Mode = "idle";
   pins: Element[] = [];
@@ -1032,7 +1039,8 @@ export class Overlay {
   }
 
   private picking(e: MouseEvent): boolean {
-    return this.mode !== "idle" || e.altKey;
+    // While Onsite is hidden, the pointer never picks: the page gets every press.
+    return !this.hideAll && (this.mode !== "idle" || e.altKey);
   }
 
   private onMove(e: MouseEvent) {
@@ -1076,7 +1084,7 @@ export class Overlay {
    */
   private rehover() {
     const p = this.pointer;
-    if (!p || p.ours || (this.mode === "idle" && !p.alt) || !this.host.isConnected) return;
+    if (!p || p.ours || (this.mode === "idle" && !p.alt) || this.hideAll || !this.host.isConnected) return;
     if (typeof document.elementFromPoint !== "function") return;
     const hit = document.elementFromPoint(p.x, p.y);
     // Over the overlay's own parts the hover stays, as on a move.
@@ -1096,7 +1104,7 @@ export class Overlay {
    */
   private climb(e: KeyboardEvent): boolean {
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return false;
-    if (!this.hover?.isConnected || e.metaKey || e.ctrlKey || e.shiftKey) return false;
+    if (!this.hover?.isConnected || e.metaKey || e.ctrlKey || e.shiftKey || this.hideAll) return false;
     if (this.typing() || (!e.altKey && this.mode === "idle")) return false;
     let next: Element | null;
     if (e.key === "ArrowUp") {
@@ -1135,7 +1143,8 @@ export class Overlay {
   }
 
   private onClick(e: MouseEvent) {
-    if (this.isOurs(e)) return;
+    // While Onsite is hidden, a click on the page is the app's: the hidden quick chat and comment stay as they are.
+    if (this.isOurs(e) || this.hideAll) return;
     if (this.openComment) {
       this.openComment = "";
       this.layer.draw();
@@ -1437,6 +1446,8 @@ export class Overlay {
       if (!e.repeat) {
         this.altAlone = true;
         this.altDownAt = performance.now();
+        // While Onsite is hidden, Alt shows neither the hover nor the Changes view.
+        if (this.hideAll) return;
         clearTimeout(this.altTimer);
         // After a moment, so a shortcut such as Alt+L does not flash the view.
         // In the composer the wait is longer, so ⌥↵ (pin as comment) does not flash it.
@@ -1454,11 +1465,13 @@ export class Overlay {
         this.altTimer = 0;
       }
     }
-    if (this.originalKey(e)) {
+    if (this.hideKey(e) || (!this.hideAll && this.originalKey(e))) {
       e.preventDefault();
       e.stopPropagation();
       return;
     }
+    // While Onsite is hidden, every other key is the page's.
+    if (this.hideAll) return;
     if (!this.isOurs(e) || e.altKey) {
       if (this.climb(e)) {
         e.preventDefault();
@@ -1531,7 +1544,8 @@ export class Overlay {
     this.altUp();
     // Two quick taps of Alt alone open or close the panel. A hold, an
     // Alt-click or an Alt shortcut is not a tap.
-    if (!tap) {
+    // While Onsite is hidden, a double tap does not open the panel: ⌥H or the dock shows Onsite first.
+    if (!tap || this.hideAll) {
       this.lastTapAt = 0;
       return;
     }
@@ -1559,7 +1573,7 @@ export class Overlay {
 
   private altDown() {
     this.altTimer = 0;
-    if (this.alt !== "off") return;
+    if (this.alt !== "off" || this.hideAll) return;
     this.alt = "held";
     this.altMenu = "";
     void this.loadMarks();
@@ -2000,9 +2014,50 @@ export class Overlay {
       this.noClick = false;
       return;
     }
+    // While Onsite is hidden, the dock only shows it again.
+    if (this.hideAll) return this.toggleHideAll();
     // With the menu open, a click on the dock only closes the menu.
     if (this.menu.open) return this.menu.close();
     this.setOpen(!this.open);
+  }
+
+  /**
+   * Hides every part of Onsite, or shows them again: ⌥H, the eye in the
+   * panel's header, the menu, or a click on the faded dock. While hidden,
+   * the shadow root's CSS hides all but the dock (styles.ts), the page
+   * layer, the quick chat, the panel and the tooltips. Their state stays,
+   * so they come back as they were. Alt does not pick or show the Changes
+   * view, a toast that comes is dropped, and a flash plays unseen. In the
+   * side-by-side page, the docked panel stays: it sits beside the page, not
+   * over it, and its eye shows Onsite again.
+   */
+  toggleHideAll() {
+    this.hideAll = !this.hideAll;
+    store.set("hide-all", this.hideAll ? "1" : null);
+    let refocus = false;
+    if (this.hideAll) {
+      this.menu.close();
+      this.setTip(false);
+      this.iconTip.hide();
+      this.hover = null;
+      if (this.mode !== "idle") this.mode = "idle";
+      clearTimeout(this.altTimer);
+      this.altTimer = 0;
+      this.alt = "off";
+      this.altMarks = null;
+      this.altMenu = "";
+      this.openComment = "";
+      this.lightbox.close();
+      this.endToast();
+      // The focus leaves the parts that hide: it goes to the dock, so a key press can show Onsite again.
+      const a = this.activeInside();
+      if (a && this.shadow.contains(a) && !a.matches(".dock")) {
+        (a as HTMLElement).blur();
+        refocus = !this.deck;
+      }
+    }
+    this.render();
+    if (refocus) this.mover.querySelector<HTMLElement>("[data-dock]")?.focus({ preventScroll: true });
   }
 
   /** True when the dock or the panel's header has the focus. */
@@ -2647,6 +2702,19 @@ export class Overlay {
   }
 
   /**
+   * ⌥H hides every part of Onsite, or shows them again (toggleHideAll):
+   * anywhere on the page and in Onsite's composer, but not in the app's
+   * own text fields, where it types as usual. It matches the H key, not the
+   * character: on a Mac, ⌥H types "˙". Returns true when it used the key.
+   */
+  private hideKey(e: KeyboardEvent): boolean {
+    if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.code !== "KeyH" || e.repeat) return false;
+    if (!this.isOurs(e) && this.typing()) return false;
+    this.toggleHideAll();
+    return true;
+  }
+
+  /**
    * ⌥O toggles the original for the selected ask, else for the newest ask
    * with a frame: anywhere on the page and in Onsite's composer, but not
    * in the app's own text fields, where it types as usual. It matches the
@@ -3116,6 +3184,8 @@ export class Overlay {
    * centre. While the pointer or the focus is on it, it stays.
    */
   showToast(text: string, undo?: ChangeId) {
+    // While Onsite is hidden, a toast is dropped: the person asked to see only the page.
+    if (this.hideAll) return;
     const id = ++this.toastId;
     this.toast = undo ? { text, undo, id } : { text, id };
     this.toastDue = Date.now() + this.toastMs;
@@ -3213,6 +3283,8 @@ export class Overlay {
       x.host.dataset.motion = reduced ? "reduce" : "full";
       if (x.reduced.media !== media) x.reduced.media = media;
     }
+    // Hide Onsite: the CSS on this host hides all but the dock. The studio's host keeps its docked panel.
+    this.host.toggleAttribute("data-hide-all", this.hideAll);
     // The logo moves while a run works, and settles on its corners when the run ends.
     this.logo.update(this.anyRunning(), this.working, reduced);
     // With the icon hidden, or with no dock in the side-by-side page, the toast shows at the bottom centre.

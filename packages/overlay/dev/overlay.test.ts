@@ -266,15 +266,22 @@ describe("the overlay", () => {
     const step = (path: string) => ({ type: "tool" as const, tool: "src_read" as const, path, since });
     // "Working…" shows from the run's start. Let it stay its while, so the first step shows at once.
     await sleep(650);
+    // When each phrase came, as the line changed: the test may notice a change later on a busy machine.
+    const line = $("[data-now]")!;
+    const came = new Map<string, number>();
+    const watch = new MutationObserver(() => {
+      if (!came.has(line.textContent ?? "")) came.set(line.textContent ?? "", Date.now());
+    });
+    watch.observe(line, { subtree: true, characterData: true, childList: true });
     hot.emit("onsite:text", { run: "r9", text: "", step: step("src/A.tsx") });
-    await until(() => $("[data-now]")?.textContent === "Reading A.tsx");
-    const shown = Date.now();
+    await until(() => line.textContent === "Reading A.tsx");
     await sleep(100);
     hot.emit("onsite:text", { run: "r9", text: "", step: step("src/B.tsx") });
     await sleep(300);
-    expect($("[data-now]")?.textContent).toBe("Reading A.tsx");
-    await until(() => $("[data-now]")?.textContent === "Reading B.tsx", 2000);
-    expect(Date.now() - shown).toBeGreaterThanOrEqual(590);
+    expect(line.textContent).toBe("Reading A.tsx");
+    await until(() => line.textContent === "Reading B.tsx", 2000);
+    watch.disconnect();
+    expect(came.get("Reading B.tsx")! - came.get("Reading A.tsx")!).toBeGreaterThanOrEqual(590);
   });
 
   it("flashes the marked elements after Vite's update", async () => {
@@ -361,7 +368,11 @@ describe("the overlay", () => {
   it("has no Comment mode: no button in the header, and the C key does nothing", () => {
     mount();
     o!.setOpen(true);
-    expect($$("[data-head] .ib[aria-pressed]").map((b) => b.getAttribute("aria-label"))).toEqual(["Select", "Changes"]);
+    expect($$("[data-head] .ib[aria-pressed]").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Hide Onsite",
+      "Select",
+      "Changes",
+    ]);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));
     expect(o!.mode).toBe("idle");
   });
@@ -544,7 +555,7 @@ describe("the overlay", () => {
 describe("the quiet panel", () => {
   const head = () => $("[data-head]")!;
 
-  it("has one header row: the title, the empty space, Select, Changes, the menu and close; no tabs, logo or scheme", async () => {
+  it("has one header row: the title, the empty space, Hide Onsite, Select, Changes, the menu and close; no tabs, logo or scheme", async () => {
     mount();
     o!.setOpen(true);
     await until(() => $("[data-panel]") !== null);
@@ -552,6 +563,7 @@ describe("the quiet panel", () => {
     expect(kids).toEqual([
       "AsksNo asks yet",
       "Move Onsite: drag to move, or press Shift and an arrow key",
+      "Hide Onsite",
       "Select",
       "Changes",
       "Onsite menu: changes, export, skills, presets, settings",
@@ -812,10 +824,11 @@ describe("the dock's tooltip", () => {
       "Comment",
       "Menu",
       "Move",
+      "Hide Onsite",
     ]);
     const keys = [...tip().querySelectorAll("dd")].map((d) => [...d.querySelectorAll("kbd")].map((k) => k.textContent));
     const alt = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
-    expect(keys).toEqual([[alt], [alt], [alt], [alt, "↵"], [], ["⇧", "arrows"]]);
+    expect(keys).toEqual([[alt], [alt], [alt], [alt, "↵"], [], ["⇧", "arrows"], [alt, "H"]]);
     expect(tip().querySelectorAll("dd")[3]?.textContent).toContain("type, then");
     expect(tip().querySelectorAll("dd")[1]?.querySelector("svg")).not.toBeNull();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

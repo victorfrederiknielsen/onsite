@@ -176,6 +176,12 @@ button { font: inherit; color: inherit; }
 .dock:hover { transform: scale(1.06); }
 .dock:active { transform: scale(.96); }
 .dock:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 3px; }
+/* Hide Onsite (⌥H): all of Onsite hides but the dock, which stays small and faded with an eye-off, to show Onsite again.
+   The parts keep their state under display: none, so they come back as they were. The studio's docked panel has its own host. */
+:host([data-hide-all]) > :not(style):not(.ui), :host([data-hide-all]) .ui > :not(.mover),
+:host([data-hide-all]) .mover > :not(.dock) { display: none !important; }
+.dock.away { scale: .75; opacity: .4; box-shadow: none; color: var(--os-ink); }
+.dock.away:hover, .dock.away:focus-visible { opacity: .9; }
 .dock .badge { position: absolute; top: -4px; right: -4px; display: inline-flex; align-items: center; justify-content: center; min-width: 20px;
   height: 20px; padding: 0 5px; border-radius: 10px; background: var(--os-accent); color: var(--os-on-accent); border: 2px solid var(--os-panel);
   font: 700 11px/1 ${SANS}; }

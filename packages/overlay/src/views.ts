@@ -46,6 +46,24 @@ import {
  * shows beside it on hover or focus.
  */
 export function renderDock(o: Overlay): HTMLElement[] {
+  // Hide Onsite: the dock stays, small and faded, with an eye-off. A click shows Onsite again. It keeps its class
+  // and key, so a render keeps the same button and its focus.
+  if (o.hideAll)
+    return [
+      h(
+        "button",
+        {
+          class: "dock away",
+          type: "button",
+          "aria-label": `Show Onsite (${altKey()}H) · Onsite is hidden`,
+          title: `Show Onsite · ${altKey()}H`,
+          "data-dock": "",
+          "data-hidden-all": "",
+          on: { click: () => o.dockClick() },
+        },
+        svg(ICONS.hide),
+      ),
+    ];
   const running = o.anyRunning();
   const waiting = o.openTakes().length;
   const queued = o.thread.queue?.length ?? 0;
@@ -138,6 +156,7 @@ export function renderTip(): HTMLElement {
       row("Comment", "type, then", key(alt), "+", key("↵")),
       row("Menu", "right-click or ⋯"),
       row("Move", "drag or", key("⇧"), "+", key("arrows")),
+      row("Hide Onsite", key(alt), "+", key("H")),
     ),
   );
 }
@@ -277,6 +296,7 @@ function renderHead(o: Overlay, ask: AskView | undefined): HTMLElement {
       "aria-label": "Move Onsite: drag to move, or press Shift and an arrow key",
       "data-grip": "",
     }),
+    hideAllButton(o),
     iconButton({
       label: "Select",
       keys: [alt],
@@ -306,6 +326,24 @@ function renderHead(o: Overlay, ask: AskView | undefined): HTMLElement {
       click: () => o.setOpen(false),
     }),
   );
+}
+
+/**
+ * The eye in the panel's header, next to Select: Hide Onsite (⌥H). Only
+ * the docked panel in the side-by-side page stays while Onsite is hidden:
+ * there it is pressed, and a press shows Onsite again.
+ */
+export function hideAllButton(o: Overlay): HTMLButtonElement {
+  return iconButton({
+    label: "Hide Onsite",
+    keys: [altKey(), "H"],
+    shortcut: "Alt+H",
+    icon: ICONS.show,
+    pressed: o.hideAll,
+    hook: "data-hide-all",
+    key: "hide-all",
+    click: () => o.toggleHideAll(),
+  });
 }
 
 /** The row over Changes or Export: a back arrow, and the view's title. */

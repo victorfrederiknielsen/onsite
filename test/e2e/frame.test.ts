@@ -184,4 +184,37 @@ describe.skipIf(!chrome)("the frame of an ask (real Chrome, fake agent)", () => 
     await expect.poll(() => o('.flabel[data-state="queued"]').count()).toBe(0);
     expect(disk()).toContain("<h1>Take two</h1>");
   });
+
+  it("hides all of Onsite but the faded dock with ⌥H, never moves the app, and shows it all again", async () => {
+    // The asks of the last test still show their frames and labels.
+    await expect.poll(() => o(".flabel").count()).toBeGreaterThan(0);
+    const before = await page.evaluate(measure);
+    await page.evaluate(() => {
+      (window as unknown as { __changed: string[] }).__changed = [];
+    });
+    const hidden = () => page.evaluate((h) => document.querySelector(h)!.hasAttribute("data-hide-all"), HOST);
+    /** The parts of Onsite that show on the page, but the dock, what is in it, and the empty layers that hold it. */
+    const showing = () =>
+      page.evaluate((h) => {
+        const root = document.querySelector(h)!.shadowRoot!;
+        const dock = (el: Element) => el.closest("[data-dock]") !== null || el.querySelector("[data-dock]") !== null;
+        return [...root.querySelectorAll<HTMLElement>("*")]
+          .filter((el) => !dock(el) && el.checkVisibility() && el.getBoundingClientRect().width > 0)
+          .map((el) => el.className);
+      }, HOST);
+    expect((await showing()).length).toBeGreaterThan(0);
+    await page.keyboard.press("Alt+KeyH");
+    await expect.poll(hidden).toBe(true);
+    expect(await showing()).toEqual([]);
+    // The dock stays, faded.
+    expect(await o("[data-dock]").evaluate((el) => getComputedStyle(el).opacity)).toBe("0.4");
+    // The page's layout and the app's attributes are what they were.
+    expect(await page.evaluate(measure)).toEqual(before);
+    expect(await page.evaluate(() => (window as unknown as { __changed: string[] }).__changed)).toEqual([]);
+    // A click on the faded dock shows Onsite again: the frames and their labels come back.
+    await o("[data-dock]").click();
+    await expect.poll(hidden).toBe(false);
+    await o(".flabel").first().waitFor();
+    expect(await page.evaluate(measure)).toEqual(before);
+  });
 });

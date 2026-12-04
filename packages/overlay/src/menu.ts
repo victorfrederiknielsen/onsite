@@ -251,6 +251,14 @@ export class SettingsMenu {
         }),
         item("settings", ICONS.settings, "Settings", { sub: true, click: () => this.go("settings") }),
         h("div", { class: "msep", role: "separator" }),
+        // Hides every part of Onsite to see the page; not the setting under it, which hides only the icon.
+        item("hide-all", ICONS.hide, "Hide Onsite", {
+          hint: `${altKey()}H`,
+          click: () => {
+            this.close();
+            this.o.toggleHideAll();
+          },
+        }),
         item("hide", hidden ? ICONS.show : ICONS.hide, hidden ? "Show icon" : "Hide icon", {
           hint: hidden ? "" : `2× ${altKey()} opens`,
           click: () => {

@@ -9,7 +9,7 @@ import { altKey, h, svg } from "./dom.ts";
 import { ICONS } from "./icons.ts";
 import type { Overlay } from "./overlay.ts";
 import { headTime } from "./takebar.ts";
-import { iconButton, renderMenuButton } from "./views.ts";
+import { hideAllButton, iconButton, renderMenuButton } from "./views.ts";
 
 /** The tag of the panel's host element in the studio's chat column. */
 export const DECK_TAG = "onsite-deck";
@@ -43,8 +43,9 @@ export const deckCss = `
 /**
  * The docked panel's header, one row. In an ask's chat: "‹ Asks" back to
  * the list, the ask's title, and the run's time while a run of the ask
- * works, or the queue's place and Cancel while one waits; then Select and
- * ⋯. On the list of asks: "Asks", Select and ⋯. The header is no drag
+ * works, or the queue's place and Cancel while one waits; then Hide Onsite,
+ * Select and ⋯. On the list of asks: "Asks", Hide Onsite, Select and ⋯.
+ * The header is no drag
  * handle. The take bar under it holds the take's controls, as on a normal
  * page.
  */
@@ -71,6 +72,7 @@ export function renderDeckHead(o: Overlay, ask: AskView | undefined): HTMLElemen
     h("h2", { class: `dtitle${ask ? "" : " quiet"}`, title: ask?.title ?? null }, ask ? ask.title : "Asks"),
     time.length ? h("div", { class: "hwhen", "data-key": "hwhen" }, time) : null,
     h("span", { class: "dgrow", "data-key": "dgrow" }),
+    hideAllButton(o),
     iconButton({
       label: "Select",
       keys: [altKey()],
