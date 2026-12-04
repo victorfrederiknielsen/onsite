@@ -32,6 +32,7 @@ import {
 } from "@onsite/core";
 import { z } from "zod";
 import { buildPrompt, buildSystemPrompt } from "./prompt.ts";
+import { explainSpawnError, processSpawner, type Spawner } from "./spawner.ts";
 
 /** The name of the in-process MCP server. The model sees each tool as `mcp__onsite__<name>`. */
 export const SERVER_NAME = "onsite";
@@ -54,6 +55,12 @@ export interface ClaudeAgentOptions {
   timeoutMs?: number;
   /** For tests: a stand-in for the SDK's `query`. */
   query?: QueryFn;
+  /**
+   * Starts each run's Claude Code process. Default: the helper of this
+   * process (spawner.ts), which the agent starts when it is made. Null
+   * lets the SDK start the process itself.
+   */
+  spawner?: Spawner | null;
 }
 
 /** The SDK tool name of an Onsite tool. */
@@ -61,8 +68,14 @@ export const sdkToolName = (name: string) => `mcp__${SERVER_NAME}__${name}`;
 
 /** Returns the real agent. Each run is one SDK query. */
 export function createClaudeAgent(opts: ClaudeAgentOptions = {}): Agent {
+  // Start the helper now, while the dev server starts and has few files open.
+  if (opts.spawner === undefined && !opts.query) processSpawner();
   return {
-    run: (ask, context, tools, onEvent, signal) => runQuery(opts, ask, context, tools, onEvent, signal),
+    // The SDK can fail to start Claude Code as soon as the query is made: explain that error here.
+    run: (ask, context, tools, onEvent, signal) =>
+      runQuery(opts, ask, context, tools, onEvent, signal).catch((e: unknown) => {
+        throw e instanceof Error ? explainSpawnError(e) : e;
+      }),
   };
 }
 
@@ -172,7 +185,13 @@ function sdkOptions(
   allowed: string[],
   ac: AbortController,
 ): Options {
+  const spawner = opts.spawner === undefined ? (opts.query ? null : processSpawner()) : opts.spawner;
   return {
+    // Claude Code starts from the helper (spawner.ts), so a dev server with many files open can still start it.
+    ...(spawner?.alive() ? { spawnClaudeCodeProcess: (o) => spawner.spawn(o) } : {}),
+    // Onsite's only MCP server runs in process, which this setting does not change. It stops
+    // the SDK's warning for a custom spawner; the bundled Claude Code reads it.
+    mcpServersDelivery: "initialize",
     abortController: ac,
     cwd: opts.cwd ?? process.cwd(),
     // The model from the person's settings, else the plugin's option, else the SDK's default.

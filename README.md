@@ -17,7 +17,7 @@ When you like the result, keep it, or **export** a prompt that your own coding a
 npm i -D @useonsite/vite
 ```
 
-> **Status:** early development, not published to npm yet.
+> **Status:** early release. Expect changes between versions.
 
 ## Why Onsite
 
@@ -314,6 +314,7 @@ A model that you choose in the Onsite menu is saved for your project in `.onsite
 - **Your rules count.** The agent reads `AGENTS.md` and `CLAUDE.md` in your project, uses your component library and follows your import rules.
 - **Its state lives in `.onsite/`.** That folder holds the history of your asks and takes, so it survives a restart of the dev server. Onsite adds `.onsite/` to your `.gitignore`.
 - **It is crash-safe.** If the dev server stops in the middle of a run or a keep, Onsite picks up where it left off on the next start.
+- **It starts one helper process.** When the dev server starts, Onsite starts a small Node process. It starts the agent (Claude Code) for each run, so a dev server with many files open can still start it. The helper ends when the dev server ends.
 
 ## Security
 
@@ -337,6 +338,18 @@ Your code and page content go to Claude through your own account when you ask fo
 - An ask builds on one take, not on every shown take. When you select elements of two asks, the new take carries the newer ask's change, not the older ask's. If it changes a file of the older ask, the page shows the new take's version of that file, without the older ask's change. To start a new ask from your files on disk, choose **Show the original everywhere** in the Onsite menu first.
 - An ask that waits in the queue never builds on a take of a run that is still working or waiting. It starts from your files on disk then.
 - Outlines, bars, cards and the quick chat move with the page as you scroll the window. In a scroll area inside the page, such as a list or a wide table, they stay inside the area and follow its scroll one frame later. The same goes for an app that scrolls in an element and not in the window.
+
+## Troubleshooting
+
+**The run fails with "Claude is not logged in".** Log in once with the Claude Code CLI (`claude`), or set `ANTHROPIC_API_KEY` in the shell that starts the dev server. Then restart the dev server.
+
+**The run fails with "too many files open" or "spawn EBADF".** The dev server holds more files open than the system lets a new process start with. A type checker in watch mode, such as `vite-plugin-checker`, often holds one for each source file. Onsite's helper process prevents this. If you still see it, turn the checker off while you use Onsite, then restart the dev server:
+
+```ts
+plugins: [onsite(), react(), ...(process.env.ONSITE ? [] : [checker({ typescript: true })])],
+```
+
+**The Onsite button does not show.** Onsite runs in `vite dev` only. Check that `onsite()` comes before your React plugin, and that the page is served by Vite from an `index.html`.
 
 ## Contributing
 

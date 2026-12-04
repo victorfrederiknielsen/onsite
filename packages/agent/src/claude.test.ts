@@ -626,6 +626,44 @@ describe("createClaudeAgent", () => {
   });
 });
 
+describe("a run whose Claude Code process cannot start (T-050)", () => {
+  it("says what to do when the SDK cannot spawn it, also when the query fails as it is made", async () => {
+    const ebadf = () => Object.assign(new Error("spawn EBADF"), { code: "EBADF" });
+    const atOnce: QueryFn = () => {
+      throw ebadf();
+    };
+    // biome-ignore lint/correctness/useYield: the query fails before its first message.
+    const later: QueryFn = async function* () {
+      throw ebadf();
+    };
+    for (const query of [atOnce, later]) {
+      const run = createClaudeAgent({ query }).run(ask, context, stubTools(), () => {}, new AbortController().signal);
+      await expect(run).rejects.toThrow(/too many files open/);
+    }
+  });
+
+  it("passes the helper to the SDK as its spawner, and none when the helper is gone", async () => {
+    const seen: Options[] = [];
+    const query: QueryFn = async function* ({ options }) {
+      seen.push(options);
+      yield success("Done.");
+    };
+    const spawn = () => ({}) as never;
+    for (const alive of [true, false]) {
+      const spawner = { spawn, alive: () => alive };
+      await createClaudeAgent({ query, spawner }).run(
+        ask,
+        context,
+        stubTools(),
+        () => {},
+        new AbortController().signal,
+      );
+    }
+    expect(typeof seen[0]?.spawnClaudeCodeProcess).toBe("function");
+    expect(seen[1]?.spawnClaudeCodeProcess).toBeUndefined();
+  });
+});
+
 describe("finalReply", () => {
   it("is the last turn's text, else the result, else the newest turn with text", () => {
     expect(finalReply(["I will look.", "Changed the card."], 1)).toBe("Changed the card.");
