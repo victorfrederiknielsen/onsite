@@ -61,7 +61,11 @@ import {
   asksOf,
   chosenTab,
   type FrameAsk,
+  type FramePrefs,
   frameAsks,
+  frameLabelsFrom,
+  frameMotionFrom,
+  frameOutlineFrom,
   isReady,
   showingOf,
   stepTag,
@@ -303,6 +307,15 @@ export class Overlay {
   working: WorkingLogo = workingFrom(store.get("working"));
   /** The Motion setting (Prefs.motion): reducedMotion() and `data-motion` follow it. The tab keeps it too. */
   motion: MotionPref = motionFrom(store.get("motion"));
+  /**
+   * The frame settings (Prefs.frameMotion, frameOutline and frameLabels).
+   * The tab keeps them too, so the first render draws the frames as set.
+   */
+  framePrefs: FramePrefs = {
+    motion: frameMotionFrom(store.get("frame-motion")),
+    outline: frameOutlineFrom(store.get("frame-outline")),
+    labels: frameLabelsFrom(store.get("frame-labels")),
+  };
 
   // The person's state in this tab.
   open = store.get("open") === "1";
@@ -623,6 +636,8 @@ export class Overlay {
     });
     // After a switch to Pulse during a run, the dot pulses once the brackets rest.
     this.logo = new LogoMotion(this.shadow, undefined, () => this.render());
+    // The corners of a frame whose run works move with the logo, on its clock.
+    this.logo.follow({ draw: (p) => this.layer.setPlaces(p), active: () => this.layer.cornersMove() });
     setMotion(this.motion);
     this.tipEl = renderTip();
     this.menu = new SettingsMenu(this);
@@ -980,6 +995,14 @@ export class Overlay {
       this.cleanups.push(() => removeEventListener(type, fn, opts));
     };
     on("mousemove", (e) => this.onMove(e), { capture: true, passive: true });
+    // The pointer left the window: no frame is hovered.
+    on(
+      "mouseout",
+      (e) => {
+        if (!e.relatedTarget) this.layer.pointerAt(null);
+      },
+      { capture: true, passive: true },
+    );
     on("pointerdown", (e) => this.onDown(e));
     on("mousedown", (e) => this.onDown(e));
     on("click", (e) => this.onClick(e));
@@ -1045,6 +1068,9 @@ export class Overlay {
 
   private onMove(e: MouseEvent) {
     this.pointer = { x: e.clientX, y: e.clientY, alt: e.altKey, ours: this.isOurs(e) };
+    // A frame's label shows on hover: over the page or the layer's own parts, not over the panel or the dock.
+    const onPage = !this.pointer.ours || e.composedPath().includes(this.layer.root);
+    this.layer.pointerAt(onPage ? { x: e.clientX, y: e.clientY } : null);
     if (this.pointer.ours) return;
     this.hoverOn(this.picking(e) ? stamped(e.target) : null);
   }
@@ -1899,13 +1925,42 @@ export class Overlay {
     return out;
   }
 
-  /** Takes the working animation and the Motion setting from the prefs, and keeps them in the tab for the first render. */
+  /**
+   * Takes the working animation, the Motion setting and the frame settings
+   * from the prefs, and keeps them in the tab for the first render.
+   */
   private keepMotion(p: Prefs) {
     this.working = workingFrom(p.working);
     this.motion = motionFrom(p.motion);
     setMotion(this.motion);
     store.set("working", this.working === "hops" ? null : this.working);
     store.set("motion", this.motion === "system" ? null : this.motion);
+    this.framePrefs = {
+      motion: frameMotionFrom(p.frameMotion),
+      outline: frameOutlineFrom(p.frameOutline),
+      labels: frameLabelsFrom(p.frameLabels),
+    };
+    store.set("frame-motion", this.framePrefs.motion === "icon" ? null : this.framePrefs.motion);
+    store.set("frame-outline", this.framePrefs.outline === "corners" ? null : this.framePrefs.outline);
+    store.set("frame-labels", this.framePrefs.labels === "hover" ? null : this.framePrefs.labels);
+  }
+
+  /** Sets one or more of the frame settings: Frame animation, Frame outline and Frame labels. */
+  async setFramePrefs(next: Partial<FramePrefs>) {
+    const before = this.framePrefs;
+    this.framePrefs = { ...before, ...next };
+    this.render();
+    try {
+      await this.savePrefs({
+        ...(next.motion ? { frameMotion: next.motion } : {}),
+        ...(next.outline ? { frameOutline: next.outline } : {}),
+        ...(next.labels ? { frameLabels: next.labels } : {}),
+      });
+    } catch (e) {
+      this.framePrefs = before;
+      this.showToast(`Could not keep the frame setting: ${(e as Error).message}`);
+    }
+    this.render();
   }
 
   /** Sets how the logo moves while a run works: Corner hops, Relay or Pulse. */
@@ -3261,6 +3316,7 @@ export class Overlay {
       frameMarks: this.frameMarks,
       liveMarks: this.liveMarks,
       busy: Boolean(this.busy),
+      framePrefs: this.framePrefs,
     };
   }
 

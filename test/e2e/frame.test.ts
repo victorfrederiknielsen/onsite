@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { ThreadState } from "@onsite/core";
 import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type App, chrome, HOST, launch, route, startApp, watchPage } from "./harness.ts";
+import { type App, chrome, clickLabel, HOST, launch, route, startApp, watchPage } from "./harness.ts";
 
 const FILE = "src/pages/Customers.tsx";
 
@@ -94,7 +94,7 @@ describe.skipIf(!chrome)("the frame of an ask (real Chrome, fake agent)", () => 
     // ask's chat, where the planned takes show, and the run's one line says what it does. No card on the page.
     await o(".box.frame.working").first().waitFor();
     await expect.poll(() => o(".flabel").getAttribute("data-state")).toBe("working");
-    await o(".flabel").click();
+    await clickLabel(o(".flabel"));
     await o("[data-take-msg]").first().waitFor();
     await o("[data-now]").waitFor();
     expect(await o(".tcard").count()).toBe(0);

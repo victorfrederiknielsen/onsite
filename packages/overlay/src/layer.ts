@@ -8,15 +8,19 @@
 
 import type { AltMarks, CommentView, Marks, RunId, Scheme, TakeId, TakeView } from "@onsite/core";
 import { COMP_ATTR, SRC_ATTR } from "@onsite/core";
+import { cornerDashes, onCorners } from "./corners.ts";
 import type { Box } from "./dock.ts";
-import { h, patch, place, reducedMotion } from "./dom.ts";
+import { h, patch, place, reducedMotion, svg } from "./dom.ts";
 import {
   addMarks,
   askMarks,
   clearOf,
   FRAME_PAD,
   type FrameAsk,
+  type FramePrefs,
+  inBoxes,
   type LabelAsk,
+  labelShows,
   labelSpot,
   labelSpots,
   shownTag,
@@ -379,6 +383,8 @@ export interface LayerState {
   liveMarks: ReadonlyMap<RunId, Marks>;
   /** The overlay waits for the server. */
   busy: boolean;
+  /** The frame settings: how the corners move, the outline and when the labels show. */
+  framePrefs: FramePrefs;
 }
 
 /** What the layer asks the overlay to do. */
@@ -408,6 +414,10 @@ interface DrawnFrame {
   ctl: HTMLElement;
   /** The ask is the selected one. */
   open: boolean;
+  /** The ask's chat is open: with Frame labels On hover, its label shows. */
+  chat: boolean;
+  /** The outlines of the frame's elements and the label's box, in viewport pixels, as placed last: the pointer hovers them. */
+  hits: Box[];
   /** What finds the frame's elements while none is on the page: the layer draws again when one is back. */
   again: Partial<Marks> | null;
   /** The stamps of the ask's selected elements, and how many elements had them at the draw. */
@@ -509,6 +519,20 @@ export class PageLayer {
    * page, hidden, and the next draw takes them again, so they do not fade in.
    */
   private held = new Map<string, Drawn>();
+  /** The frame settings of the last draw. */
+  private prefs: FramePrefs = { motion: "icon", outline: "corners", labels: "hover" };
+  /** The logo's bracket places (logo.ts), or null while they rest: the corners of a frame whose run works follow them. */
+  private places: readonly number[] | null = null;
+  /**
+   * The frame boxes whose corners follow the logo's places. A frame joins
+   * while its run works. When the run ends, it stays until the brackets
+   * reach the corners, so it finishes its move as the logo does.
+   */
+  private readonly following = new Set<HTMLElement>();
+  /** The size of each frame box as placed last, and the path that its corners have now. */
+  private readonly frameSize = new WeakMap<HTMLElement, { w: number; h: number; d: string }>();
+  /** The pointer, in viewport pixels, while it is on the page or on the layer; null elsewhere. */
+  private pointer: { x: number; y: number } | null = null;
 
   constructor(
     private readonly host: Element,
@@ -541,6 +565,9 @@ export class PageLayer {
   draw() {
     const s = this.read();
     this.root.dataset.scheme = s.pageScheme;
+    // The CSS draws the outline that the setting names: the corners, the line or none.
+    this.root.dataset.outline = s.framePrefs.outline;
+    this.prefs = s.framePrefs;
     // A control of a frame's bar may have the focus: give it back after the draw.
     const active = this.root.isConnected ? (this.root.getRootNode() as ShadowRoot | Document).activeElement : null;
     const focusKey = active && this.root.contains(active) ? active.getAttribute("data-fkey") : null;
@@ -642,6 +669,9 @@ export class PageLayer {
   private drawFrames(s: LayerState) {
     // One clock for every moving border, so a new draw does not restart it.
     const delay = `-${Math.round(performance.now() % MOTION.ants)}ms`;
+    // The corners of a frame whose run works move with the logo, unless Frame animation is Off.
+    const moves = s.framePrefs.motion === "icon" && s.framePrefs.outline === "corners";
+    const kept = new Set<HTMLElement>();
     for (const f of s.frames) {
       const selected = findMarked({ stamps: f.selected }, this.host);
       let els = selected;
@@ -702,19 +732,71 @@ export class PageLayer {
                 },
               }),
             ),
+            // The corner brackets: one dash of one path each, as in the logo. position() sets their path and dashes.
+            svg(CORNERS_SVG),
           );
           this.root.append(box);
         }
         if (f.running && !box.style.animationDelay) box.style.animationDelay = delay;
+        if (moves && kind === "working") this.following.add(box);
+        else if (!moves || onCorners(this.places)) this.following.delete(box);
+        kept.add(box);
         seen.add(el);
         // The label (labelSpot) sits on this outline: the same pad.
         this.drawn.push({ key, el, box, pad: FRAME_PAD });
       });
       const open = f.ask === s.selected;
-      const ctl = this.keepCtl(f.ask, renderLabel(f, open && s.chatOpen, s.news.has(f.ask), this.act));
-      this.frames.push({ run: f.ask, els, main, ctl, open, again, selected: f.selected, count: selected.length });
+      const chat = open && s.chatOpen;
+      const ctl = this.keepCtl(f.ask, renderLabel(f, chat, s.news.has(f.ask), this.act));
+      const count = selected.length;
+      this.frames.push({ run: f.ask, els, main, ctl, open, chat, hits: [], again, selected: f.selected, count });
     }
+    // A frame box that this draw did not keep goes: it no longer follows the logo.
+    for (const box of this.following) if (!kept.has(box)) this.following.delete(box);
     this.dropCtls(new Set(s.frames.map((f) => f.ask)));
+  }
+
+  /**
+   * Takes the logo's bracket places on each step of its motion, and moves
+   * the corners of the frames that follow it. A frame whose run ended stops
+   * following once the brackets reach the corners.
+   */
+  setPlaces(places: readonly number[] | null) {
+    this.places = places;
+    const rest = onCorners(places);
+    for (const box of this.following) {
+      this.paintCorners(box);
+      if (rest && !box.classList.contains("working")) this.following.delete(box);
+    }
+  }
+
+  /** True while a frame's corners on the page follow the logo: its motion goes on with no logo on the page. */
+  cornersMove(): boolean {
+    for (const box of this.following) if (box.isConnected && !box.hidden) return true;
+    return false;
+  }
+
+  /**
+   * Sets the path and the dashes of a frame box's corner brackets, from its
+   * size as placed last and the logo's places when it follows them.
+   */
+  private paintCorners(box: HTMLElement) {
+    if (this.prefs.outline !== "corners") return;
+    const size = this.frameSize.get(box);
+    const el = box.querySelector(":scope > .fcorners");
+    if (!size || !el) return;
+    const c = cornerDashes(size.w, size.h, this.following.has(box) ? this.places : null);
+    el.toggleAttribute("hidden", !c);
+    if (!c) return;
+    if (size.d !== c.d) {
+      size.d = c.d;
+      for (const p of el.children) p.setAttribute("d", c.d);
+    }
+    [...el.children].forEach((p, i) => {
+      const dash = c.dashes[i]!;
+      p.setAttribute("stroke-dasharray", dash.array);
+      p.setAttribute("stroke-dashoffset", String(dash.offset));
+    });
   }
 
   /**
@@ -1037,6 +1119,12 @@ export class PageLayer {
         const box = new DOMRect(b.left, b.top, b.width, b.height);
         place(d.box, box);
         fitTag(d, box, 0, !stays(d.el));
+        if (d.key?.startsWith("frame:")) {
+          // The corners sit on the box's real corners: they follow its size.
+          const was = this.frameSize.get(d.box);
+          this.frameSize.set(d.box, { w: box.width, h: box.height, d: was?.d ?? "" });
+          this.paintCorners(d.box);
+        }
       }
     }
     this.positionAlt(rect, rectAt, hold);
@@ -1246,6 +1334,8 @@ export class PageLayer {
     // The selected ask's label goes first, then the newest first: a label that appears never moves the selected one.
     const rank = (f: DrawnFrame) => (f.open ? 0 : 1);
     for (const f of [...this.frames].reverse().sort((a, b) => rank(a) - rank(b))) {
+      // What the pointer hovers to show the label: the outline of each element of the frame, edges included.
+      f.hits = f.els.filter((x) => x.isConnected).map((x) => outline(rect(x)));
       if (!f.main) {
         this.placeGone(f, placed, bars);
         // It keeps its place in the viewport: the scroll must not move it.
@@ -1280,6 +1370,7 @@ export class PageLayer {
       }
       f.ctl.style.left = `${box.left}px`;
       f.ctl.style.top = `${box.top}px`;
+      f.hits.push(box);
       // A label whose elements scrolled off screen shows while most of it is on screen.
       if (!on) f.ctl.hidden = !mostlyOnScreen(box, v);
       const url = this.born.get(f.main) ?? location.href;
@@ -1288,9 +1379,37 @@ export class PageLayer {
         this.setGround(f.run, f.main);
       }
     }
+    // With Frame labels Off, no label shows: the frame's edges still open the ask.
+    if (this.prefs.labels === "off") for (const f of this.frames) f.ctl.hidden = true;
+    this.showLabels();
     // The quick chat keeps off the bars that show.
     const shown = new Set(this.frames.flatMap((f) => (f.ctl.hidden ? [] : [bars.get(f.run)])));
     this.barsPlaced = placed.filter((b) => shown.has(b)).map((box) => ({ box, still: still.has(box) }));
+  }
+
+  /**
+   * Follows the pointer for Frame labels On hover. `at` is in viewport
+   * pixels, or null while the pointer is off the page, such as on the
+   * panel or outside the window.
+   */
+  pointerAt(at: { x: number; y: number } | null) {
+    this.pointer = at;
+    this.showLabels();
+  }
+
+  /**
+   * Shows or hides each frame's label by Frame labels (frames.ts,
+   * labelShows), from the boxes as placed last. A label that is away keeps
+   * its place and takes no clicks; the CSS shows it while it has the
+   * keyboard focus.
+   */
+  private showLabels() {
+    const p = this.pointer;
+    for (const f of this.frames) {
+      const hover = p !== null && inBoxes(f.hits, p.x, p.y);
+      const away = !labelShows(this.prefs.labels, hover, f.chat);
+      if (f.ctl.hasAttribute("data-away") !== away) f.ctl.toggleAttribute("data-away", away);
+    }
   }
 
   /**
@@ -1328,6 +1447,7 @@ export class PageLayer {
     f.ctl.hidden = !stay;
     if (!last || !stay) return;
     const at = { left: last.left, top: last.top, width: f.ctl.offsetWidth || 120, height: f.ctl.offsetHeight || 32 };
+    f.hits.push(at);
     placed.push(at);
     bars.set(f.run, at);
     f.ctl.style.left = `${at.left}px`;
@@ -1665,6 +1785,9 @@ export function renderLabel(
     news ? h("span", { class: "fnews", "aria-hidden": "true" }) : null,
   );
 }
+
+/** A frame's corner brackets: four paths that the layer gives a path and a dash each (corners.ts). */
+const CORNERS_SVG = '<svg class="fcorners" aria-hidden="true"><path/><path/><path/><path/></svg>';
 
 /** The room that the quick chat keeps around a frame's label, in pixels. */
 const LABEL_ROOM = 6;

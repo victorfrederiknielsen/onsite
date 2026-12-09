@@ -14,7 +14,7 @@ import { join } from "node:path";
 import type { ThreadState } from "@onsite/core";
 import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type App, chrome, HOST, launch, route, settled, startApp } from "./harness.ts";
+import { type App, chrome, clickLabel, HOST, launch, route, settled, startApp } from "./harness.ts";
 
 const FILE = "src/pages/Customers.tsx";
 
@@ -239,7 +239,7 @@ describe.skipIf(!chrome)("the toast grows out of the dock (real Chrome, fake age
     await expect.poll(words).toBe("Comment 2 pinned · it starts no run");
     // Keep the take from the take bar in its chat, and close the chat: the new toast takes the pill that shows,
     // with Undo.
-    await o(".flabel").click();
+    await clickLabel(o(".flabel"));
     await o("[data-takebar] [data-keep]").click();
     await o("[data-close]").click();
     await expect.poll(disk).toContain("<h1>Add a customer</h1>");

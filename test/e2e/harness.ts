@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createTools, FakeAgent, type Script } from "@onsite/agent";
-import { createCore, type OnsiteCore } from "@onsite/core";
+import { createCore, type FrameLabels, type OnsiteCore, type Prefs } from "@onsite/core";
 import { createPlugin } from "@useonsite/vite/internal";
 import react from "@vitejs/plugin-react";
 import { type Browser, chromium, type Locator, type Page } from "playwright-core";
@@ -54,6 +54,8 @@ export async function startApp(
     prepare?: (root: string) => void;
     runsAtOnce?: number;
     looks?: boolean;
+    /** When a frame's label shows. Unset: On hover, the default. */
+    frameLabels?: FrameLabels;
   } = {},
 ): Promise<App> {
   const root = copyApp();
@@ -70,6 +72,7 @@ export async function startApp(
   let live: ViteDevServer | undefined;
   const pages = () => live?.ws.clients.size ?? 0;
   const core = await createCore({ root, agent, makeTools: createTools, ...(opts.looks ? { pages } : {}) });
+  if (opts.frameLabels) await core.setPrefs({ frameLabels: opts.frameLabels } as Prefs);
   const server = await createServer({
     root,
     configFile: false,
@@ -121,6 +124,16 @@ export async function settled(part: Locator): Promise<void> {
         .map((a) => a.finished.catch(() => undefined)),
     ),
   );
+}
+
+/**
+ * Clicks a frame's label. By default a label shows only while the pointer
+ * is on its frame or on the label, and until then it takes no clicks. So
+ * the pointer goes onto the label first, as a person's would.
+ */
+export async function clickLabel(label: Locator): Promise<void> {
+  await label.hover({ force: true });
+  await label.click();
 }
 
 /**

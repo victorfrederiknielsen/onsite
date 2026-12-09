@@ -17,7 +17,7 @@ import type { FakeAgent, Script } from "@onsite/agent";
 import type { ThreadState } from "@onsite/core";
 import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type App, chrome, HOST, launch, route, settled, startApp } from "./harness.ts";
+import { type App, chrome, clickLabel, HOST, launch, route, settled, startApp } from "./harness.ts";
 
 const FILE = "src/pages/Customers.tsx";
 const SHOTS = process.env.ONSITE_E2E_SHOTS ?? "";
@@ -200,7 +200,7 @@ describe.skipIf(!chrome)("takes as they land (real Chrome, fake agent)", () => {
     await atGate(app.agent, `${id}:read`);
     // No card on the page: the label opens the ask's chat.
     expect(await o(".tcard").count()).toBe(0);
-    await o(".flabel").last().click();
+    await clickLabel(o(".flabel").last());
     await o("[data-panel] [data-take-msg]").first().waitFor();
   }
 

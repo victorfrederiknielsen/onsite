@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { ThreadState } from "@onsite/core";
 import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type App, chrome, HOST, launch, route, startApp, watchPage } from "./harness.ts";
+import { type App, chrome, clickLabel, HOST, launch, route, startApp, watchPage } from "./harness.ts";
 
 const PAGE = "src/pages/Customers.tsx";
 const FORM = "src/components/CustomerForm.tsx";
@@ -92,7 +92,7 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
     // heading of the first ask stays.
     const card = o("[data-takebar]");
     const secondAsk = (await state()).asks[1]!.id;
-    await o(`[data-flabel="${secondAsk}"]`).click();
+    await clickLabel(o(`[data-flabel="${secondAsk}"]`));
     await expect.poll(() => card.getAttribute("data-takebar")).toBe(secondAsk);
     await card.getByRole("button", { name: "Original", exact: true }).click();
     await save("Save customer");
@@ -101,7 +101,7 @@ describe.skipIf(!chrome)("two asks that show a take each (real Chrome, fake agen
 
     // The first ask's label opens its chat: toggle its Original.
     const firstAsk = (await state()).asks[0]!.id;
-    await o(`[data-flabel="${firstAsk}"]`).click();
+    await clickLabel(o(`[data-flabel="${firstAsk}"]`));
     await expect.poll(() => card.getAttribute("data-takebar")).toBe(firstAsk);
     await card.getByRole("button", { name: "Original", exact: true }).click();
     await h1("New customer");

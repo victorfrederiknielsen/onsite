@@ -9,7 +9,7 @@
 import type { OptionValue } from "@onsite/core";
 import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type App, chrome, HOST, launch, settled, startApp } from "./harness.ts";
+import { type App, chrome, clickLabel, HOST, launch, settled, startApp } from "./harness.ts";
 
 const FILE = "src/components/CustomerForm.tsx";
 const BUTTON = "button[type=submit]";
@@ -129,7 +129,7 @@ describe.skipIf(!chrome)("quick option moves on a take's options (real Chrome, f
       take = app.core.state().takes[0]!.id;
       await expect.poll(shows).toEqual(["1px", "none"]);
       // The label opens the ask's chat, where the take's message holds its options.
-      await o(".flabel").click();
+      await clickLabel(o(".flabel"));
       await o("[data-take-msg].on .opts").waitFor();
       await settled(o("[data-panel]"));
     })();

@@ -2,6 +2,7 @@
 import type { ChangeId, ThreadState, WsEventName, WsEvents } from "@onsite/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../src/client.ts";
+import { cornerDashes } from "../src/corners.ts";
 import { PANEL_H } from "../src/dock.ts";
 import { altKey, twins } from "../src/dom.ts";
 import { Overlay } from "../src/overlay.ts";
@@ -1937,6 +1938,126 @@ describe("the frame of an ask", () => {
     const reduced = reducedCss;
     expect(css).toMatch(/\.frame\.working \{[^}]*animation: os-ants/);
     expect(reduced).toMatch(/\.frame\.working, \.flabel,[^{]*\{ animation: none; \}/);
+  });
+
+  describe("its corners and its label", () => {
+    /** Puts the budget on screen at 100, 200, 180 × 40 (happy-dom has no layout): its outline is 188 × 48. */
+    const onScreen = () => {
+      const el = document.querySelector<HTMLElement>(`[data-onsite-src="${PAGE_STAMPS.budget}"]`)!;
+      el.getBoundingClientRect = () => new DOMRect(100, 200, 180, 40);
+    };
+    /** The dash offsets of a frame's four corner brackets. */
+    const offsets = (run = "r1") =>
+      [...frames(run)[0]!.querySelectorAll(".fcorners path")].map((p) => Number(p.getAttribute("stroke-dashoffset")));
+    const rest = cornerDashes(188, 48, null)!;
+    const move = (x: number, y: number) =>
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: y, bubbles: true }));
+    const away = (ask = "r1") => label(ask)!.hasAttribute("data-away");
+    /** A run on the budget that works now. */
+    const working = (): ThreadState => {
+      const s = emptyState();
+      s.entries = [
+        {
+          id: "r1",
+          at,
+          who: "person",
+          kind: "ask",
+          text: "Make the budget clearer",
+          selection: [{ src: PAGE_STAMPS.budget }],
+          steps: [{ tool: "src_read", path: "src/components/ProjectCard.tsx" }],
+        },
+      ];
+      s.running = ["r1"];
+      return s;
+    };
+
+    it("draws the outline as four sharp corners on the box's real corners, or as a line, or not at all", async () => {
+      onScreen();
+      mount(done(1));
+      await until(() => framed() === 1);
+      expect(o!.layer.root.dataset.outline).toBe("corners");
+      const paths = [...frames()[0]!.querySelectorAll(".fcorners path")];
+      expect(paths).toHaveLength(4);
+      // One closed path round the outline, inset by half the line, from the top-left corner.
+      expect(paths.map((p) => p.getAttribute("d"))).toEqual(Array(4).fill(rest.d));
+      expect(paths.map((p) => p.getAttribute("stroke-dasharray"))).toEqual(rest.dashes.map((d) => d.array));
+      expect(offsets()).toEqual(rest.dashes.map((d) => d.offset));
+      // Square ends and joins, as in the logo. A queued ask's corners are faint.
+      expect(css).toMatch(/\.fcorners \{[^}]*stroke-linecap: square; stroke-linejoin: miter;/);
+      expect(css).toMatch(/\.frame\.queued \.fcorners \{ opacity: \.55; \}/);
+      // Line: today's outline. None: no outline, and the frame's edges still take a click.
+      await o!.setFramePrefs({ outline: "line" });
+      expect(o!.layer.root.dataset.outline).toBe("line");
+      expect(css).toMatch(/\.page\[data-outline="line"\] \.frame\.done \{ box-shadow: inset/);
+      expect(css).toMatch(/\.page:not\(\[data-outline="corners"\]\) \.fcorners \{ display: none; \}/);
+      await o!.setFramePrefs({ outline: "none" });
+      expect(o!.layer.root.dataset.outline).toBe("none");
+      frames()[0]!.querySelector<HTMLElement>(".fedge")!.click();
+      await until(() => o!.selectedAsk()?.id === "r1");
+    });
+
+    it("moves a working frame's corners with the logo, and keeps them still with Frame animation Off", async () => {
+      onScreen();
+      mount(working());
+      await until(() => framed() === 1 && o!.logo.moving);
+      // Corner hops: the brackets leave the corners together, on the logo's clock.
+      await until(() => offsets().some((x, i) => Math.abs(x - rest.dashes[i]!.offset) > 1));
+      await o!.setFramePrefs({ motion: "off" });
+      expect(offsets()).toEqual(rest.dashes.map((d) => d.offset));
+      // The icon still moves; the frame's corners do not.
+      await sleep(900);
+      expect(o!.logo.moving).toBe(true);
+      expect(offsets()).toEqual(rest.dashes.map((d) => d.offset));
+    });
+
+    it("keeps a working frame's corners still under reduced motion and with Pulse", async () => {
+      onScreen();
+      mount(working());
+      fake.prefs = { ...fake.prefs, working: "pulse" };
+      await until(() => framed() === 1 && o!.working === "pulse");
+      await sleep(900);
+      expect(offsets()).toEqual(rest.dashes.map((d) => d.offset));
+      await o!.setMotionPref("reduce");
+      await o!.setWorking("hops");
+      await sleep(900);
+      expect(o!.logo.moving).toBe(false);
+      expect(offsets()).toEqual(rest.dashes.map((d) => d.offset));
+    });
+
+    it("shows its label on hover, while the chat is open, always or never, by Frame labels", async () => {
+      onScreen();
+      mount(done(1));
+      await until(() => label() !== null && framed() === 1);
+      // On hover, by default: away until the pointer is on the frame. It keeps its place and takes no clicks.
+      expect(away()).toBe(true);
+      expect(css).toMatch(/\.flabel\[data-away\]:not\(:focus-visible\) \{ opacity: 0; pointer-events: none;/);
+      move(150, 220);
+      expect(away()).toBe(false);
+      // On the outline's edge, 4 px out from the element.
+      move(97, 220);
+      expect(away()).toBe(false);
+      move(20, 20);
+      expect(away()).toBe(true);
+      // Where the label sits, above the outline.
+      move(110, 186);
+      expect(away()).toBe(false);
+      move(20, 20);
+      // The ask's chat is open: the label shows wherever the pointer is.
+      await select();
+      expect(away()).toBe(false);
+      o!.setOpen(false);
+      await until(() => away());
+      await o!.setFramePrefs({ labels: "always" });
+      expect(away()).toBe(false);
+      expect(label()!.hidden).toBe(false);
+      // Off: never, and the frame's edges still open the ask.
+      await o!.setFramePrefs({ labels: "off" });
+      move(150, 220);
+      expect(label()!.hidden).toBe(true);
+      o!.askId = "";
+      frames()[0]!.querySelector<HTMLElement>(".fedge")!.click();
+      await until(() => o!.selectedAsk()?.id === "r1");
+    });
   });
 
   it("sets nothing on the app's elements", async () => {

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import type { ThreadState } from "@onsite/core";
 import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type App, chrome, HOST, launch, route, startApp, watchPage } from "./harness.ts";
+import { type App, chrome, clickLabel, HOST, launch, route, startApp, watchPage } from "./harness.ts";
 
 const FILE = "src/pages/Customers.tsx";
 const H1 =
@@ -92,7 +92,7 @@ describe.skipIf(!chrome)("the card of a take's note (real Chrome, fake agent)", 
 
     // No card on the page: the label opens the ask's chat, where the take's message shows, open.
     expect(await o(".tcard").count()).toBe(0);
-    await o(".flabel").click();
+    await clickLabel(o(".flabel"));
     const card = o("[data-take-msg].on");
     await card.waitFor();
     expect(await card.locator(".tmtitle").textContent()).toBe("A louder heading");
@@ -206,7 +206,7 @@ describe.skipIf(!chrome)("the card of a take's note (real Chrome, fake agent)", 
     await o(".flabel").waitFor();
     await page.waitForTimeout(300);
     expect(await o(".tcard").count()).toBe(0);
-    await o(".flabel").click();
+    await clickLabel(o(".flabel"));
     await o("[data-take-msg].on").waitFor();
     expect(await o("[data-take-msg].on .tmtitle").textContent()).toBe("A softer hint");
     expect(await o(".flabel").getAttribute("aria-expanded")).toBe("true");

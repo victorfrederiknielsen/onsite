@@ -12,6 +12,9 @@
 import type {
   DesignBase,
   DockAnchor,
+  FrameLabels,
+  FrameMotion,
+  FrameOutline,
   InfoResponse,
   MotionPref,
   Preset,
@@ -801,6 +804,56 @@ export class SettingsMenu {
           },
         ),
         "How the icon moves while the agent works. With reduced motion, the dot pulses.",
+      ),
+      row(
+        "Frame animation",
+        seg<FrameMotion>(
+          "Frame animation",
+          o.framePrefs.motion,
+          [
+            ["icon", "Same as icon"],
+            ["off", "Off"],
+          ],
+          (v) => {
+            void o.setFramePrefs({ motion: v });
+            this.draw();
+          },
+        ),
+        "How a frame's corners move while the agent works on it.",
+      ),
+      row(
+        "Frame outline",
+        seg<FrameOutline>(
+          "Frame outline",
+          o.framePrefs.outline,
+          [
+            ["corners", "Corners"],
+            ["line", "Line"],
+            ["none", "None"],
+          ],
+          (v) => {
+            void o.setFramePrefs({ outline: v });
+            this.draw();
+          },
+        ),
+        "What marks the elements that an ask works on.",
+      ),
+      row(
+        "Frame labels",
+        seg<FrameLabels>(
+          "Frame labels",
+          o.framePrefs.labels,
+          [
+            ["hover", "On hover"],
+            ["always", "Always"],
+            ["off", "Off"],
+          ],
+          (v) => {
+            void o.setFramePrefs({ labels: v });
+            this.draw();
+          },
+        ),
+        "On hover shows an ask's label while the pointer is on its frame, and while its chat is open.",
       ),
       row(
         "Motion",

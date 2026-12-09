@@ -9,6 +9,9 @@
 import type {
   AltMarks,
   AskState,
+  FrameLabels,
+  FrameMotion,
+  FrameOutline,
   LiveReply,
   Marks,
   RunId,
@@ -362,6 +365,52 @@ export const FRAME_PAD = 4;
 
 /** The width of a frame's line, in pixels. The line is drawn inside the outline's box. */
 export const FRAME_LINE = 1.5;
+
+/** The choices of Settings › Frame animation, in its order. Same as icon is the default. */
+export const FRAME_MOTIONS: readonly FrameMotion[] = ["icon", "off"];
+
+/** The choices of Settings › Frame outline, in its order. Corners is the default. */
+export const FRAME_OUTLINES: readonly FrameOutline[] = ["corners", "line", "none"];
+
+/** The choices of Settings › Frame labels, in its order. On hover is the default. */
+export const FRAME_LABELS: readonly FrameLabels[] = ["hover", "always", "off"];
+
+/** v when it is one of the choices, else the first choice: the default. */
+const choice = <T extends string>(list: readonly T[], v: unknown): T =>
+  typeof v === "string" && (list as readonly string[]).includes(v) ? (v as T) : list[0]!;
+
+/** The Frame animation setting in v, or Same as icon for anything else. */
+export const frameMotionFrom = (v: unknown): FrameMotion => choice(FRAME_MOTIONS, v);
+
+/** The Frame outline setting in v, or Corners for anything else. */
+export const frameOutlineFrom = (v: unknown): FrameOutline => choice(FRAME_OUTLINES, v);
+
+/** The Frame labels setting in v, or On hover for anything else. */
+export const frameLabelsFrom = (v: unknown): FrameLabels => choice(FRAME_LABELS, v);
+
+/** The three frame settings, as the overlay holds them. */
+export interface FramePrefs {
+  motion: FrameMotion;
+  outline: FrameOutline;
+  labels: FrameLabels;
+}
+
+/**
+ * True when a frame's label shows. With On hover, it shows while the
+ * pointer is on the frame's elements, its edges or the label (`hover`), and
+ * while the ask's chat is open (`chat`). The keyboard focus shows it too:
+ * the CSS does that, so a Tab onto a hidden label needs no draw.
+ */
+export function labelShows(mode: FrameLabels, hover: boolean, chat: boolean): boolean {
+  if (mode === "always") return true;
+  if (mode === "off") return false;
+  return hover || chat;
+}
+
+/** True when the point (x, y) is inside one of the boxes, edges included. */
+export function inBoxes(boxes: readonly Box[], x: number, y: number): boolean {
+  return boxes.some((b) => x >= b.left && x <= b.left + b.width && y >= b.top && y <= b.top + b.height);
+}
 
 /** Where a frame's label sits, and on which side of the outline's top edge. */
 export interface LabelSpot {

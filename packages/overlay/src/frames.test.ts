@@ -4,11 +4,19 @@ import {
   askMarks,
   chosenTab,
   clearOf,
+  FRAME_LABELS,
   FRAME_LINE,
+  FRAME_MOTIONS,
+  FRAME_OUTLINES,
   FRAME_PAD,
   type FrameAsk,
   frameAsks,
+  frameLabelsFrom,
+  frameMotionFrom,
+  frameOutlineFrom,
+  inBoxes,
   LABEL_GAP,
+  labelShows,
   labelSpot,
   labelSpots,
   showingOf,
@@ -657,5 +665,42 @@ describe("where the hold-Alt labels sit", () => {
     const [at] = labelSpots([label(first, 180, [first, above])], v);
     expect(hit(at!, first)).toBe(false);
     expect(hit(at!, above)).toBe(false);
+  });
+});
+
+describe("the frame settings", () => {
+  it("read each choice, and the default for a missing or unknown value", () => {
+    for (const v of FRAME_MOTIONS) expect(frameMotionFrom(v)).toBe(v);
+    for (const v of FRAME_OUTLINES) expect(frameOutlineFrom(v)).toBe(v);
+    for (const v of FRAME_LABELS) expect(frameLabelsFrom(v)).toBe(v);
+    for (const bad of [undefined, null, "", "spin", 3, {}]) {
+      expect(frameMotionFrom(bad)).toBe("icon");
+      expect(frameOutlineFrom(bad)).toBe("corners");
+      expect(frameLabelsFrom(bad)).toBe("hover");
+    }
+  });
+
+  it("show a frame's label on hover or with its chat open, always, or never", () => {
+    const all = [
+      [false, false],
+      [true, false],
+      [false, true],
+      [true, true],
+    ] as const;
+    expect(all.map(([hover, chat]) => labelShows("hover", hover, chat))).toEqual([false, true, true, true]);
+    expect(all.map(([hover, chat]) => labelShows("always", hover, chat))).toEqual([true, true, true, true]);
+    expect(all.map(([hover, chat]) => labelShows("off", hover, chat))).toEqual([false, false, false, false]);
+  });
+
+  it("hover a frame on its boxes, edges included", () => {
+    const boxes = [
+      { left: 10, top: 10, width: 100, height: 40 },
+      { left: 10, top: -14, width: 80, height: 20 },
+    ];
+    expect(inBoxes(boxes, 50, 30)).toBe(true);
+    expect(inBoxes(boxes, 10, 50)).toBe(true);
+    expect(inBoxes(boxes, 20, 0)).toBe(true);
+    expect(inBoxes(boxes, 111, 30)).toBe(false);
+    expect(inBoxes([], 0, 0)).toBe(false);
   });
 });

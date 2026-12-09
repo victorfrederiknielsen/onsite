@@ -615,6 +615,73 @@ describe("Working animation and Motion", () => {
   });
 });
 
+describe("Frame animation, Frame outline and Frame labels", () => {
+  const choices = (label: string) => $$(`[data-menu] [aria-label="${label}"] button`).map((b) => b.textContent);
+  const pressed = (label: string) =>
+    $$(`[data-menu] [aria-label="${label}"] button`).find((b) => b.getAttribute("aria-pressed") === "true")
+      ?.textContent;
+
+  it("follow Working animation in Settings, start at their defaults, and save each choice", async () => {
+    await mount();
+    await openMenu();
+    await section("Settings");
+    const rows = $$("[data-menu] .mset > :first-child").map((l) => l.textContent);
+    const at = rows.indexOf("Working animation");
+    expect(rows.slice(at, at + 4)).toEqual(["Working animation", "Frame animation", "Frame outline", "Frame labels"]);
+    expect(choices("Frame animation")).toEqual(["Same as icon", "Off"]);
+    expect(choices("Frame outline")).toEqual(["Corners", "Line", "None"]);
+    expect(choices("Frame labels")).toEqual(["On hover", "Always", "Off"]);
+    expect([pressed("Frame animation"), pressed("Frame outline"), pressed("Frame labels")]).toEqual([
+      "Same as icon",
+      "Corners",
+      "On hover",
+    ]);
+    expect(menu().textContent).toContain("How a frame's corners move while the agent works on it.");
+    $('[data-menu] [data-mkey="set:Frame animation:off"]')!.click();
+    await until(() => fake.prefs.frameMotion === "off" && o!.framePrefs.motion === "off");
+    $('[data-menu] [data-mkey="set:Frame outline:line"]')!.click();
+    await until(() => fake.prefs.frameOutline === "line" && o!.framePrefs.outline === "line");
+    $('[data-menu] [data-mkey="set:Frame labels:always"]')!.click();
+    await until(() => fake.prefs.frameLabels === "always" && o!.framePrefs.labels === "always");
+    expect([pressed("Frame animation"), pressed("Frame outline"), pressed("Frame labels")]).toEqual([
+      "Off",
+      "Line",
+      "Always",
+    ]);
+    // The tab keeps them for the first render after a reload, and the other prefs stay.
+    await until(() => sessionStorage.getItem("onsite:frame-outline") === "line");
+    expect(fake.prefs.scheme).toBe("auto");
+    // Back to a default: the tab drops it.
+    $('[data-menu] [data-mkey="set:Frame outline:corners"]')!.click();
+    await until(() => o!.framePrefs.outline === "corners" && sessionStorage.getItem("onsite:frame-outline") === null);
+  });
+
+  it("come back from the prefs after a reload", async () => {
+    await mount({ frameMotion: "off", frameOutline: "none", frameLabels: "off" });
+    await until(() => o!.framePrefs.labels === "off");
+    expect(o!.framePrefs).toEqual({ motion: "off", outline: "none", labels: "off" });
+    await openMenu();
+    await section("Settings");
+    expect([pressed("Frame animation"), pressed("Frame outline"), pressed("Frame labels")]).toEqual([
+      "Off",
+      "None",
+      "Off",
+    ]);
+  });
+
+  it("go back to the choice they had when the save fails", async () => {
+    await mount();
+    await openMenu();
+    await section("Settings");
+    fake.routes["POST prefs"] = () => {
+      throw new Error("disk full");
+    };
+    $('[data-menu] [data-mkey="set:Frame labels:off"]')!.click();
+    await until(() => $(".toast")?.textContent?.includes("Could not keep the frame setting") === true);
+    expect(o!.framePrefs.labels).toBe("hover");
+  });
+});
+
 describe("Show the original everywhere", () => {
   const at = "2026-11-28T10:00:00Z";
   /** Two asks, each with an open take that shows; ask 1 has a second take. Ask 2's take shows last. */

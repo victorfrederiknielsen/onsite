@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { ThreadState } from "@onsite/core";
 import type { Browser, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type App, chrome, context, HOST, launch, route, startApp } from "./harness.ts";
+import { type App, chrome, clickLabel, context, HOST, launch, route, startApp } from "./harness.ts";
 
 const FILE = "src/pages/Customers.tsx";
 
@@ -88,7 +88,7 @@ describe.skipIf(!chrome)("a stale take (real Chrome, fake agent)", () => {
 
     await o("[data-dock]").click();
     // The ask has one take: Original in its take bar goes back to it.
-    if (!(await o("[data-takebar]").count())) await o(".flabel").click();
+    if (!(await o("[data-takebar]").count())) await clickLabel(o(".flabel"));
     const button = o("[data-takebar] [data-original]");
     await button.click();
     await card.waitFor();

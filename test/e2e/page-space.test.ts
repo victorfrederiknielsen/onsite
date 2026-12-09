@@ -52,7 +52,8 @@ describe.skipIf(!chrome)("page space that holds nothing, and parts held at the e
   const scrollY = () => page.evaluate(() => window.scrollY);
 
   beforeAll(async () => {
-    app = await startApp();
+    // These tests follow a label on screen while the page scrolls: it shows all the time.
+    app = await startApp({ frameLabels: "always" });
     browser = await launch();
   });
   afterAll(async () => {

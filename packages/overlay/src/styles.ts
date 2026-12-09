@@ -624,20 +624,28 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .cpin.on { background: var(--os-mark); border-color: var(--os-mark); color: var(--os-on-mark); }
 .popover { position: fixed; width: 260px; padding: 12px; border-radius: 10px; background: var(--os-panel); border: 1px solid var(--os-line);
   box-shadow: var(--os-shadow); pointer-events: auto; display: flex; flex-direction: column; gap: 8px; animation: os-pop 140ms ${EASE}; }
-/* The frame of a run (frames.ts): a moving dashed border while it works, a still outline after it. The line is
-   FRAME_LINE wide, inside the box. The top-left corner is square: the label's tab sits on it. */
+/* The frame of a run (frames.ts). Settings › Frame outline picks its look, and the layer names it in data-outline.
+   Corners: four sharp brackets in the mark colour (corners.ts), so the change inside reads clean. Line: a moving dashed
+   border while it works, a still outline after it, FRAME_LINE wide, inside the box; its top-left corner is square for
+   the label's tab. None: no outline. */
 .frame { border-radius: 0 4px 4px 4px; }
 .frame.fresh { animation: os-fade ${MOTION.alt}ms ${EASE}; }
-.frame.working {
+.page[data-outline="line"] .frame.working {
   background:
     linear-gradient(90deg, var(--os-mark) 60%, transparent 0) 0 0 / 10px ${FRAME_LINE}px repeat-x,
     linear-gradient(90deg, var(--os-mark) 60%, transparent 0) 0 100% / 10px ${FRAME_LINE}px repeat-x,
     linear-gradient(0deg, var(--os-mark) 60%, transparent 0) 0 0 / ${FRAME_LINE}px 10px repeat-y,
     linear-gradient(0deg, var(--os-mark) 60%, transparent 0) 100% 0 / ${FRAME_LINE}px 10px repeat-y;
   animation: os-ants ${MOTION.ants}ms linear infinite; }
-.frame.done { box-shadow: inset 0 0 0 ${FRAME_LINE}px var(--os-mark); }
+.page[data-outline="line"] .frame.done { box-shadow: inset 0 0 0 ${FRAME_LINE}px var(--os-mark); }
 /* An ask that waits in the queue: a still, faint dashed border, and a tag with × to cancel. */
-.frame.queued { border: ${FRAME_LINE}px dashed color-mix(in srgb, var(--os-mark) 55%, transparent); }
+.page[data-outline="line"] .frame.queued { border: ${FRAME_LINE}px dashed color-mix(in srgb, var(--os-mark) 55%, transparent); }
+/* The corner brackets, with square ends and joins like the logo's. The layer sets each path and dash. */
+.fcorners { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none;
+  stroke: var(--os-mark); stroke-width: ${FRAME_LINE}px; stroke-linecap: square; stroke-linejoin: miter; }
+.fcorners[hidden], .page:not([data-outline="corners"]) .fcorners { display: none; }
+/* An ask that waits in the queue: the same corners, faint and still. */
+.frame.queued .fcorners { opacity: .55; }
 /* The frame's edges take a click: it selects the ask. The inside of the frame stays the app's. */
 .fedge { position: absolute; pointer-events: auto; cursor: pointer; }
 .fedge.top { left: 0; right: 0; top: 0; height: 4px; }
@@ -664,6 +672,9 @@ ${SCROLL_AREAS} { overscroll-behavior: contain; }
 .flabel[data-state="working"] .fnews, .flabel[data-state="queued"] .fnews { background: var(--os-mark); }
 .flabel[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--os-mark-tint), var(--os-shadow-sm); }
 .flabel:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+/* Frame labels On hover: a label is away until the pointer is on its frame or the ask's chat is open. It keeps its
+   place and takes no clicks. The keyboard focus shows it. Shown again, it fades in. */
+.flabel[data-away]:not(:focus-visible) { opacity: 0; pointer-events: none; animation-name: none; }
 /* The label's take, such as "1 · v2": after the title, in the mono font. */
 .flabel .fltake { flex: 0 0 auto; font: 500 10px/1 ${MONO}; opacity: .75; }
 /* The chat's header: the time of the run that works, or the queue's place and Cancel, next to the ask's title. */
@@ -857,7 +868,7 @@ button.tmtitle:focus-visible { outline: 2px solid var(--os-accent); outline-offs
  */
 export const reducedCss = `
   .panel.opening, .in, .menu, [data-toast] > .toast, .pinned, .alt, .altlabel, .popover, .caret, .swap, .tip, .snaphint,
-  .frame.fresh, .frame.working, .flabel, .framepulse, .smenu.opening, .quick.opening,
+  .frame.fresh, .page[data-outline="line"] .frame.working, .flabel, .framepulse, .smenu.opening, .quick.opening,
   .question { animation: none; }
   .switch, .switch .knob, .hover.glide { transition: none; }
   /* No fade, but the menu button still stays a moment so the pointer can reach it. */

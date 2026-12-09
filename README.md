@@ -111,6 +111,8 @@ While a run works, the four corners of the Onsite logo move round its square. Ch
 
 When the run ends, the corners finish their move and stop in place.
 
+The frame of the ask moves the same way: its four corners travel round the element, on the logo's clock. Choose **Settings** > **Frame animation** > **Off** to keep the frame's corners still and leave the logo as it is. **Same as icon** is the default. With **Pulse** or reduced motion, the frame's corners stay still too.
+
 The run's **step** says what the agent does now. It shows in the list of asks, in the ask's chat under the take being written, and on the take's tab, and the label reads it to a screen reader:
 
 - A step the agent finished, such as "Reading ProjectCard.tsx".
@@ -122,7 +124,7 @@ The line under a finished run shows its cost, such as "Take 1 · 3 files · 9.4 
 
 **Settings** > **Motion** sets how much Onsite moves. **System** (the default) follows the reduced motion setting of your computer. **Full** always moves. **Reduced** turns off the slides and glides of Onsite. With reduced motion, the logo's dot pulses and its corners stay still.
 
-Both settings are saved for your project in `.onsite/prefs.json`, with the scheme and the place of the Onsite button.
+These settings, and the frame settings below, are saved for your project in `.onsite/prefs.json`, with the scheme and the place of the Onsite button.
 
 ### What you can select
 
@@ -141,7 +143,7 @@ Two runs work at the same time by default. Ask while one run works, and the new 
 
 Ask while every run works, and the new ask waits in a queue: the Send button turns into **Queue** (a list with a plus). When three asks wait, Queue is off, and its tooltip says why. Up to three asks wait, first in, first out. Each one starts when a run ends. A new ask builds on the take of the elements you selected (see [Compare, keep or skip](#compare-keep-or-skip)) if that take's run has ended; else it starts from the files on disk. When the ask waits, that take stays open until the ask starts: keep or skip it after.
 
-- A waiting ask shows a faint dashed frame, and its label has a dashed border. The list of asks shows its place, such as "Queued · next". Choose **Cancel** there, or in the ask's chat, to cancel it.
+- A waiting ask shows a faint, still frame, and its label has a dashed border. The list of asks shows its place, such as "Queued · next". Choose **Cancel** there, or in the ask's chat, to cancel it.
 - While runs work, you can still switch, keep and skip the takes of other asks. A keep waits only for a file that a working run has read or written.
 - Two runs may change the same file. Each one writes its own take, as two asks do.
 - You can keep or skip a ready take of a run that works: a keep stops that run first, and the next ask in the queue starts after the keep.
@@ -149,12 +151,17 @@ Ask while every run works, and the new ask waits in a queue: the Send button tur
 
 ### The label of an ask, and its takes in the chat
 
-Each ask with a run or a take has a frame on the element you selected, and a small **label** at the frame's top-left corner. The label is the ask's title, such as "Budget", in an orange tab that sits on the frame's top edge, lined up with its left edge, so the frame and the label read as one shape. When there is no room above the frame, the label goes just inside the frame's top-left corner. When the ask shows a take, the label says which one after the title, such as "Budget 1 · v2": the take's number when the ask has two takes or more, and its version when the take has two versions or more. Nothing else floats over the page.
+Each ask with a run or a take has a frame on the element you selected: four sharp orange corners round it, so the change inside reads clean. A small **label** sits at the frame's top-left corner. The label is the ask's title, such as "Budget", in an orange tab that sits on the frame's top edge, lined up with its left edge, so the frame and the label read as one shape. When there is no room above the frame, the label goes just inside the frame's top-left corner. When the ask shows a take, the label says which one after the title, such as "Budget 1 · v2": the take's number when the ask has two takes or more, and its version when the take has two versions or more. Nothing else floats over the page.
 
 - While a run of the ask works, the label is white with an orange border and a small spinner.
 - While the ask waits in the queue, the label is white with a dashed border.
 - A white dot on the label says that the ask has news you have not seen, such as a run that ended or a take that became ready. Opening the ask's chat clears it.
 - Click the label, or the frame's edge, to open the ask's chat. The panel opens if it is closed.
+
+By default the label shows only while you point at the frame or the label, while the label has the keyboard focus, and while the ask's chat is open. Two settings change the frame:
+
+- **Settings** > **Frame labels**: **On hover** (the default), **Always**, or **Off**. With **Off**, click the frame's edge to open the ask's chat.
+- **Settings** > **Frame outline**: **Corners** (the default), **Line** (a line all round, with moving dashes while a run works), or **None**. With **None**, the frame's edge still opens the ask's chat.
 
 The ask's chat is the one place for its takes. While a run of the ask works, the chat's header shows the time that the run has taken, such as "0:42", next to the ask's title. **■ Stop** is in the composer. While the ask waits in the queue, the header shows its place, such as "Queued · next", and **Cancel**.
 

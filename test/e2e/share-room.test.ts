@@ -77,7 +77,8 @@ describe.skipIf(!chrome)("the label and the quick chat share the room (real Chro
 
   /** Starts a new app and opens a page on it. Vite may reload the page once at first: it waits for that. */
   async function open(hash: string, viewport = { width: 1280, height: 860 }) {
-    app = await startApp();
+    // These tests follow a label on screen while the page scrolls: it shows all the time.
+    app = await startApp({ frameLabels: "always" });
     page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
     let loads = 0;
     page.on("framenavigated", (f) => {
