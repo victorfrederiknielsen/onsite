@@ -11,6 +11,9 @@ import {
   DESIGN_BASES,
   type DesignBase,
   type DockAnchor,
+  type FrameLabels,
+  type FrameMotion,
+  type FrameOutline,
   MAX_RUNNING,
   MAX_TAKES,
   type MotionPref,
@@ -31,6 +34,15 @@ export const WORKING_LOGOS: readonly WorkingLogo[] = ["hops", "relay", "pulse"];
 
 /** The overlay's motion choices. */
 export const MOTION_PREFS: readonly MotionPref[] = ["system", "full", "reduce"];
+
+/** How a frame's corners can move while a run works. */
+export const FRAME_MOTIONS: readonly FrameMotion[] = ["icon", "off"];
+
+/** What a frame's outline can look like. */
+export const FRAME_OUTLINES: readonly FrameOutline[] = ["corners", "line", "none"];
+
+/** When a frame's label can show. */
+export const FRAME_LABELS: readonly FrameLabels[] = ["hover", "always", "off"];
 
 /** True when v is one of the strings in list. */
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T =>
@@ -122,6 +134,9 @@ const FIELDS: { [K in keyof Prefs]-?: (v: unknown) => Checked<NonNullable<Prefs[
     typeof v === "string" && (DESIGN_BASES as readonly string[]).includes(v) ? (v as DesignBase) : BAD,
   working: (v) => (oneOf(WORKING_LOGOS, v) ? v : BAD),
   motion: (v) => (oneOf(MOTION_PREFS, v) ? v : BAD),
+  frameMotion: (v) => (oneOf(FRAME_MOTIONS, v) ? v : BAD),
+  frameOutline: (v) => (oneOf(FRAME_OUTLINES, v) ? v : BAD),
+  frameLabels: (v) => (oneOf(FRAME_LABELS, v) ? v : BAD),
   viewport: checkViewport,
 };
 
@@ -137,6 +152,9 @@ const WHY: Record<keyof Prefs, string> = {
   designBase: `designBase must be one of ${DESIGN_BASES.join(", ")}, or null for Off`,
   working: `working must be one of ${WORKING_LOGOS.join(", ")}`,
   motion: `motion must be one of ${MOTION_PREFS.join(", ")}`,
+  frameMotion: `frameMotion must be one of ${FRAME_MOTIONS.join(", ")}`,
+  frameOutline: `frameOutline must be one of ${FRAME_OUTLINES.join(", ")}`,
+  frameLabels: `frameLabels must be one of ${FRAME_LABELS.join(", ")}`,
   viewport: `viewport must be { preset } with one of ${VIEWPORT_PRESETS.join(", ")}, or { w, h } with whole numbers from ${VIEWPORT_MIN} to ${VIEWPORT_MAX}`,
 };
 

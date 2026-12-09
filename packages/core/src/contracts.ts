@@ -926,6 +926,12 @@ export interface Prefs {
   working?: WorkingLogo;
   /** The overlay's motion. Missing means system. */
   motion?: MotionPref;
+  /** How a frame's corners move while a run of its ask works. Missing means icon. */
+  frameMotion?: FrameMotion;
+  /** What a frame's outline looks like. Missing means corners. */
+  frameOutline?: FrameOutline;
+  /** When a frame's label shows. Missing means hover. */
+  frameLabels?: FrameLabels;
   /** The app's size in the side-by-side page. Missing means Fit. */
   viewport?: ViewportPref;
 }
@@ -964,6 +970,26 @@ export type WorkingLogo = "hops" | "relay" | "pulse";
 
 /** The overlay's motion. "system" follows prefers-reduced-motion. */
 export type MotionPref = "system" | "full" | "reduce";
+
+/**
+ * How a frame's corners move while a run of its ask works. "icon": they
+ * move as the logo does (Prefs.working). "off": they stay on the corners.
+ */
+export type FrameMotion = "icon" | "off";
+
+/**
+ * What a frame's outline looks like. "corners": four corner brackets.
+ * "line": a line all round, with moving dashes while a run works.
+ * "none": no outline; the frame's edges still take a click.
+ */
+export type FrameOutline = "corners" | "line" | "none";
+
+/**
+ * When a frame's label shows. "hover": while the pointer is on the frame
+ * or its label, while the label has the keyboard focus, and while the ask's
+ * chat is open. "always": all the time. "off": never.
+ */
+export type FrameLabels = "hover" | "always" | "off";
 
 // ─── Design bases ─────────────────────────────────────
 

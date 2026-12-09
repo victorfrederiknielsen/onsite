@@ -3,7 +3,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DESIGN_BASES, type Prefs, VIEWPORT_MAX, VIEWPORT_MIN, VIEWPORT_PRESETS } from "./contracts.ts";
-import { DOCK_ANCHORS, dockAnchor, MOTION_PREFS, readPrefs, WORKING_LOGOS, writePrefs } from "./prefs.ts";
+import {
+  DOCK_ANCHORS,
+  dockAnchor,
+  FRAME_LABELS,
+  FRAME_MOTIONS,
+  FRAME_OUTLINES,
+  MOTION_PREFS,
+  readPrefs,
+  WORKING_LOGOS,
+  writePrefs,
+} from "./prefs.ts";
 
 let dir = "";
 const file = () => path.join(dir, "prefs.json");
@@ -75,6 +85,9 @@ describe("prefs: the settings menu", () => {
       designBase: "radix",
       working: "relay",
       motion: "reduce",
+      frameMotion: "off",
+      frameOutline: "line",
+      frameLabels: "always",
     };
     expect(await writePrefs(dir, all)).toEqual(all);
     expect(await readPrefs(dir)).toEqual(all);
@@ -155,6 +168,34 @@ describe("prefs: the settings menu", () => {
     // An unknown value in the file reads as the default; the other fields stay.
     writeFileSync(file(), JSON.stringify({ scheme: "light", working: "snake", motion: "slow" }));
     expect(await readPrefs(dir)).toEqual({ scheme: "light" });
+  });
+
+  it("saves the frame settings, keeps them across a partial save, refuses an unknown one, and null gives the default", async () => {
+    for (const v of FRAME_MOTIONS) {
+      expect(await writePrefs(dir, part({ frameMotion: v }))).toEqual({ scheme: "auto", frameMotion: v });
+    }
+    for (const v of FRAME_OUTLINES) {
+      expect((await writePrefs(dir, part({ frameOutline: v }))).frameOutline).toBe(v);
+    }
+    for (const v of FRAME_LABELS) {
+      expect((await writePrefs(dir, part({ frameLabels: v }))).frameLabels).toBe(v);
+    }
+    expect(await readPrefs(dir)).toEqual({
+      scheme: "auto",
+      frameMotion: "off",
+      frameOutline: "none",
+      frameLabels: "off",
+    });
+    await expect(writePrefs(dir, part({ frameOutline: "dotted" }))).rejects.toThrow(/frameOutline must be one of/);
+    expect(await writePrefs(dir, part({ frameMotion: null, frameOutline: null, frameLabels: null }))).toEqual({
+      scheme: "auto",
+    });
+    // An unknown value in the file reads as the default; the other fields stay.
+    writeFileSync(
+      file(),
+      JSON.stringify({ scheme: "light", frameMotion: "spin", frameOutline: 3, frameLabels: "always" }),
+    );
+    expect(await readPrefs(dir)).toEqual({ scheme: "light", frameLabels: "always" });
   });
 
   it("saves the side-by-side size as a preset or a custom size, and null gives Fit", async () => {
