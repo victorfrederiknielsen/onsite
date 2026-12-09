@@ -179,6 +179,14 @@ const browserClock: Clock = {
   cancel: (id) => cancelAnimationFrame(id),
 };
 
+/** Something else that moves with the logo's brackets, such as the frames' corners. */
+export interface LogoFollower {
+  /** Takes the brackets' places on each draw that changes them, or null while they rest on their own corners. */
+  draw(places: readonly number[] | null): void;
+  /** True while it shows: the motion then goes on with no logo on the page. */
+  active(): boolean;
+}
+
 /**
  * The logo motion of one overlay. The overlay tells it the state on each
  * render (update) and calls paint after the render, so a new logo gets the
@@ -194,6 +202,7 @@ export class LogoMotion {
   private logos: Element[] = [];
   /** The places that the last draw set on the page. */
   private drawn = "";
+  private follower: LogoFollower | null = null;
 
   /**
    * @param rest Called when the brackets come to rest on their corners and
@@ -246,6 +255,14 @@ export class LogoMotion {
     }
   }
 
+  /**
+   * Lets something else move with the brackets, on the same clock: it gets
+   * their places on each draw. So the frames' corners hop with the logo.
+   */
+  follow(f: LogoFollower | null) {
+    this.follower = f;
+  }
+
   /** Finds the logos on the page again and puts their dashes in place. The overlay calls it after each render. */
   paint() {
     this.logos = [...this.root.querySelectorAll("svg[data-logo]")];
@@ -269,8 +286,8 @@ export class LogoMotion {
     this.raf = 0;
     const s = this.travel;
     if (!s) return;
-    // No logo shows, such as while the icon is hidden: the motion waits for the next render.
-    if (!this.logos.some((l) => l.isConnected)) return;
+    // Nothing shows the motion, such as while the icon is hidden and no frame moves: it waits for the next render.
+    if (!this.logos.some((l) => l.isConnected) && !this.follower?.active()) return;
     const dt = this.last ? Math.min(MAX_STEP, Math.max(0, now - this.last)) : 0;
     this.last = now;
     const want = this.wanted();
@@ -295,5 +312,6 @@ export class LogoMotion {
         else el.style.removeProperty("stroke-dashoffset");
       });
     }
+    this.follower?.draw(s ? [...s.p] : null);
   }
 }

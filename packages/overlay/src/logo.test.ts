@@ -257,6 +257,34 @@ describe("the logo motion on the page", () => {
     logo.stop();
   });
 
+  it("gives a follower the brackets' places on its clock, and goes on for it with no logo on the page", () => {
+    const f = fakeClock();
+    // No logo shows, such as while the icon is hidden.
+    const root = h("div", null);
+    const logo = new LogoMotion(root, f.clock);
+    const got: Array<readonly number[] | null> = [];
+    let active = true;
+    logo.follow({ draw: (p) => got.push(p), active: () => active });
+    logo.paint();
+    logo.update(true, "hops", false);
+    f.frames(TRAVEL.hopRest + 100);
+    // Part way through the hop: every bracket has left its corner by the same amount.
+    const mid = got.at(-1)!;
+    expect(mid[0]).toBeGreaterThan(0);
+    expect(mid[0]).toBeLessThan(SIDE);
+    expect(new Set(mid).size).toBe(1);
+    // The run ends: the hop finishes, and the follower gets the rest.
+    logo.update(false, "hops", false);
+    f.frames(1000);
+    expect(got.at(-1)).toBeNull();
+    // With no follower that shows and no logo, the motion waits.
+    active = false;
+    logo.update(true, "hops", false);
+    f.frames(TRAVEL.hopRest + 100);
+    expect(f.pending).toBe(0);
+    logo.stop();
+  });
+
   it("schedules nothing for Pulse or reduced motion: the dot pulses instead", () => {
     const root = page();
     const f = fakeClock();
