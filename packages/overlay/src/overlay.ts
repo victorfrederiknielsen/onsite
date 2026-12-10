@@ -25,6 +25,7 @@ import type {
   RunId,
   Scheme,
   SchemePref,
+  ShowChanges,
   TakeId,
   TakeView,
   ThreadState,
@@ -301,6 +302,8 @@ export class Overlay {
   takes = 1;
   /** The runs that work at once (Prefs.runsAtOnce). More asks wait in the queue. */
   runsAtOnce = DEFAULT_RUNS_AT_ONCE;
+  /** When a run's take shows in the page (Prefs.showChanges). */
+  showChanges: ShowChanges = "live";
   /** The design base for new asks (Prefs.designBase); undefined for Off. */
   designBase: DesignBase | undefined = undefined;
   /** How the logo moves while a run works (Prefs.working). The tab keeps it too, for the first render. */
@@ -729,6 +732,7 @@ export class Overlay {
       this.model = prefs.model || undefined;
       this.takes = clampTakes(prefs.takes);
       this.runsAtOnce = clampRuns(prefs.runsAtOnce);
+      this.showChanges = prefs.showChanges === "end" ? "end" : "live";
       this.designBase = prefs.designBase || undefined;
       this.keepMotion(prefs);
       // The composer starts at the default, unless the person changed it already.
@@ -1920,6 +1924,7 @@ export class Overlay {
     this.model = out.model || undefined;
     this.takes = clampTakes(out.takes);
     this.runsAtOnce = clampRuns(out.runsAtOnce);
+    this.showChanges = out.showChanges === "end" ? "end" : "live";
     this.designBase = out.designBase || undefined;
     this.keepMotion(out);
     return out;

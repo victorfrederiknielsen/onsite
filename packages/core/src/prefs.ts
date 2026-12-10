@@ -19,6 +19,7 @@ import {
   type MotionPref,
   type Prefs,
   type SchemePref,
+  type ShowChanges,
   VIEWPORT_MAX,
   VIEWPORT_MIN,
   VIEWPORT_PRESETS,
@@ -43,6 +44,9 @@ export const FRAME_OUTLINES: readonly FrameOutline[] = ["corners", "line", "none
 
 /** When a frame's label can show. */
 export const FRAME_LABELS: readonly FrameLabels[] = ["hover", "always", "off"];
+
+/** When a run's take can show. */
+export const SHOW_CHANGES: readonly ShowChanges[] = ["live", "end"];
 
 /** True when v is one of the strings in list. */
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T =>
@@ -137,6 +141,7 @@ const FIELDS: { [K in keyof Prefs]-?: (v: unknown) => Checked<NonNullable<Prefs[
   frameMotion: (v) => (oneOf(FRAME_MOTIONS, v) ? v : BAD),
   frameOutline: (v) => (oneOf(FRAME_OUTLINES, v) ? v : BAD),
   frameLabels: (v) => (oneOf(FRAME_LABELS, v) ? v : BAD),
+  showChanges: (v) => (oneOf(SHOW_CHANGES, v) ? v : BAD),
   viewport: checkViewport,
 };
 
@@ -155,6 +160,7 @@ const WHY: Record<keyof Prefs, string> = {
   frameMotion: `frameMotion must be one of ${FRAME_MOTIONS.join(", ")}`,
   frameOutline: `frameOutline must be one of ${FRAME_OUTLINES.join(", ")}`,
   frameLabels: `frameLabels must be one of ${FRAME_LABELS.join(", ")}`,
+  showChanges: `showChanges must be one of ${SHOW_CHANGES.join(", ")}`,
   viewport: `viewport must be { preset } with one of ${VIEWPORT_PRESETS.join(", ")}, or { w, h } with whole numbers from ${VIEWPORT_MIN} to ${VIEWPORT_MAX}`,
 };
 

@@ -35,6 +35,7 @@ import type {
   PageContext,
   ResolveRequest,
   RunId,
+  ShowChanges,
   Take,
   TakeId,
   Tool,
@@ -255,6 +256,12 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
   const active = new Map<RunId, Active>();
   /** The most runs that work at once, from the prefs. */
   let runsAtOnce = runsAtOnceOf((await readPrefs(onsiteDir)).runsAtOnce);
+  /**
+   * When a run's take shows (Prefs.showChanges), from the prefs. A run reads
+   * it at its first write, so a change applies to the runs that have not
+   * shown their take yet.
+   */
+  let showChanges: ShowChanges = (await readPrefs(onsiteDir)).showChanges ?? "live";
   /** The keeps that stopped a run and are not done yet: the queue waits for them. */
   let holding = 0;
   /** The asks that wait for a free run, first in, first out. */
@@ -724,7 +731,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         // The first write into take 1 shows it, so each next write lands in
         // the page as it happens; not when the person showed a take of this
         // run's ask, or its original, meanwhile. Other asks keep what they show.
-        if (p.n === 1 && !a.autoShown && !a.personShowed) {
+        // With Show changes "end", the run's end shows it (showFirstTake).
+        if (p.n === 1 && !a.autoShown && !a.personShowed && showChanges === "live") {
           a.autoShown = true;
           append("shown", { take: p.take, run: a.ask }, "run");
         }
@@ -912,7 +920,11 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
     if (started) emit({ type: "state", state: state() });
   }
 
-  /** When take 1 got no write, the run's end shows its first take; never a stale one. */
+  /**
+   * When the run did not show take 1 at its first write (no write landed
+   * in it, or Show changes is "end"), the run's end shows its first take;
+   * never a stale one.
+   */
   function showFirstTake(a: Active, ids: TakeId[]): void {
     if (a.autoShown || a.personShowed || ids.length === 0) return;
     if (fold.take(ids[0]!)?.state !== "open" || stale.has(ids[0]!)) return;
@@ -1335,6 +1347,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<OnsiteCore> {
         const saved = await writePrefs(onsiteDir, p, found ? { skills: new Set(found.map((s) => s.info.id)) } : {});
         // More runs at once may start the asks that wait now. Fewer stop none.
         runsAtOnce = runsAtOnceOf(saved.runsAtOnce);
+        showChanges = saved.showChanges ?? "live";
         startNext();
         return saved;
       });
