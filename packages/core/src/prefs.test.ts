@@ -11,6 +11,7 @@ import {
   FRAME_OUTLINES,
   MOTION_PREFS,
   readPrefs,
+  SHOW_CHANGES,
   WORKING_LOGOS,
   writePrefs,
 } from "./prefs.ts";
@@ -196,6 +197,14 @@ describe("prefs: the settings menu", () => {
       JSON.stringify({ scheme: "light", frameMotion: "spin", frameOutline: 3, frameLabels: "always" }),
     );
     expect(await readPrefs(dir)).toEqual({ scheme: "light", frameLabels: "always" });
+  });
+
+  it("saves Show changes, refuses an unknown one, and null gives live", async () => {
+    for (const v of SHOW_CHANGES) {
+      expect(await writePrefs(dir, part({ showChanges: v }))).toEqual({ scheme: "auto", showChanges: v });
+    }
+    await expect(writePrefs(dir, part({ showChanges: "later" }))).rejects.toThrow(/showChanges must be one of/);
+    expect(await writePrefs(dir, part({ showChanges: null }))).toEqual({ scheme: "auto" });
   });
 
   it("saves the side-by-side size as a preset or a custom size, and null gives Fit", async () => {

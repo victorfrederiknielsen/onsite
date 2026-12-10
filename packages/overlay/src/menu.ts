@@ -19,6 +19,7 @@ import type {
   MotionPref,
   Preset,
   SchemePref,
+  ShowChanges,
   SkillInfo,
   WorkingLogo,
 } from "@onsite/core";
@@ -771,6 +772,19 @@ export class SettingsMenu {
         "How many asks the agent works on at the same time. More asks wait in the queue.",
       ),
       row(
+        "Show changes",
+        seg<ShowChanges>(
+          "Show changes",
+          o.showChanges,
+          [
+            ["live", "As they're written"],
+            ["end", "When the run ends"],
+          ],
+          (v) => void this.setShowChanges(v),
+        ),
+        "As they're written updates the page after each edit. When the run ends updates it once: no half-done code, and the page's effects run once.",
+      ),
+      row(
         "Scheme",
         seg<SchemePref>(
           "Scheme",
@@ -923,6 +937,16 @@ export class SettingsMenu {
     }
     this.draw();
     this.o.render();
+  }
+
+  /** Saves when a run's take shows in the page. */
+  async setShowChanges(v: ShowChanges) {
+    try {
+      await this.o.savePrefs({ showChanges: v });
+    } catch (e) {
+      this.o.showToast(`Could not change when changes show: ${(e as Error).message}`);
+    }
+    this.draw();
   }
 
   // ─── Shared ──────────────────────────────────────────────────────────

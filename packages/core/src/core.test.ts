@@ -151,6 +151,22 @@ describe("a run", () => {
     expect(during.state.live).toEqual([{ run, text: "I will make the title big.", dataAt: expect.any(String) }]);
   });
 
+  it("with Show changes at the run's end, shows take 1 once, after its last write", async () => {
+    const dir = app();
+    const { core, events } = await open(dir, new FakeAgent(bigScript));
+    await core.setPrefs({ scheme: "auto", showChanges: "end" });
+    const { run } = await core.ask({ message: "Make the title big", context: pageContext() });
+    const s = await idle(core);
+
+    expect(s.shown).toBe(`${run}-1`);
+    // No write lands in the page on its own: one switch shows them all.
+    expect(trail(events).filter((t) => !t.startsWith("text"))).toEqual([
+      `wrote ${run}-1 src/App.tsx`,
+      `wrote ${run}-1 src/components/Note.tsx`,
+      `shown ${run}-1 run`,
+    ]);
+  });
+
   it("shows what the agent writes now until the call lands, and clears it at the end", async () => {
     const dir = app();
     const agent = new FakeAgent({

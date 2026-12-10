@@ -851,7 +851,8 @@ export class FakeOnsite {
         take = { id, of: run, state: "open", files: [], ...this.place(id, run, n) };
         this.state.takes.push(take);
         // The run's first take shows for its ask; the other asks keep what they show.
-        if (n === 1) this.setShown(id);
+        // With Show changes "end", the run's end shows it, as in the core.
+        if (n === 1 && this.prefs.showChanges !== "end") this.setShown(id);
       }
       this.touch(run);
       // The write landed: the log shows it, and the live step is gone, as in the core.
@@ -963,6 +964,9 @@ export class FakeOnsite {
     this.waiting = this.waiting.filter((w) => w.run !== run);
     const made = this.state.takes.filter((t) => t.of === run);
     if (stopped) for (const t of made) t.stopped = true;
+    // Show changes "end": the run's end shows its first take, as in the core.
+    const first = made.find((t) => t.no === Math.min(...made.map((x) => x.no)));
+    if (this.prefs.showChanges === "end" && first?.state === "open") this.setShown(first.id);
     if (made.length > 1) {
       for (const t of made) t.label = FAKE_LABELS[(t.no - 1) % FAKE_LABELS.length];
     }

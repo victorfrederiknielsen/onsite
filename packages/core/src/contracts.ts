@@ -932,6 +932,8 @@ export interface Prefs {
   frameOutline?: FrameOutline;
   /** When a frame's label shows. Missing means hover. */
   frameLabels?: FrameLabels;
+  /** When a run's take shows in the page. Missing means live. */
+  showChanges?: ShowChanges;
   /** The app's size in the side-by-side page. Missing means Fit. */
   viewport?: ViewportPref;
 }
@@ -990,6 +992,15 @@ export type FrameOutline = "corners" | "line" | "none";
  * chat is open. "always": all the time. "off": never.
  */
 export type FrameLabels = "hover" | "always" | "off";
+
+/**
+ * When a run's take shows in the page. "live": at the agent's first write,
+ * so each later write updates the page as it lands. "end": once, when the
+ * run ends. Each update re-runs the effects of the components it touches,
+ * and a write can leave the code half done, so "end" spares the page the
+ * repeated effects and the errors between writes.
+ */
+export type ShowChanges = "live" | "end";
 
 // ─── Design bases ─────────────────────────────────────
 
